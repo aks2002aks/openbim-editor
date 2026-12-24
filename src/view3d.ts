@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { componentParts, Material } from './library';
+import { componentParts, roofTriangles } from './core';
+import { Material } from './library';
 import { elementMaterial, Opening, SelectionKind, stairSteps, Store, wallCentre, wallLength } from './model';
 
 /** The 3D view's camera: perspective, or a flat view from above or from one side. */
@@ -19,7 +20,6 @@ const VIEW_FROM: Record<Exclude<ViewName, '3d'>, { from: [number, number, number
   east: { from: [1, 0, 0], up: [0, 1, 0] },
   west: { from: [-1, 0, 0], up: [0, 1, 0] },
 };
-import { roofTriangles } from './roof';
 
 export class View3D {
   private renderer: THREE.WebGLRenderer;

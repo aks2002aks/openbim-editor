@@ -8,6 +8,22 @@ The feature reference supplied for this project (tutorial walkthroughs plus Auto
 
 Sources for the feature set: Autodesk's Revit feature pages and product help (links at the end), plus the feature list supplied for this project.
 
+## Architecture: Rust core, TypeScript interface
+
+The modelling core is Rust (`core/bim-core`), compiled to WebAssembly (`core/pkg`) and called from the TypeScript interface through `src/core.ts`. The core is pure: no I/O, clock or randomness of its own, so it is tested natively with `cargo test` and can later run in a command-line or server build. The interface (ribbon, panels, plan canvas, Three.js view) stays TypeScript.
+
+The move is staged so the editor keeps working throughout:
+
+| Stage | What moves to Rust | Status |
+|---|---|---|
+| 1 | Geometry helpers (roof faces, stair steps, component boxes), schedules and CSV, IFC export | done |
+| 2 | Project validation and migration; element naming, anchors and materials | todo |
+| 3 | Editing operations (add, move, split, trim, copy, paste, types) and undo/redo; the TypeScript store becomes a thin proxy | todo |
+| 4 | Mesh generation for the 3D view (walls with openings, slabs, roofs, stairs), returned as vertex buffers | todo |
+| 5 | Plan-view geometry (what to draw, hit testing, snapping); the canvas only paints | todo |
+
+Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` 0.2.118). `core/pkg` is checked in, so the editor runs without Rust installed.
+
 ## Platform
 
 | Feature | Status | Notes |

@@ -1,0 +1,12 @@
+[package]
+name = "bim-core"
+description = "The modelling core of the web BIM editor: the project model, its geometry, schedules and IFC export. Pure Rust, no I/O."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

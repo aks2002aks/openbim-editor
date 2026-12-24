@@ -1,0 +1,77 @@
+/**
+ * The bridge to the Rust core (core/, compiled to WebAssembly in core/pkg).
+ *
+ * The core does the modelling work that does not depend on the screen:
+ * geometry, schedules and IFC export. This module loads it once, before
+ * anything that imports it runs, and gives its functions TypeScript shapes.
+ * Projects cross as the JSON the editor saves.
+ */
+
+import init, * as wasm from '../core/pkg/bim_core.js';
+import type { Point, Project } from './model';
+
+await init();
+
+/** The version of the Rust core in use. */
+export const coreVersion: string = wasm.coreVersion();
+
+/** The project as an IFC4 STEP file. */
+export function toIfc(project: Project): string {
+  // The core has no clock or randomness of its own: the page supplies both.
+  const seeds = crypto.getRandomValues(new Uint32Array(2));
+  return wasm.toIfc(JSON.stringify(project), new Date().toISOString().slice(0, 19), seeds[0], seeds[1]);
+}
+
+/** A schedule: the model as a table of elements with their quantities. */
+export interface Schedule {
+  columns: string[];
+  rows: (string | number)[][];
+  /** One value per column: a total, or '' where a total means nothing. */
+  totals: (string | number)[];
+}
+
+/** The schedules on offer, in the order to list them. */
+export const SCHEDULES: string[] = wasm.scheduleNames();
+
+export function buildSchedule(project: Project, name: string): Schedule {
+  return JSON.parse(wasm.buildSchedule(JSON.stringify(project), name)) as Schedule;
+}
+
+/** A schedule as CSV, for a spreadsheet. */
+export function scheduleCsv(project: Project, name: string): string {
+  return wasm.scheduleCsv(JSON.stringify(project), name);
+}
+
+/** The steps of a stair with a run of `length` climbing `rise`. */
+export function stairSteps(length: number, rise: number): { count: number; going: number; riser: number } {
+  const [count, going, riser] = wasm.stairSteps(length, rise);
+  return { count, going, riser };
+}
+
+/**
+ * The sloped surfaces of a pitched roof over a boundary, as triangles: nine
+ * numbers each, three corners of (plan x, height above the eaves, plan y).
+ */
+export function roofTriangles(boundary: Point[], pitchDegrees: number): Float64Array {
+  return wasm.roofTriangles(Float64Array.from(boundary.flatMap((p) => [p.x, p.y])), pitchDegrees);
+}
+
+/** A box of a component, in its own frame: x across its width, y up, z across its depth, from its centre on the floor. */
+export interface Part {
+  x: number;
+  y: number;
+  z: number;
+  sx: number;
+  sy: number;
+  sz: number;
+}
+
+/** The boxes a component is built from, for its family and size. */
+export function componentParts(family: string, width: number, depth: number, height: number): Part[] {
+  const flat = wasm.componentParts(family, width, depth, height);
+  const parts: Part[] = [];
+  for (let i = 0; i < flat.length; i += 6) {
+    parts.push({ x: flat[i], y: flat[i + 1], z: flat[i + 2], sx: flat[i + 3], sy: flat[i + 4], sz: flat[i + 5] });
+  }
+  return parts;
+}

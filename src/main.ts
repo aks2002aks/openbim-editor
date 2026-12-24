@@ -28,10 +28,9 @@ import {
   wallType,
 } from './model';
 import { openAssemblyEditor, openMaterialBrowser } from './dialogs';
-import { toIfc } from './ifc';
 import { FAMILIES, LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
 import { PlanView, Tool } from './plan';
-import { buildSchedule, scheduleCsv, ScheduleName, SCHEDULES } from './schedule';
+import { buildSchedule, coreVersion, scheduleCsv, SCHEDULES, toIfc } from './core';
 import { View3D, ViewName, VisualStyle } from './view3d';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -308,7 +307,7 @@ const scheduleSelect = $<HTMLSelectElement>('schedule-name');
 scheduleSelect.replaceChildren(...SCHEDULES.map((name) => new Option(name, name)));
 
 function renderSchedule(): void {
-  const schedule = buildSchedule(store.project, scheduleSelect.value as ScheduleName);
+  const schedule = buildSchedule(store.project, scheduleSelect.value);
   const holder = $('schedule-table');
   if (!schedule.rows.length) {
     const empty = document.createElement('div');
@@ -337,10 +336,10 @@ function renderSchedule(): void {
 }
 scheduleSelect.addEventListener('change', renderSchedule);
 $('schedule-csv').addEventListener('click', () => {
-  const schedule = buildSchedule(store.project, scheduleSelect.value as ScheduleName);
+  const schedule = buildSchedule(store.project, scheduleSelect.value);
   if (!schedule.rows.length) return status('This schedule is empty, so there is nothing to export.', true);
   // The byte-order mark makes Excel read the file as UTF-8.
-  download(`\uFEFF${scheduleCsv(schedule)}`, `${scheduleSelect.value.toLowerCase().replace(/[^a-z]+/g, '-')}.csv`, 'text/csv');
+  download(`\uFEFF${scheduleCsv(store.project, scheduleSelect.value)}`, `${scheduleSelect.value.toLowerCase().replace(/[^a-z]+/g, '-')}.csv`, 'text/csv');
   status(`Exported the ${scheduleSelect.value.toLowerCase()} schedule.`);
 });
 
@@ -1331,6 +1330,7 @@ function render(): void {
   for (const b of modifyButtons) b.disabled = !store.selection;
 }
 
+$('core-version').textContent = `Rust core ${coreVersion}`;
 store.subscribe(render);
 render();
 plan.setTool('select');

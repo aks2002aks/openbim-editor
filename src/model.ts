@@ -1,3 +1,4 @@
+import * as core from './core';
 import { AssemblyType, DEFAULT_MATERIALS, DEFAULT_TYPES, FAMILIES, Material, typeThickness } from './library';
 
 /** The project: plain data, metres throughout. Plan x runs right, y runs down the screen. */
@@ -247,8 +248,7 @@ export interface Tag {
 
 /** The steps of a stair climbing `rise` metres: how many, and each one's going and riser. */
 export function stairSteps(stair: Stair, rise: number): { count: number; going: number; riser: number } {
-  const count = Math.max(2, Math.round(rise / 0.17));
-  return { count, going: Math.hypot(stair.bx - stair.ax, stair.by - stair.ay) / count, riser: rise / count };
+  return core.stairSteps(Math.hypot(stair.bx - stair.ax, stair.by - stair.ay), rise);
 }
 
 export interface Project {

@@ -1,0 +1,498 @@
+//! Writes the project as an IFC4 STEP file.
+//!
+//! IFC is right-handed with Z up. Plan y runs down the screen, so plan (x, y)
+//! becomes IFC (x, -y): the building reads the same way round seen from above.
+//! Lengths are metres.
+
+use crate::geometry::{component_parts, roof_triangles, stair_steps, wall_centre};
+use crate::library::family;
+use crate::model::{Point, Project};
+
+const GUID_CHARS: &[u8; 64] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$";
+
+/// A STEP real: always with a decimal point, never in exponent form.
+fn num(value: f64) -> String {
+    let rounded = (value * 1e6).round() / 1e6;
+    let text = format!("{rounded:.6}");
+    let trimmed = text.trim_end_matches('0');
+    if trimmed == "-0." { "0.".to_string() } else { trimmed.to_string() }
+}
+
+/// A STEP string: quotes doubled, anything outside printable ASCII as \X2\ or \X4\ escapes.
+fn text(value: &str) -> String {
+    let mut out = String::from("'");
+    for ch in value.chars() {
+        let code = ch as u32;
+        match ch {
+            '\'' => out.push_str("''"),
+            '\\' => out.push_str("\\\\"),
+            _ if (32..127).contains(&code) => out.push(ch),
+            _ if code <= 0xffff => out.push_str(&format!("\\X2\\{code:04X}\\X0\\")),
+            _ => out.push_str(&format!("\\X4\\{code:08X}\\X0\\")),
+        }
+    }
+    out.push('\'');
+    out
+}
+
+/// The file being written: its entities, and the random stream its ids come from.
+struct Writer {
+    lines: Vec<String>,
+    seed: u64,
+    up: String,
+    world: String,
+    body: String,
+}
+
+impl Writer {
+    /// Append an entity and return its reference.
+    fn add(&mut self, body: String) -> String {
+        self.lines.push(format!("#{}={};", self.lines.len() + 1, body));
+        format!("#{}", self.lines.len())
+    }
+
+    /// An IFC GlobalId: 22 characters, a 128-bit number in IFC's base 64.
+    fn guid(&mut self) -> String {
+        let mut out = String::with_capacity(22);
+        for i in 0..22 {
+            // xorshift64*: plenty for ids that only have to differ.
+            self.seed ^= self.seed >> 12;
+            self.seed ^= self.seed << 25;
+            self.seed ^= self.seed >> 27;
+            let r = (self.seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 58) as usize;
+            // The first character carries only two bits.
+            out.push(GUID_CHARS[if i == 0 { r % 4 } else { r }] as char);
+        }
+        out
+    }
+
+    fn point(&mut self, c: &[f64]) -> String {
+        let list: Vec<String> = c.iter().map(|v| num(*v)).collect();
+        self.add(format!("IFCCARTESIANPOINT(({}))", list.join(",")))
+    }
+
+    fn direction(&mut self, c: &[f64]) -> String {
+        let list: Vec<String> = c.iter().map(|v| num(*v)).collect();
+        self.add(format!("IFCDIRECTION(({}))", list.join(",")))
+    }
+
+    /// A 3D frame at a point, its x axis along (rx, ry).
+    fn axis(&mut self, x: f64, y: f64, z: f64, rx: f64, ry: f64) -> String {
+        let at = self.point(&[x, y, z]);
+        let along = self.direction(&[rx, ry, 0.0]);
+        let up = self.up.clone();
+        self.add(format!("IFCAXIS2PLACEMENT3D({at},{up},{along})"))
+    }
+
+    fn placement(&mut self, relative_to: Option<&str>, frame: &str) -> String {
+        self.add(format!("IFCLOCALPLACEMENT({},{frame})", relative_to.unwrap_or("$")))
+    }
+
+    /// Body items as a product's shape.
+    fn shape(&mut self, items: &[String], kind: &str) -> String {
+        let body = self.body.clone();
+        let rep = self.add(format!("IFCSHAPEREPRESENTATION({body},'Body','{kind}',({}))", items.join(",")));
+        self.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,({rep}))"))
+    }
+
+    /// A profile pushed straight up from the frame `at` (the world frame when none is given).
+    fn extrude(&mut self, profile: &str, depth: f64, at: Option<&str>) -> String {
+        let (frame, up) = (at.map(str::to_string).unwrap_or_else(|| self.world.clone()), self.up.clone());
+        self.add(format!("IFCEXTRUDEDAREASOLID({profile},{frame},{up},{})", num(depth)))
+    }
+
+    /// A rectangle in the profile plane, centred at (cx, cy).
+    fn rectangle(&mut self, cx: f64, cy: f64, x_dim: f64, y_dim: f64) -> String {
+        let at = self.point(&[cx, cy]);
+        let frame = self.add(format!("IFCAXIS2PLACEMENT2D({at},$)"));
+        self.add(format!("IFCRECTANGLEPROFILEDEF(.AREA.,$,{frame},{},{})", num(x_dim), num(y_dim)))
+    }
+
+    /// A closed outline in the profile plane.
+    fn outline(&mut self, corners: &[(f64, f64)]) -> String {
+        let mut refs: Vec<String> = corners.iter().map(|(x, y)| self.point(&[*x, *y])).collect();
+        refs.push(refs[0].clone());
+        let line = self.add(format!("IFCPOLYLINE(({}))", refs.join(",")));
+        self.add(format!("IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,{line})"))
+    }
+
+    fn box_shape(&mut self, width: f64, depth: f64, height: f64) -> String {
+        let profile = self.rectangle(width / 2.0, 0.0, width, depth);
+        let solid = self.extrude(&profile, height, None);
+        self.shape(&[solid], "SweptSolid")
+    }
+
+    fn aggregate(&mut self, whole: &str, parts: &[String]) {
+        let id = self.guid();
+        self.add(format!("IFCRELAGGREGATES('{id}',$,$,$,{whole},({}))", parts.join(",")));
+    }
+}
+
+/// The project as an IFC4 STEP file. `stamp` is the file's timestamp
+/// (`2026-01-31T12:00:00`); `seed` starts the stream of GlobalIds, so the same
+/// project, stamp and seed always give the same file.
+pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
+    let mut w = Writer { lines: Vec::new(), seed: seed | 1, up: String::new(), world: String::new(), body: String::new() };
+    w.up = w.direction(&[0.0, 0.0, 1.0]);
+    w.world = w.axis(0.0, 0.0, 0.0, 1.0, 0.0);
+    let world = w.world.clone();
+    let context = w.add(format!("IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-5,{world},$)"));
+    w.body = w.add(format!("IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,{context},$,.MODEL_VIEW.,$)"));
+    let unit_refs = [
+        w.add("IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.)".into()),
+        w.add("IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.)".into()),
+        w.add("IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.)".into()),
+        w.add("IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.)".into()),
+    ];
+    let units = w.add(format!("IFCUNITASSIGNMENT(({}))", unit_refs.join(",")));
+
+    let name = text(&project.name);
+    let id = w.guid();
+    let project_ref = w.add(format!("IFCPROJECT('{id}',$,{name},$,$,$,$,({context}),{units})"));
+    let site_placement = w.placement(None, &world);
+    let id = w.guid();
+    let site = w.add(format!("IFCSITE('{id}',$,'Site',$,$,{site_placement},$,$,.ELEMENT.,$,$,$,$,$)"));
+    let building_placement = w.placement(Some(&site_placement), &world);
+    let id = w.guid();
+    let building = w.add(format!("IFCBUILDING('{id}',$,{name},$,$,{building_placement},$,$,.ELEMENT.,$,$,$)"));
+    w.aggregate(&project_ref, &[site.clone()]);
+    w.aggregate(&site, &[building.clone()]);
+
+    let mut levels: Vec<_> = project.levels.iter().collect();
+    levels.sort_by(|a, b| a.elevation.total_cmp(&b.elevation));
+    let mut storeys: Vec<String> = Vec::new();
+
+    for level in levels {
+        let frame = w.axis(0.0, 0.0, level.elevation, 1.0, 0.0);
+        let storey_placement = w.placement(Some(&building_placement), &frame);
+        let id = w.guid();
+        let storey = w.add(format!(
+            "IFCBUILDINGSTOREY('{id}',$,{},$,$,{storey_placement},$,$,.ELEMENT.,{})",
+            text(&level.name),
+            num(level.elevation)
+        ));
+        storeys.push(storey.clone());
+        let mut contained: Vec<String> = Vec::new();
+
+        let walls = project.walls.iter().filter(|x| x.level_id == level.id && x.length() >= 0.001);
+        for (wall_index, wall) in walls.enumerate() {
+            let length = wall.length();
+            let t = wall.thickness;
+            let (cax, cay, _, _) = wall_centre(wall);
+            // The wall's frame: x along it from its start, y to its left, z up.
+            let frame = w.axis(cax, -cay, wall.base_offset.unwrap_or(0.0), (wall.bx - wall.ax) / length, -(wall.by - wall.ay) / length);
+            let wall_placement = w.placement(Some(&storey_placement), &frame);
+            // Half a thickness longer at each end, so that walls meeting at a corner close it.
+            let profile = w.rectangle(length / 2.0, 0.0, length + t, t);
+            let solid = w.extrude(&profile, wall.height, None);
+            let wall_shape = w.shape(&[solid], "SweptSolid");
+            let type_name = project.wall_type(wall).map(|t| text(&t.name)).unwrap_or_else(|| "$".into());
+            let id = w.guid();
+            let wall_ref = w.add(format!(
+                "IFCWALL('{id}',$,{},$,{type_name},{wall_placement},{wall_shape},$,.NOTDEFINED.)",
+                text(&format!("Wall {}", wall_index + 1))
+            ));
+            contained.push(wall_ref.clone());
+
+            let openings = project.openings.iter().filter(|o| o.wall_id == wall.id);
+            for (i, o) in openings.enumerate() {
+                let x0 = (o.offset - o.width / 2.0).max(0.0);
+                let width = (o.offset + o.width / 2.0).min(length) - x0;
+                let height = (o.sill + o.height).min(wall.height) - o.sill;
+                if width < 0.001 || height < 0.001 {
+                    continue;
+                }
+                let frame = w.axis(x0, 0.0, o.sill, 1.0, 0.0);
+                let void_placement = w.placement(Some(&wall_placement), &frame);
+                let void_shape = w.box_shape(width, t + 0.1, height);
+                let id = w.guid();
+                let void = w.add(format!("IFCOPENINGELEMENT('{id}',$,'Opening',$,$,{void_placement},{void_shape},$,.OPENING.)"));
+                let id = w.guid();
+                w.add(format!("IFCRELVOIDSELEMENT('{id}',$,$,$,{wall_ref},{void})"));
+
+                let is_door = o.kind == "door";
+                let name = text(&format!("{} {}.{}", if is_door { "Door" } else { "Window" }, wall_index + 1, i + 1));
+                let frame = w.axis(x0, 0.0, o.sill, 1.0, 0.0);
+                let fill_placement = w.placement(Some(&wall_placement), &frame);
+                let fill_shape = w.box_shape(width, if is_door { 0.045 } else { 0.02 }, height);
+                let id = w.guid();
+                let filling = w.add(format!(
+                    "{}('{id}',$,{name},$,$,{fill_placement},{fill_shape},$,{},{},{},.NOTDEFINED.,$)",
+                    if is_door { "IFCDOOR" } else { "IFCWINDOW" },
+                    num(height),
+                    num(width),
+                    if is_door { ".DOOR." } else { ".WINDOW." }
+                ));
+                let id = w.guid();
+                w.add(format!("IFCRELFILLSELEMENT('{id}',$,$,$,{void},{filling})"));
+                contained.push(filling);
+            }
+        }
+
+        let slabs = project.slabs.iter().filter(|s| s.level_id == level.id && s.points.len() >= 3);
+        for (i, slab) in slabs.enumerate() {
+            let is_floor = slab.kind == "floor";
+            let is_ceiling = slab.kind == "ceiling";
+            let name = text(&format!("{} {}", if is_floor { "Floor" } else if is_ceiling { "Ceiling" } else { "Roof" }, i + 1));
+            if slab.kind == "roof" && slab.pitch > 0.0 {
+                // Sloped faces, eaves on top of the level's walls.
+                let tris = roof_triangles(&slab.points, slab.pitch);
+                let mut faces: Vec<String> = Vec::new();
+                for tri in tris.chunks(9) {
+                    let corners: Vec<String> = tri.chunks(3).map(|c| w.point(&[c[0], -c[2], c[1]])).collect();
+                    let lp = w.add(format!("IFCPOLYLOOP(({}))", corners.join(",")));
+                    let bound = w.add(format!("IFCFACEOUTERBOUND({lp},.T.)"));
+                    faces.push(w.add(format!("IFCFACE(({bound}))")));
+                }
+                let shell = w.add(format!("IFCOPENSHELL(({}))", faces.join(",")));
+                let surface = w.add(format!("IFCSHELLBASEDSURFACEMODEL(({shell}))"));
+                let frame = w.axis(0.0, 0.0, level.height, 1.0, 0.0);
+                let roof_placement = w.placement(Some(&storey_placement), &frame);
+                let roof_shape = w.shape(&[surface], "SurfaceModel");
+                let id = w.guid();
+                contained.push(w.add(format!("IFCROOF('{id}',$,{name},$,$,{roof_placement},{roof_shape},$,.HIP_ROOF.)")));
+                continue;
+            }
+            let corners: Vec<(f64, f64)> = slab.points.iter().map(|p| (p.x, -p.y)).collect();
+            let profile = w.outline(&corners);
+            // A floor's top is at the level; a flat roof sits on the level's walls; a ceiling hangs below them.
+            let bottom = if is_floor {
+                -slab.thickness
+            } else if is_ceiling {
+                slab.height.unwrap_or(level.height - 0.3)
+            } else {
+                level.height
+            };
+            let frame = w.axis(0.0, 0.0, bottom, 1.0, 0.0);
+            let slab_placement = w.placement(Some(&storey_placement), &frame);
+            let solid = w.extrude(&profile, slab.thickness, None);
+            let slab_shape = w.shape(&[solid], "SweptSolid");
+            let id = w.guid();
+            contained.push(w.add(format!(
+                "{}('{id}',$,{name},$,$,{slab_placement},{slab_shape},$,{})",
+                if is_ceiling { "IFCCOVERING" } else { "IFCSLAB" },
+                if is_floor { ".FLOOR." } else if is_ceiling { ".CEILING." } else { ".ROOF." }
+            )));
+        }
+
+        for (i, column) in project.columns.iter().filter(|c| c.level_id == level.id).enumerate() {
+            let frame = w.axis(column.x, -column.y, 0.0, 1.0, 0.0);
+            let column_placement = w.placement(Some(&storey_placement), &frame);
+            let profile = w.rectangle(0.0, 0.0, column.width, column.depth);
+            let solid = w.extrude(&profile, column.height, None);
+            let column_shape = w.shape(&[solid], "SweptSolid");
+            let id = w.guid();
+            contained.push(w.add(format!(
+                "IFCCOLUMN('{id}',$,{},$,$,{column_placement},{column_shape},$,.COLUMN.)",
+                text(&format!("Column {}", i + 1))
+            )));
+        }
+
+        for (i, stair) in project.stairs.iter().filter(|t| t.level_id == level.id).enumerate() {
+            let length = (stair.bx - stair.ax).hypot(stair.by - stair.ay);
+            if length < 0.01 {
+                continue;
+            }
+            let steps = stair_steps(length, level.height);
+            // The flight's frame: x up the flight from its foot. Each step is a block up to its tread.
+            let frame = w.axis(stair.ax, -stair.ay, 0.0, (stair.bx - stair.ax) / length, -(stair.by - stair.ay) / length);
+            let stair_placement = w.placement(Some(&storey_placement), &frame);
+            let mut blocks: Vec<String> = Vec::new();
+            for k in 0..steps.count {
+                let k = f64::from(k);
+                let profile = w.rectangle((k + 0.5) * steps.going, 0.0, steps.going, stair.width);
+                blocks.push(w.extrude(&profile, (k + 1.0) * steps.riser, None));
+            }
+            let stair_shape = w.shape(&blocks, "SweptSolid");
+            let id = w.guid();
+            contained.push(w.add(format!(
+                "IFCSTAIR('{id}',$,{},$,$,{stair_placement},{stair_shape},$,.STRAIGHT_RUN_STAIR.)",
+                text(&format!("Stair {}", i + 1))
+            )));
+        }
+
+        for (i, railing) in project.railings.iter().filter(|r| r.level_id == level.id).enumerate() {
+            let length = (railing.bx - railing.ax).hypot(railing.by - railing.ay);
+            if length < 0.01 {
+                continue;
+            }
+            let frame = w.axis(railing.ax, -railing.ay, 0.0, (railing.bx - railing.ax) / length, -(railing.by - railing.ay) / length);
+            let railing_placement = w.placement(Some(&storey_placement), &frame);
+            // Posts no more than a metre apart, then the top rail lying along them.
+            let mut parts: Vec<String> = Vec::new();
+            let posts = (length.ceil() as u32).max(1);
+            for k in 0..=posts {
+                let profile = w.rectangle(length * f64::from(k) / f64::from(posts), 0.0, 0.05, 0.05);
+                parts.push(w.extrude(&profile, railing.height, None));
+            }
+            let profile = w.rectangle(length / 2.0, 0.0, length, 0.05);
+            let top = w.axis(0.0, 0.0, railing.height - 0.05, 1.0, 0.0);
+            parts.push(w.extrude(&profile, 0.05, Some(&top)));
+            let railing_shape = w.shape(&parts, "SweptSolid");
+            let id = w.guid();
+            contained.push(w.add(format!(
+                "IFCRAILING('{id}',$,{},$,$,{railing_placement},{railing_shape},$,.HANDRAIL.)",
+                text(&format!("Railing {}", i + 1))
+            )));
+        }
+
+        for (i, ramp) in project.ramps.iter().filter(|r| r.level_id == level.id).enumerate() {
+            let length = (ramp.bx - ramp.ax).hypot(ramp.by - ramp.ay);
+            if length < 0.01 {
+                continue;
+            }
+            let frame = w.axis(ramp.ax, -ramp.ay, 0.0, (ramp.bx - ramp.ax) / length, -(ramp.by - ramp.ay) / length);
+            let ramp_placement = w.placement(Some(&storey_placement), &frame);
+            // The side view of the ramp (a triangle: run by rise) pushed across its width.
+            let profile = w.outline(&[(0.0, 0.0), (length, 0.0), (length, ramp.rise)]);
+            let at = w.point(&[0.0, ramp.width / 2.0, 0.0]);
+            let z = w.direction(&[0.0, -1.0, 0.0]);
+            let x = w.direction(&[1.0, 0.0, 0.0]);
+            let across = w.add(format!("IFCAXIS2PLACEMENT3D({at},{z},{x})"));
+            let solid = w.extrude(&profile, ramp.width, Some(&across));
+            let ramp_shape = w.shape(&[solid], "SweptSolid");
+            let id = w.guid();
+            contained.push(w.add(format!(
+                "IFCRAMP('{id}',$,{},$,$,{ramp_placement},{ramp_shape},$,.STRAIGHT_RUN_RAMP.)",
+                text(&format!("Ramp {}", i + 1))
+            )));
+        }
+
+        for (i, c) in project.components.iter().filter(|c| c.level_id == level.id).enumerate() {
+            let fam = family(&c.family);
+            let turn = c.rotation.to_radians();
+            // Its own frame: x across its width, y toward its back (plan y is flipped), z up.
+            let frame = w.axis(c.x, -c.y, 0.0, turn.cos(), -turn.sin());
+            let component_placement = w.placement(Some(&storey_placement), &frame);
+            let mut boxes: Vec<String> = Vec::new();
+            for part in component_parts(&c.family, c.width, c.depth, c.height) {
+                let profile = w.rectangle(part.x, -part.z, part.sx, part.sz);
+                let at = w.axis(0.0, 0.0, part.y - part.sy / 2.0, 1.0, 0.0);
+                boxes.push(w.extrude(&profile, part.sy, Some(&at)));
+            }
+            let component_shape = w.shape(&boxes, "SweptSolid");
+            let id = w.guid();
+            contained.push(w.add(format!(
+                "IFCFURNISHINGELEMENT('{id}',$,{},$,{},{component_placement},{component_shape},$)",
+                text(&format!("{} {}", fam.map_or("Component", |f| f.name), i + 1)),
+                text(fam.map_or("", |f| f.category))
+            )));
+        }
+
+        // Rooms are spaces: parts of the storey, not things contained in it.
+        let mut spaces: Vec<String> = Vec::new();
+        for room in project.rooms.iter().filter(|r| r.level_id == level.id && r.points.len() >= 3) {
+            let corners: Vec<(f64, f64)> = room.points.iter().map(|p: &Point| (p.x, -p.y)).collect();
+            let profile = w.outline(&corners);
+            let room_placement = w.placement(Some(&storey_placement), &world);
+            let solid = w.extrude(&profile, level.height, None);
+            let room_shape = w.shape(&[solid], "SweptSolid");
+            let id = w.guid();
+            let name = text(&room.name);
+            spaces.push(w.add(format!(
+                "IFCSPACE('{id}',$,{name},$,$,{room_placement},{room_shape},{name},.ELEMENT.,.SPACE.,$)"
+            )));
+        }
+        if !spaces.is_empty() {
+            w.aggregate(&storey, &spaces);
+        }
+        if !contained.is_empty() {
+            let id = w.guid();
+            w.add(format!("IFCRELCONTAINEDINSPATIALSTRUCTURE('{id}',$,$,$,({}),{storey})", contained.join(",")));
+        }
+    }
+    w.aggregate(&building, &storeys);
+
+    let mut out = vec![
+        "ISO-10303-21;".to_string(),
+        "HEADER;".to_string(),
+        "FILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');".to_string(),
+        format!("FILE_NAME({},'{stamp}',(''),(''),'web-bim-editor','web-bim-editor','');", text(&format!("{}.ifc", project.name))),
+        "FILE_SCHEMA(('IFC4'));".to_string(),
+        "ENDSEC;".to_string(),
+        "DATA;".to_string(),
+    ];
+    out.append(&mut w.lines);
+    out.extend(["ENDSEC;".to_string(), "END-ISO-10303-21;".to_string(), String::new()]);
+    out.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reals_always_carry_a_decimal_point() {
+        assert_eq!(num(3.0), "3.");
+        assert_eq!(num(0.23), "0.23");
+        assert_eq!(num(-0.0000001), "0.");
+        assert_eq!(num(1.0 / 3.0), "0.333333");
+        assert_eq!(num(-2.5), "-2.5");
+    }
+
+    #[test]
+    fn strings_are_escaped_for_step() {
+        assert_eq!(text("O'Brien"), "'O''Brien'");
+        assert_eq!(text("a\\b"), "'a\\\\b'");
+        assert_eq!(text("घर"), "'\\X2\\0918\\X0\\\\X2\\0930\\X0\\'");
+        assert_eq!(text("😀"), "'\\X4\\0001F600\\X0\\'");
+    }
+
+    fn sample() -> Project {
+        serde_json::from_str(
+            r#"{"name":"Test","levels":[{"id":"l","name":"Ground","elevation":0,"height":3}],
+            "walls":[{"id":"w","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.23,"height":3}],
+            "openings":[{"id":"d","wallId":"w","kind":"door","offset":2,"width":0.9,"height":2.1,"sill":0}],
+            "slabs":[{"id":"f","levelId":"l","kind":"floor","points":[{"x":0,"y":0},{"x":4,"y":0},{"x":4,"y":3},{"x":0,"y":3}],"thickness":0.15,"pitch":0},
+                     {"id":"r","levelId":"l","kind":"roof","points":[{"x":0,"y":0},{"x":4,"y":0},{"x":4,"y":3},{"x":0,"y":3}],"thickness":0.2,"pitch":30}],
+            "rooms":[{"id":"rm","levelId":"l","name":"Living","points":[{"x":0,"y":0},{"x":4,"y":0},{"x":4,"y":3}]}],
+            "components":[{"id":"c","levelId":"l","family":"sofa","x":1,"y":1,"rotation":90,"width":2.1,"depth":0.9,"height":0.8}]}"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn writes_every_element_once_with_valid_references() {
+        let ifc = to_ifc(&sample(), "2026-01-01T00:00:00", 42);
+        assert!(ifc.starts_with("ISO-10303-21;\nHEADER;"));
+        assert!(ifc.ends_with("END-ISO-10303-21;\n"));
+        for (entity, count) in [
+            ("IFCWALL(", 1), ("IFCDOOR(", 1), ("IFCOPENINGELEMENT(", 1), ("IFCRELVOIDSELEMENT(", 1), ("IFCSLAB(", 1),
+            ("IFCROOF(", 1), ("IFCSPACE(", 1), ("IFCFURNISHINGELEMENT(", 1), ("IFCBUILDINGSTOREY(", 1),
+        ] {
+            assert_eq!(ifc.matches(&format!("={entity}")).count(), count, "{entity}");
+        }
+        // Every #n used is defined, and defined before it is used.
+        let data: Vec<&str> = ifc.lines().filter(|l| l.starts_with('#')).collect();
+        for (i, line) in data.iter().enumerate() {
+            assert!(line.starts_with(&format!("#{}=", i + 1)));
+            let body = &line[line.find('=').unwrap()..];
+            let mut rest = body;
+            while let Some(at) = rest.find('#') {
+                let digits: String = rest[at + 1..].chars().take_while(char::is_ascii_digit).collect();
+                assert!(digits.parse::<usize>().unwrap() <= i, "forward reference in {line}");
+                rest = &rest[at + 1 + digits.len()..];
+            }
+        }
+    }
+
+    #[test]
+    fn the_same_seed_gives_the_same_file_and_unique_ids() {
+        let a = to_ifc(&sample(), "2026-01-01T00:00:00", 7);
+        assert_eq!(a, to_ifc(&sample(), "2026-01-01T00:00:00", 7));
+        assert_ne!(a, to_ifc(&sample(), "2026-01-01T00:00:00", 8));
+        // A GlobalId is the first argument of a rooted entity: 22 characters in quotes.
+        let mut ids: Vec<&str> = a
+            .lines()
+            .filter(|l| l.starts_with('#'))
+            .filter_map(|l| l.split_once("('").map(|(_, rest)| rest))
+            .filter(|rest| rest.as_bytes().get(22) == Some(&b'\''))
+            .map(|rest| &rest[..22])
+            .collect();
+        assert!(ids.len() > 10);
+        let total = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), total, "GlobalIds repeat");
+    }
+}

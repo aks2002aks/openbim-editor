@@ -1,0 +1,14 @@
+//! The modelling core of the web BIM editor.
+//!
+//! Everything here is a pure function of the project: no I/O, no clock, no
+//! randomness of its own. The editor's interface calls it through the
+//! WebAssembly bindings in `bim-core-wasm`; the same code runs natively for
+//! tests and for any future command-line or server use.
+
+pub mod geometry;
+pub mod ifc;
+pub mod library;
+pub mod model;
+pub mod schedule;
+
+pub use model::Project;
