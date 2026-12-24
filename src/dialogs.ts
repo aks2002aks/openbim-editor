@@ -9,7 +9,7 @@ import {
   typeThickness,
   WALL_FUNCTIONS,
 } from './library';
-import { newId, Project, Store, syncTypeThickness } from './model';
+import { newId, Store } from './model';
 
 type Say = (message: string, isError?: boolean) => void;
 
@@ -55,15 +55,6 @@ function select(options: readonly (string | [string, string])[], value: string, 
   return node;
 }
 
-/** How many elements and type layers use a material. */
-function uses(p: Project, id: string): { elements: number; layers: number } {
-  const lists = [p.walls, p.slabs, p.columns, p.stairs, p.ramps, p.railings, p.components] as { materialId?: string }[][];
-  return {
-    elements: lists.reduce((sum, list) => sum + list.filter((x) => x.materialId === id).length, 0),
-    layers: p.types.reduce((sum, t) => sum + t.layers.filter((l) => l.materialId === id).length, 0),
-  };
-}
-
 export function openMaterialBrowser(store: Store, say: Say, startAt?: string): void {
   const { body, foot } = dialog('Material Browser', true);
   let current = startAt ?? store.project.materials[0]?.id ?? '';
@@ -86,10 +77,11 @@ export function openMaterialBrowser(store: Store, say: Say, startAt?: string): v
   const editor = el('div', { class: 'material-editor' });
 
   const change = (apply: (m: Material) => void) => {
-    store.edit((p) => {
-      const m = p.materials.find((x) => x.id === current);
-      if (m) apply(m);
-    });
+    const m = store.project.materials.find((x) => x.id === current);
+    if (!m) return;
+    const next = structuredClone(m);
+    apply(next);
+    store.putMaterial(next);
     render();
   };
 
@@ -98,25 +90,20 @@ export function openMaterialBrowser(store: Store, say: Say, startAt?: string): v
     const base: Material = from
       ? { ...from, id, name: `${from.name} copy` }
       : { id, name: 'New material', category: 'Miscellaneous', description: '', manufacturer: '', model: '', cost: 0, url: '', color: 0xcccccc, transparency: 0, surfacePattern: 'none', cutPattern: 'solid', density: 1000, conductivity: 1 };
-    store.edit((p) => p.materials.push(base));
+    store.putMaterial(base);
     current = id;
     render();
   };
 
   const remove = () => {
-    const p = store.project;
-    const m = p.materials.find((x) => x.id === current);
+    const m = store.project.materials.find((x) => x.id === current);
     if (!m) return;
-    const used = uses(p, current);
-    if (used.layers) return say(`${m.name} is a layer of ${used.layers === 1 ? 'a wall or floor type' : `${used.layers} type layers`}. Change those layers before deleting it.`, true);
-    if (p.materials.length === 1) return say('A project needs at least one material.', true);
-    store.edit((q) => {
-      q.materials = q.materials.filter((x) => x.id !== current);
-      // Elements painted with it go back to their type's material.
-      for (const listed of [q.walls, q.slabs, q.columns, q.stairs, q.ramps, q.railings, q.components] as { materialId?: string }[][]) {
-        for (const item of listed) if (item.materialId === current) delete item.materialId;
-      }
-    });
+    try {
+      // The core refuses while a type is made of it, or if it is the last one.
+      store.deleteMaterial(current);
+    } catch (err) {
+      return say((err as Error).message, true);
+    }
     current = store.project.materials[0].id;
     say(`Deleted ${m.name}.`);
     render();
@@ -222,7 +209,7 @@ export function openMaterialBrowser(store: Store, say: Say, startAt?: string): v
       );
     }
     editor.replaceChildren(tabs, ...fields);
-    const used = uses(store.project, m.id);
+    const used = store.materialUses(m.id);
     foot.textContent = `Used by ${used.elements} painted element${used.elements === 1 ? '' : 's'} and ${used.layers} type layer${used.layers === 1 ? '' : 's'}.`;
   }
 
@@ -238,13 +225,13 @@ export function openAssemblyEditor(store: Store, say: Say, startAt?: string): vo
   body.classList.add('stack');
   let current = startAt ?? store.project.types[0]?.id ?? '';
 
-  const change = (apply: (t: AssemblyType, p: Project) => void) => {
-    store.edit((p) => {
-      const t = p.types.find((x) => x.id === current);
-      if (!t) return;
-      apply(t, p);
-      syncTypeThickness(p, t.id);
-    });
+  const change = (apply: (t: AssemblyType) => void) => {
+    const t = store.project.types.find((x) => x.id === current);
+    if (!t) return;
+    const next = structuredClone(t);
+    apply(next);
+    // Walls and floors of the type take its new thickness in the core.
+    store.putType(next);
     render();
   };
 
@@ -270,22 +257,22 @@ export function openAssemblyEditor(store: Store, say: Say, startAt?: string): vo
       }
       change((t) => (t.name = value));
     });
-    const inUse =
-      type.kind === 'wall'
-        ? p.walls.filter((w) => (w.type ?? p.types.find((t) => t.kind === 'wall')?.id) === type.id).length
-        : p.slabs.filter((s) => s.type === type.id).length;
+    const inUse = store.typeUses(type.id);
     const duplicate = el('button', { textContent: 'Duplicate' });
     duplicate.addEventListener('click', () => {
       const id = newId('type');
-      store.edit((q) => q.types.push({ ...structuredClone(type), id, name: `${type.name} 2` }));
+      store.putType({ ...structuredClone(type), id, name: `${type.name} 2` });
       current = id;
       render();
     });
     const remove = el('button', { textContent: 'Delete', class: 'danger-text' });
     remove.addEventListener('click', () => {
-      if (inUse) return say(`${type.name} is used by ${inUse} element${inUse === 1 ? '' : 's'}. Change their type first.`, true);
-      if (p.types.filter((t) => t.kind === type.kind).length === 1) return say(`A project needs at least one ${type.kind} type.`, true);
-      store.edit((q) => (q.types = q.types.filter((t) => t.id !== type.id)));
+      try {
+        // The core refuses while elements use it, or if it is the last of its kind.
+        store.deleteType(type.id);
+      } catch (err) {
+        return say((err as Error).message, true);
+      }
       current = store.project.types[0].id;
       render();
     });
@@ -339,7 +326,7 @@ export function openAssemblyEditor(store: Store, say: Say, startAt?: string): vo
     });
     const insert = el('button', { textContent: 'Insert layer' });
     insert.addEventListener('click', () =>
-      change((t, q) => t.layers.push({ function: 'Finish 2', materialId: q.materials[0].id, thickness: 0.0125, core: false })),
+      change((t) => t.layers.push({ function: 'Finish 2', materialId: p.materials[0].id, thickness: 0.0125, core: false })),
     );
     body.replaceChildren(
       head,

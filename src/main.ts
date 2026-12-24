@@ -1,8 +1,6 @@
 import {
-  clampOffset,
   Column,
   Dimension,
-  elementLabel,
   Railing,
   Ramp,
   Tag,
@@ -24,6 +22,7 @@ import {
   Component,
   findElement,
   Selection,
+  SelectionKind,
   wallLength,
   wallType,
 } from './model';
@@ -494,7 +493,7 @@ plan.onCursor = (x, y) => ($('coords').textContent = `X ${mm(x)}  Y ${mm(-y)} mm
 const nameInput = $<HTMLInputElement>('name');
 nameInput.addEventListener('change', () => {
   const name = nameInput.value.trim() || 'Untitled house';
-  store.edit((p) => (p.name = name));
+  store.rename(name);
 });
 
 $('new').addEventListener('click', () => {
@@ -784,7 +783,7 @@ function renderBrowser(): void {
   );
   group(
     [branch('Components', true)],
-    onLevel(project.components).map((c) => [elementLabel(project, { kind: 'component', id: c.id }) ?? 'Component', FAMILIES.find((f) => f.id === c.family)?.name ?? '', selection?.id === c.id, () => store.select({ kind: 'component', id: c.id })]),
+    onLevel(project.components).map((c) => [store.label({ kind: 'component', id: c.id }) ?? 'Component', FAMILIES.find((f) => f.id === c.family)?.name ?? '', selection?.id === c.id, () => store.select({ kind: 'component', id: c.id })]),
   );
   group(
     [branch('Railings', true)],
@@ -804,7 +803,7 @@ function renderBrowser(): void {
   );
   group(
     [branch('Tags', true)],
-    onLevel(project.tags).map((t) => [`Tag: ${elementLabel(project, t.target) ?? 'missing'}`, '', selection?.id === t.id, () => store.select({ kind: 'tag', id: t.id })]),
+    onLevel(project.tags).map((t) => [`Tag: ${store.label(t.target) ?? 'missing'}`, '', selection?.id === t.id, () => store.select({ kind: 'tag', id: t.id })]),
   );
   const SLAB_NAMES = { floor: ['Floors', 'Floor'], roof: ['Roofs', 'Roof'], ceiling: ['Ceilings', 'Ceiling'] };
   for (const kind of ['floor', 'roof', 'ceiling'] as const) {
@@ -854,14 +853,8 @@ function note(text: string): HTMLElement {
 
 function wallProps(wall: Wall): HTMLElement[] {
   const id = wall.id;
-  const edit = (change: (w: Wall) => void) =>
-    store.edit((p) => {
-      const w = p.walls.find((x) => x.id === id);
-      if (!w) return;
-      change(w);
-      // Keep its doors and windows inside it.
-      for (const o of p.openings) if (o.wallId === id) o.offset = clampOffset(w, o.offset, o.width);
-    });
+  // The core keeps the wall's doors and windows inside it after any change.
+  const edit = (change: (w: Wall) => void) => store.change({ kind: 'wall', id }, change);
   const p = store.project;
   const type = wallType(p, wall);
   const flip = document.createElement('button');
@@ -902,14 +895,8 @@ function wallProps(wall: Wall): HTMLElement[] {
 
 function openingProps(opening: Opening): HTMLElement[] {
   const id = opening.id;
-  const edit = (change: (o: Opening) => void) =>
-    store.edit((p) => {
-      const o = p.openings.find((x) => x.id === id);
-      const w = o && p.walls.find((x) => x.id === o.wallId);
-      if (!o || !w) return;
-      change(o);
-      o.offset = clampOffset(w, o.offset, o.width);
-    });
+  // The core keeps it inside its wall.
+  const edit = (change: (o: Opening) => void) => store.change({ kind: 'opening', id }, change);
   return [
     mmField('Width', opening.width, 100, (v) => edit((o) => (o.width = v))),
     mmField('Height', opening.height, 100, (v) => edit((o) => (o.height = v))),
@@ -936,17 +923,14 @@ function textField(label: string, value: string, apply: (value: string) => void)
   return row;
 }
 
-/** An editor for one element in a list of the project: changes it by id as an undoable step. */
-function editor<T extends { id: string }>(list: (p: Project) => T[], id: string) {
-  return (change: (item: T) => void) =>
-    store.edit((p) => {
-      const item = list(p).find((x) => x.id === id);
-      if (item) change(item);
-    });
+/** An editor for one element: each change it is given becomes one undoable step. */
+function editor<K extends SelectionKind>(kind: K, id: string) {
+  type Item = NonNullable<ReturnType<typeof store.selected<K>>>;
+  return (change: (item: Item) => void) => store.change({ kind, id }, change);
 }
 
 function slabProps(slab: Slab): HTMLElement[] {
-  const edit = editor((p) => p.slabs, slab.id);
+  const edit = editor('slab', slab.id);
   const rows: HTMLElement[] = [];
   if (slab.kind === 'floor') {
     const floorTypes = store.project.types.filter((t) => t.kind === 'floor');
@@ -980,7 +964,7 @@ function slabProps(slab: Slab): HTMLElement[] {
 }
 
 function columnProps(column: Column): HTMLElement[] {
-  const edit = editor((p) => p.columns, column.id);
+  const edit = editor('column', column.id);
   return [
     mmField('Width', column.width, 50, (v) => edit((c) => (c.width = v))),
     mmField('Depth', column.depth, 50, (v) => edit((c) => (c.depth = v))),
@@ -990,7 +974,7 @@ function columnProps(column: Column): HTMLElement[] {
 }
 
 function stairProps(stair: Stair): HTMLElement[] {
-  const edit = editor((p) => p.stairs, stair.id);
+  const edit = editor('stair', stair.id);
   const { count, going, riser } = stairSteps(stair, store.activeLevel.height);
   return [
     mmField('Width', stair.width, 300, (v) => edit((t) => (t.width = v))),
@@ -1007,7 +991,7 @@ function stairProps(stair: Stair): HTMLElement[] {
 }
 
 function roomProps(room: Room): HTMLElement[] {
-  const edit = editor((p) => p.rooms, room.id);
+  const edit = editor('room', room.id);
   return [
     textField('Name', room.name, (v) => edit((r) => (r.name = v))),
     note(`Area ${polygonArea(room.points).toFixed(2)} m².`),
@@ -1016,7 +1000,7 @@ function roomProps(room: Room): HTMLElement[] {
 }
 
 function gridProps(grid: Grid): HTMLElement[] {
-  const edit = editor((p) => p.grids, grid.id);
+  const edit = editor('grid', grid.id);
   return [
     textField('Name', grid.label, (v) => edit((g) => (g.label = v))),
     note(`${mm(Math.hypot(grid.bx - grid.ax, grid.by - grid.ay))} mm long. Grid lines show on every level.`),
@@ -1026,11 +1010,7 @@ function gridProps(grid: Grid): HTMLElement[] {
 
 function levelProps(level: Level): HTMLElement[] {
   const id = level.id;
-  const edit = (change: (l: Level) => void) =>
-    store.edit((p) => {
-      const l = p.levels.find((x) => x.id === id);
-      if (l) change(l);
-    });
+  const edit = (change: (l: Level) => void) => store.changeLevel(id, change);
   const nameRow = document.createElement('label');
   nameRow.className = 'field';
   const name = document.createElement('input');
@@ -1066,7 +1046,7 @@ const KIND_ICONS = {
 };
 
 function dimensionProps(d: Dimension): HTMLElement[] {
-  const edit = editor((p) => p.dimensions, d.id);
+  const edit = editor('dimension', d.id);
   return [
     mmField('Offset', d.offset, -20000, (v) => edit((x) => (x.offset = v))),
     note(`Measures ${mm(Math.hypot(d.bx - d.ax, d.by - d.ay))} mm between its two points. It does not follow the walls: drag its ends to remeasure. A negative offset puts the line on the other side.`),
@@ -1075,7 +1055,7 @@ function dimensionProps(d: Dimension): HTMLElement[] {
 }
 
 function textProps(t: TextNote): HTMLElement[] {
-  const edit = editor((p) => p.texts, t.id);
+  const edit = editor('text', t.id);
   return [
     textField('Text', t.text, (v) => edit((x) => (x.text = v))),
     mmField('Letter height', t.size, 20, (v) => edit((x) => (x.size = v))),
@@ -1085,13 +1065,13 @@ function textProps(t: TextNote): HTMLElement[] {
 
 function tagProps(t: Tag): HTMLElement[] {
   return [
-    note(`Names ${elementLabel(store.project, t.target) ?? 'an element that is gone'} and follows it. Rename a room to change its tag. Drag the tag to move it.`),
+    note(`Names ${store.label(t.target) ?? 'an element that is gone'} and follows it. Rename a room to change its tag. Drag the tag to move it.`),
     deleteButton('Delete tag'),
   ];
 }
 
 function railingProps(r: Railing): HTMLElement[] {
-  const edit = editor((p) => p.railings, r.id);
+  const edit = editor('railing', r.id);
   return [
     mmField('Height', r.height, 300, (v) => edit((x) => (x.height = v))),
     note(`${mm(Math.hypot(r.bx - r.ax, r.by - r.ay))} mm long, with a top rail, a mid rail and posts no more than a metre apart.`),
@@ -1100,7 +1080,7 @@ function railingProps(r: Railing): HTMLElement[] {
 }
 
 function rampProps(r: Ramp): HTMLElement[] {
-  const edit = editor((p) => p.ramps, r.id);
+  const edit = editor('ramp', r.id);
   const run = Math.hypot(r.bx - r.ax, r.by - r.ay);
   return [
     mmField('Width', r.width, 300, (v) => edit((x) => (x.width = v))),
@@ -1211,9 +1191,8 @@ function linkButton(text: string, onClick: () => void): HTMLButtonElement {
 function materialRow(sel: NonNullable<Selection>, current: string | undefined, byDefault: string): HTMLElement {
   const options: [string, string][] = [['', `<${byDefault}>`], ...store.project.materials.map((m) => [m.id, m.name] as [string, string])];
   return selectField('Material', options, current ?? '', (value) =>
-    store.edit((p) => {
-      const item = findElement(p, sel) as { materialId?: string } | undefined;
-      if (!item) return;
+    store.change(sel, (found) => {
+      const item = found as { materialId?: string };
       if (value) item.materialId = value;
       else delete item.materialId;
     }),
@@ -1269,7 +1248,7 @@ function toolProps(): { title: string; icon: keyof typeof KIND_ICONS; rows: HTML
 }
 
 function componentProps(c: Component): HTMLElement[] {
-  const edit = editor((p) => p.components, c.id);
+  const edit = editor('component', c.id);
   const text = (label: string, key: 'mark' | 'manufacturer' | 'model' | 'url') => {
     const row = document.createElement('label');
     row.className = 'field';

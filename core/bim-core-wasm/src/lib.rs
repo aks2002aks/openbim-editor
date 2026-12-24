@@ -85,3 +85,280 @@ pub fn component_parts(family: &str, width: f64, depth: f64, height: f64) -> Vec
         .flat_map(|p| [p.x, p.y, p.z, p.sx, p.sy, p.sz])
         .collect()
 }
+
+// ---- the editor ---------------------------------------------------------
+
+use bim_core::editor::Part;
+use bim_core::model::{Kind, Sel};
+
+fn kind(word: &str) -> Result<Kind, JsError> {
+    serde_json::from_value(serde_json::Value::String(word.to_string()))
+        .map_err(|_| JsError::new(&format!("there is no kind of element called {word}")))
+}
+
+fn sel(kind_word: &str, id: &str) -> Result<Sel, JsError> {
+    Ok(Sel::new(kind(kind_word)?, id))
+}
+
+fn sels(json: &str) -> Result<Vec<Sel>, JsError> {
+    serde_json::from_str(json).map_err(|e| JsError::new(&format!("the selection could not be read: {e}")))
+}
+
+fn points(flat: &[f64]) -> Vec<Point> {
+    flat.chunks_exact(2).map(|c| Point::new(c[0], c[1])).collect()
+}
+
+fn refused(reason: String) -> JsError {
+    JsError::new(&reason)
+}
+
+/// A project with its history, clipboard and the drag in progress. Every
+/// change the interface makes to a project is a method here.
+#[wasm_bindgen]
+pub struct Editor {
+    inner: bim_core::Editor,
+}
+
+#[wasm_bindgen]
+impl Editor {
+    /// A new editor on an empty project. `session` makes its ids unlike any other session's.
+    #[wasm_bindgen(constructor)]
+    pub fn new(session: &str) -> Editor {
+        Editor { inner: bim_core::Editor::new(session) }
+    }
+
+    /// The project as JSON, as the editor saves it.
+    pub fn json(&self) -> String {
+        serde_json::to_string(&self.inner.project).unwrap_or_default()
+    }
+
+    /// Open a saved project. Clears the history. The error says why a file cannot be opened.
+    pub fn load(&mut self, json: &str) -> Result<(), JsError> {
+        self.inner.load(parse::parse_project(json).map_err(refused)?);
+        Ok(())
+    }
+
+    /// Start over with an empty project.
+    pub fn reset(&mut self) {
+        self.inner.reset();
+    }
+
+    pub fn undo(&mut self) -> bool {
+        self.inner.undo()
+    }
+    pub fn redo(&mut self) -> bool {
+        self.inner.redo()
+    }
+    #[wasm_bindgen(js_name = canUndo)]
+    pub fn can_undo(&self) -> bool {
+        self.inner.can_undo()
+    }
+    #[wasm_bindgen(js_name = canRedo)]
+    pub fn can_redo(&self) -> bool {
+        self.inner.can_redo()
+    }
+
+    // Adding. Each returns the new element's id.
+
+    #[wasm_bindgen(js_name = addWall)]
+    pub fn add_wall(&mut self, level: &str, ax: f64, ay: f64, bx: f64, by: f64, type_id: Option<String>) -> String {
+        self.inner.add_wall(level, Point::new(ax, ay), Point::new(bx, by), type_id.as_deref())
+    }
+    #[wasm_bindgen(js_name = addOpening)]
+    pub fn add_opening(&mut self, wall_id: &str, kind: &str, offset: f64) -> Option<String> {
+        self.inner.add_opening(wall_id, kind, offset)
+    }
+    /// `boundary` is `[x, y, x, y, …]`.
+    #[wasm_bindgen(js_name = addSlab)]
+    pub fn add_slab(&mut self, level: &str, kind: &str, boundary: &[f64], floor_type: Option<String>) -> String {
+        self.inner.add_slab(level, kind, points(boundary), floor_type.as_deref())
+    }
+    #[wasm_bindgen(js_name = addColumn)]
+    pub fn add_column(&mut self, level: &str, x: f64, y: f64) -> String {
+        self.inner.add_column(level, Point::new(x, y))
+    }
+    #[wasm_bindgen(js_name = addStair)]
+    pub fn add_stair(&mut self, level: &str, ax: f64, ay: f64, bx: f64, by: f64) -> String {
+        self.inner.add_stair(level, Point::new(ax, ay), Point::new(bx, by))
+    }
+    #[wasm_bindgen(js_name = addRoom)]
+    pub fn add_room(&mut self, level: &str, boundary: &[f64]) -> String {
+        self.inner.add_room(level, points(boundary))
+    }
+    #[wasm_bindgen(js_name = addGrid)]
+    pub fn add_grid(&mut self, ax: f64, ay: f64, bx: f64, by: f64) -> String {
+        self.inner.add_grid(Point::new(ax, ay), Point::new(bx, by))
+    }
+    #[wasm_bindgen(js_name = addDimension)]
+    pub fn add_dimension(&mut self, level: &str, ax: f64, ay: f64, bx: f64, by: f64) -> String {
+        self.inner.add_dimension(level, Point::new(ax, ay), Point::new(bx, by))
+    }
+    #[wasm_bindgen(js_name = addText)]
+    pub fn add_text(&mut self, level: &str, x: f64, y: f64) -> String {
+        self.inner.add_text(level, Point::new(x, y))
+    }
+    #[wasm_bindgen(js_name = addTag)]
+    pub fn add_tag(&mut self, level: &str, target_kind: &str, target_id: &str, x: f64, y: f64) -> Result<String, JsError> {
+        Ok(self.inner.add_tag(level, sel(target_kind, target_id)?, Point::new(x, y)))
+    }
+    #[wasm_bindgen(js_name = addRailing)]
+    pub fn add_railing(&mut self, level: &str, ax: f64, ay: f64, bx: f64, by: f64) -> String {
+        self.inner.add_railing(level, Point::new(ax, ay), Point::new(bx, by))
+    }
+    #[wasm_bindgen(js_name = addRamp)]
+    pub fn add_ramp(&mut self, level: &str, ax: f64, ay: f64, bx: f64, by: f64) -> String {
+        self.inner.add_ramp(level, Point::new(ax, ay), Point::new(bx, by))
+    }
+    #[wasm_bindgen(js_name = addComponent)]
+    pub fn add_component(&mut self, level: &str, family: &str, x: f64, y: f64) -> Option<String> {
+        self.inner.add_component(level, family, Point::new(x, y))
+    }
+    #[wasm_bindgen(js_name = addLevel)]
+    pub fn add_level(&mut self) -> String {
+        self.inner.add_level()
+    }
+
+    // Changing.
+
+    /// Replace an element with the one in `json`; its id stays.
+    pub fn put(&mut self, kind_word: &str, id: &str, json: &str) -> Result<(), JsError> {
+        self.inner.put(&sel(kind_word, id)?, json).map_err(refused)
+    }
+    #[wasm_bindgen(js_name = putLevel)]
+    pub fn put_level(&mut self, id: &str, json: &str) -> Result<(), JsError> {
+        self.inner.put_level(id, json).map_err(refused)
+    }
+    #[wasm_bindgen(js_name = setName)]
+    pub fn set_name(&mut self, name: &str) {
+        self.inner.set_name(name);
+    }
+    #[wasm_bindgen(js_name = putMaterial)]
+    pub fn put_material(&mut self, json: &str) -> Result<(), JsError> {
+        self.inner.put_material(json).map_err(refused)
+    }
+    #[wasm_bindgen(js_name = deleteMaterial)]
+    pub fn delete_material(&mut self, id: &str) -> Result<(), JsError> {
+        self.inner.delete_material(id).map_err(refused)
+    }
+    /// `[painted elements, type layers]` that use a material.
+    #[wasm_bindgen(js_name = materialUses)]
+    pub fn material_uses(&self, id: &str) -> Vec<u32> {
+        let (elements, layers) = self.inner.project.material_uses(id);
+        vec![elements as u32, layers as u32]
+    }
+    #[wasm_bindgen(js_name = putType)]
+    pub fn put_type(&mut self, json: &str) -> Result<(), JsError> {
+        self.inner.put_type(json).map_err(refused)
+    }
+    #[wasm_bindgen(js_name = deleteType)]
+    pub fn delete_type(&mut self, id: &str) -> Result<(), JsError> {
+        self.inner.delete_type(id).map_err(refused)
+    }
+    #[wasm_bindgen(js_name = typeUses)]
+    pub fn type_uses(&self, id: &str) -> u32 {
+        self.inner.type_uses(id) as u32
+    }
+
+    // Commands on a selection, given as JSON `[{ kind, id }, …]`.
+
+    pub fn delete(&mut self, selection: &str) -> Result<(), JsError> {
+        self.inner.delete(&sels(selection)?);
+        Ok(())
+    }
+    /// Returns the copies, as a selection.
+    pub fn duplicate(&mut self, selection: &str, dx: f64, dy: f64) -> Result<String, JsError> {
+        Ok(serde_json::to_string(&self.inner.duplicate(&sels(selection)?, dx, dy)).unwrap_or_default())
+    }
+    pub fn array(&mut self, selection: &str, count: u32, dx: f64, dy: f64) -> Result<(), JsError> {
+        self.inner.array(&sels(selection)?, count, dx, dy);
+        Ok(())
+    }
+    /// `how` is "rotate", "mirror-x" or "mirror-y".
+    pub fn transform(&mut self, selection: &str, how: &str) -> Result<(), JsError> {
+        self.inner.transform(&sels(selection)?, how);
+        Ok(())
+    }
+    /// Returns the copies, as a selection.
+    pub fn offset(&mut self, selection: &str, distance: f64) -> Result<String, JsError> {
+        Ok(serde_json::to_string(&self.inner.offset(&sels(selection)?, distance)).unwrap_or_default())
+    }
+    /// Returns how many elements took the material.
+    pub fn paint(&mut self, selection: &str, material_id: &str) -> Result<u32, JsError> {
+        Ok(self.inner.paint(&sels(selection)?, material_id) as u32)
+    }
+    #[wasm_bindgen(js_name = flipWall)]
+    pub fn flip_wall(&mut self, id: &str) {
+        self.inner.flip_wall(id);
+    }
+    /// Returns the id of the new second half, or nothing if the cut is too near an end.
+    #[wasm_bindgen(js_name = splitWall)]
+    pub fn split_wall(&mut self, id: &str, distance: f64) -> Option<String> {
+        self.inner.split_wall(id, distance)
+    }
+    #[wasm_bindgen(js_name = trimWalls)]
+    pub fn trim_walls(&mut self, first: &str, fx: f64, fy: f64, second: &str, sx: f64, sy: f64) -> Result<(), JsError> {
+        self.inner.trim_walls(first, Point::new(fx, fy), second, Point::new(sx, sy)).map_err(refused)
+    }
+    #[wasm_bindgen(js_name = alignWalls)]
+    pub fn align_walls(&mut self, reference: &str, wall: &str) -> Result<(), JsError> {
+        self.inner.align_walls(reference, wall).map_err(refused)
+    }
+    /// Returns how many elements were copied.
+    pub fn copy(&mut self, selection: &str, level: &str) -> Result<u32, JsError> {
+        Ok(self.inner.copy(&sels(selection)?, level) as u32)
+    }
+    /// Returns what was pasted, as a selection.
+    pub fn paste(&mut self, level: &str) -> String {
+        serde_json::to_string(&self.inner.paste(level)).unwrap_or_default()
+    }
+
+    // Questions.
+
+    pub fn has(&self, kind_word: &str, id: &str) -> bool {
+        sel(kind_word, id).is_ok_and(|s| self.inner.project.has(&s))
+    }
+    /// An element's name as the project browser lists it.
+    pub fn label(&self, kind_word: &str, id: &str) -> Option<String> {
+        self.inner.project.label(&sel(kind_word, id).ok()?)
+    }
+    /// The middle of an element, as `[x, y]`.
+    pub fn anchor(&self, kind_word: &str, id: &str) -> Option<Vec<f64>> {
+        self.inner.project.anchor(&sel(kind_word, id).ok()?).map(|p| vec![p.x, p.y])
+    }
+    /// The material an element shows, as JSON.
+    pub fn material(&self, kind_word: &str, id: &str) -> Option<String> {
+        let m = self.inner.project.element_material(&sel(kind_word, id).ok()?)?;
+        serde_json::to_string(m).ok()
+    }
+    /// Snap a point, as `[x, y]`. See `Project::snap`.
+    pub fn snap(&self, level: &str, x: f64, y: f64, free: bool, from_x: Option<f64>, from_y: Option<f64>, reach: f64) -> Vec<f64> {
+        let from = from_x.zip(from_y).map(|(fx, fy)| Point::new(fx, fy));
+        let p = self.inner.project.snap(level, Point::new(x, y), free, from, &[], reach);
+        vec![p.x, p.y]
+    }
+
+    // Dragging.
+
+    /// Take hold of an element at (x, y). `part` is "a", "b", "body" or a
+    /// corner's index; `group` is the whole selection when several move together.
+    #[wasm_bindgen(js_name = dragBegin)]
+    pub fn drag_begin(&mut self, kind_word: &str, id: &str, part: &str, x: f64, y: f64, group: &str, level: &str) -> Result<(), JsError> {
+        let part = match part {
+            "a" => Part::A,
+            "b" => Part::B,
+            "body" => Part::Body,
+            corner => Part::Corner(corner.parse().map_err(|_| JsError::new("that is not a part of an element"))?),
+        };
+        self.inner.drag_begin(sel(kind_word, id)?, part, Point::new(x, y), sels(group)?, level);
+        Ok(())
+    }
+    #[wasm_bindgen(js_name = dragTo)]
+    pub fn drag_to(&mut self, x: f64, y: f64, free: bool, reach: f64) {
+        self.inner.drag_to(Point::new(x, y), free, reach);
+    }
+    /// True if anything moved.
+    #[wasm_bindgen(js_name = dragEnd)]
+    pub fn drag_end(&mut self) -> bool {
+        self.inner.drag_end()
+    }
+}

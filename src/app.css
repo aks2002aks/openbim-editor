@@ -182,7 +182,7 @@ h2 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 8px; font-siz
 .view > header svg { width: 15px; height: 15px; color: var(--muted); }
 .canvas { position: relative; min-height: 0; background: var(--plan-bg); }
 .canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
-.view > footer { display: flex; align-items: center; gap: 8px; padding: 2px 8px; min-height: 24px; background: var(--chrome); border-top: 1px solid var(--line); color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.view > footer { display: flex; align-items: center; gap: 8px; padding: 2px 8px; min-height: 24px; height: 26px; white-space: nowrap; overflow: hidden; background: var(--chrome); border-top: 1px solid var(--line); color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .view > footer button { display: grid; place-items: center; width: 22px; height: 20px; border: 1px solid transparent; border-radius: 3px; background: transparent; }
 .view > footer button:hover { background: var(--raised); border-color: var(--line); }
 .view > footer svg { width: 14px; height: 14px; }

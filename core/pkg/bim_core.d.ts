@@ -2,6 +2,127 @@
 /* eslint-disable */
 
 /**
+ * A project with its history, clipboard and the drag in progress. Every
+ * change the interface makes to a project is a method here.
+ */
+export class Editor {
+    free(): void;
+    [Symbol.dispose](): void;
+    addColumn(level: string, x: number, y: number): string;
+    addComponent(level: string, family: string, x: number, y: number): string | undefined;
+    addDimension(level: string, ax: number, ay: number, bx: number, by: number): string;
+    addGrid(ax: number, ay: number, bx: number, by: number): string;
+    addLevel(): string;
+    addOpening(wall_id: string, kind: string, offset: number): string | undefined;
+    addRailing(level: string, ax: number, ay: number, bx: number, by: number): string;
+    addRamp(level: string, ax: number, ay: number, bx: number, by: number): string;
+    addRoom(level: string, boundary: Float64Array): string;
+    /**
+     * `boundary` is `[x, y, x, y, …]`.
+     */
+    addSlab(level: string, kind: string, boundary: Float64Array, floor_type?: string | null): string;
+    addStair(level: string, ax: number, ay: number, bx: number, by: number): string;
+    addTag(level: string, target_kind: string, target_id: string, x: number, y: number): string;
+    addText(level: string, x: number, y: number): string;
+    addWall(level: string, ax: number, ay: number, bx: number, by: number, type_id?: string | null): string;
+    alignWalls(reference: string, wall: string): void;
+    /**
+     * The middle of an element, as `[x, y]`.
+     */
+    anchor(kind_word: string, id: string): Float64Array | undefined;
+    array(selection: string, count: number, dx: number, dy: number): void;
+    canRedo(): boolean;
+    canUndo(): boolean;
+    /**
+     * Returns how many elements were copied.
+     */
+    copy(selection: string, level: string): number;
+    delete(selection: string): void;
+    deleteMaterial(id: string): void;
+    deleteType(id: string): void;
+    /**
+     * Take hold of an element at (x, y). `part` is "a", "b", "body" or a
+     * corner's index; `group` is the whole selection when several move together.
+     */
+    dragBegin(kind_word: string, id: string, part: string, x: number, y: number, group: string, level: string): void;
+    /**
+     * True if anything moved.
+     */
+    dragEnd(): boolean;
+    dragTo(x: number, y: number, free: boolean, reach: number): void;
+    /**
+     * Returns the copies, as a selection.
+     */
+    duplicate(selection: string, dx: number, dy: number): string;
+    flipWall(id: string): void;
+    has(kind_word: string, id: string): boolean;
+    /**
+     * The project as JSON, as the editor saves it.
+     */
+    json(): string;
+    /**
+     * An element's name as the project browser lists it.
+     */
+    label(kind_word: string, id: string): string | undefined;
+    /**
+     * Open a saved project. Clears the history. The error says why a file cannot be opened.
+     */
+    load(json: string): void;
+    /**
+     * The material an element shows, as JSON.
+     */
+    material(kind_word: string, id: string): string | undefined;
+    /**
+     * `[painted elements, type layers]` that use a material.
+     */
+    materialUses(id: string): Uint32Array;
+    /**
+     * A new editor on an empty project. `session` makes its ids unlike any other session's.
+     */
+    constructor(session: string);
+    /**
+     * Returns the copies, as a selection.
+     */
+    offset(selection: string, distance: number): string;
+    /**
+     * Returns how many elements took the material.
+     */
+    paint(selection: string, material_id: string): number;
+    /**
+     * Returns what was pasted, as a selection.
+     */
+    paste(level: string): string;
+    /**
+     * Replace an element with the one in `json`; its id stays.
+     */
+    put(kind_word: string, id: string, json: string): void;
+    putLevel(id: string, json: string): void;
+    putMaterial(json: string): void;
+    putType(json: string): void;
+    redo(): boolean;
+    /**
+     * Start over with an empty project.
+     */
+    reset(): void;
+    setName(name: string): void;
+    /**
+     * Snap a point, as `[x, y]`. See `Project::snap`.
+     */
+    snap(level: string, x: number, y: number, free: boolean, from_x: number | null | undefined, from_y: number | null | undefined, reach: number): Float64Array;
+    /**
+     * Returns the id of the new second half, or nothing if the cut is too near an end.
+     */
+    splitWall(id: string, distance: number): string | undefined;
+    /**
+     * `how` is "rotate", "mirror-x" or "mirror-y".
+     */
+    transform(selection: string, how: string): void;
+    trimWalls(first: string, fx: number, fy: number, second: string, sx: number, sy: number): void;
+    typeUses(id: string): number;
+    undo(): boolean;
+}
+
+/**
  * A schedule as JSON: `{ columns, rows, totals }`.
  */
 export function buildSchedule(project_json: string, name: string): string;
@@ -63,9 +184,61 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly __wbg_editor_free: (a: number, b: number) => void;
     readonly buildSchedule: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly componentParts: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly coreVersion: (a: number) => void;
+    readonly editor_addColumn: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly editor_addComponent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly editor_addDimension: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly editor_addGrid: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly editor_addLevel: (a: number, b: number) => void;
+    readonly editor_addOpening: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+    readonly editor_addRailing: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly editor_addRamp: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly editor_addRoom: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly editor_addSlab: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
+    readonly editor_addStair: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly editor_addTag: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
+    readonly editor_addText: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly editor_addWall: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
+    readonly editor_alignWalls: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly editor_anchor: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly editor_array: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+    readonly editor_canRedo: (a: number) => number;
+    readonly editor_canUndo: (a: number) => number;
+    readonly editor_copy: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly editor_delete: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_deleteMaterial: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_deleteType: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_dragBegin: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => void;
+    readonly editor_dragEnd: (a: number) => number;
+    readonly editor_dragTo: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly editor_duplicate: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly editor_flipWall: (a: number, b: number, c: number) => void;
+    readonly editor_has: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly editor_json: (a: number, b: number) => void;
+    readonly editor_label: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly editor_load: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_material: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly editor_materialUses: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_new: (a: number, b: number) => number;
+    readonly editor_offset: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly editor_paint: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly editor_paste: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_put: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly editor_putLevel: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly editor_putMaterial: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_putType: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_redo: (a: number) => number;
+    readonly editor_reset: (a: number) => void;
+    readonly editor_setName: (a: number, b: number, c: number) => void;
+    readonly editor_snap: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => void;
+    readonly editor_splitWall: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly editor_transform: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly editor_trimWalls: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
+    readonly editor_typeUses: (a: number, b: number, c: number) => number;
+    readonly editor_undo: (a: number) => number;
     readonly library: (a: number) => void;
     readonly newProject: (a: number, b: number, c: number) => void;
     readonly parseProject: (a: number, b: number, c: number) => void;

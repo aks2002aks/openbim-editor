@@ -1,7 +1,23 @@
-import * as core from './core';
-import { AssemblyType, FAMILIES, Material, typeThickness } from './library';
+/**
+ * The project as the interface sees it, and the store the interface talks to.
+ *
+ * The project itself lives in the Rust core's editor (core/bim-core): every
+ * change is one of its commands, and it keeps the history, the clipboard and
+ * the drag in progress. `Store` is a thin proxy over it. It holds what belongs
+ * to the screen (the selection, the active level, the options of the tools)
+ * and a read-only snapshot of the project for the views to draw from.
+ */
 
-/** The project: plain data, metres throughout. Plan x runs right, y runs down the screen. */
+import * as core from './core';
+import { AssemblyType, FAMILIES, Material } from './library';
+
+// ---- the project's shape: plain data, metres throughout -------------------
+// Plan x runs right, y runs down the screen. These mirror core/bim-core/src/model.rs.
+
+export interface Point {
+  x: number;
+  y: number;
+}
 
 export interface Level {
   id: string;
@@ -33,77 +49,6 @@ export interface Wall {
   structural?: string;
 }
 
-/** A project's wall or floor type by id, or its first of that kind. */
-export function assemblyType(p: Project, kind: 'wall' | 'floor', id: string | undefined): AssemblyType {
-  const ofKind = p.types.filter((t) => t.kind === kind);
-  return ofKind.find((t) => t.id === id) ?? ofKind[0];
-}
-export const wallType = (p: Project, wall: Wall): AssemblyType => assemblyType(p, 'wall', wall.type);
-export const materialOf = (p: Project, id: string | undefined): Material | undefined =>
-  p.materials.find((m) => m.id === id);
-
-/**
- * Where a wall's body runs: its drawn line moved half a thickness when that
- * line is one of its faces. The exterior is to the left of the wall's direction.
- */
-export function wallCentre(wall: Wall): { ax: number; ay: number; bx: number; by: number } {
-  const { ax, ay, bx, by } = wall;
-  if (!wall.location) return { ax, ay, bx, by };
-  const len = Math.hypot(bx - ax, by - ay) || 1;
-  const shift = (wall.location === 1 ? -1 : 1) * (wall.thickness / 2);
-  const nx = ((by - ay) / len) * shift;
-  const ny = (-(bx - ax) / len) * shift;
-  return { ax: ax + nx, ay: ay + ny, bx: bx + nx, by: by + ny };
-}
-/** A wall as drawn: the same wall with its ends on the centre of its body. */
-export const centred = (wall: Wall): Wall => ({ ...wall, ...wallCentre(wall) });
-
-/** The material an element shows: its own if it has one, else its type's outermost layer. */
-export function elementMaterial(
-  p: Project,
-  kind: SelectionKind,
-  item: { materialId?: string; type?: string; kind?: string; family?: string },
-): Material | undefined {
-  if (item.materialId) return materialOf(p, item.materialId);
-  if (kind === 'wall') return materialOf(p, assemblyType(p, 'wall', item.type).layers[0]?.materialId);
-  if (kind === 'slab' && item.kind === 'floor' && item.type) {
-    return materialOf(p, assemblyType(p, 'floor', item.type).layers[0]?.materialId);
-  }
-  if (kind === 'component') return materialOf(p, FAMILIES.find((f) => f.id === item.family)?.materialId);
-  return undefined;
-}
-
-/** Give every wall and floor of a type the thickness of its layers, after they change. */
-export function syncTypeThickness(p: Project, typeId: string): void {
-  const type = p.types.find((t) => t.id === typeId);
-  if (!type) return;
-  const thickness = typeThickness(type);
-  if (type.kind === 'wall') {
-    const first = p.types.find((t) => t.kind === 'wall')?.id;
-    for (const w of p.walls) if ((w.type ?? first) === typeId) w.thickness = thickness;
-  } else for (const s of p.slabs) if (s.kind === 'floor' && s.type === typeId) s.thickness = thickness;
-}
-
-/** A placed component: a piece of furniture, casework or a fixture, from a family. */
-export interface Component {
-  id: string;
-  levelId: string;
-  /** A FAMILIES id. */
-  family: string;
-  x: number;
-  y: number;
-  /** Degrees, clockwise as seen in plan. */
-  rotation: number;
-  width: number;
-  depth: number;
-  height: number;
-  materialId?: string;
-  mark?: string;
-  manufacturer?: string;
-  model?: string;
-  url?: string;
-}
-
 export type OpeningKind = 'door' | 'window';
 
 /** A door or window hosted in a wall. */
@@ -119,21 +64,12 @@ export interface Opening {
   sill: number;
 }
 
-export const OPENING_DEFAULTS: Record<OpeningKind, { width: number; height: number; sill: number }> = {
-  door: { width: 0.9, height: 2.1, sill: 0 },
-  window: { width: 1.2, height: 1.2, sill: 0.9 },
-};
+/** The width a new door or window has, for the preview under the pointer. */
+export const OPENING_WIDTH: Record<OpeningKind, number> = { door: 0.9, window: 1.2 };
 
 export type SlabKind = 'floor' | 'roof' | 'ceiling';
-export interface Point {
-  x: number;
-  y: number;
-}
 
-/**
- * A floor or a roof, drawn as a boundary on a level. A floor's top is at the
- * level's elevation; a roof sits on top of the level's walls.
- */
+/** A floor, roof or ceiling, drawn as a boundary on a level. */
 export interface Slab {
   id: string;
   levelId: string;
@@ -246,9 +182,24 @@ export interface Tag {
   y: number;
 }
 
-/** The steps of a stair climbing `rise` metres: how many, and each one's going and riser. */
-export function stairSteps(stair: Stair, rise: number): { count: number; going: number; riser: number } {
-  return core.stairSteps(Math.hypot(stair.bx - stair.ax, stair.by - stair.ay), rise);
+/** A placed component: a piece of furniture, casework or a fixture, from a family. */
+export interface Component {
+  id: string;
+  levelId: string;
+  /** A FAMILIES id. */
+  family: string;
+  x: number;
+  y: number;
+  /** Degrees, clockwise as seen in plan. */
+  rotation: number;
+  width: number;
+  depth: number;
+  height: number;
+  materialId?: string;
+  mark?: string;
+  manufacturer?: string;
+  model?: string;
+  url?: string;
 }
 
 export interface Project {
@@ -277,6 +228,7 @@ export type SelectionKind =
   | 'wall' | 'opening' | 'slab' | 'column' | 'stair' | 'room' | 'grid'
   | 'dimension' | 'text' | 'tag' | 'railing' | 'ramp' | 'component';
 export type Selection = { kind: SelectionKind; id: string } | null;
+type Picked = NonNullable<Selection>;
 
 /** Where each kind of element is kept in the project. */
 const LISTS = {
@@ -294,6 +246,77 @@ const LISTS = {
   ramp: 'ramps',
   component: 'components',
 } as const satisfies Record<SelectionKind, keyof Project>;
+type ElementOf<K extends SelectionKind> = Project[(typeof LISTS)[K]][number];
+
+/** Which part of an element a drag has hold of: a line's end, a boundary's corner by index, or all of it. */
+export type Part = 'a' | 'b' | 'body' | number;
+
+// ---- reading a snapshot ---------------------------------------------------
+// Small lookups for showing things. Anything that decides or changes something is in the core.
+
+const STORAGE_KEY = 'web-bim-editor.project';
+let counter = 0;
+/** An id for something the interface creates itself: a material or a type. */
+export const newId = (prefix: string): string =>
+  `${prefix}-${Date.now().toString(36)}-${(counter++).toString(36)}`;
+
+/** A new, empty project with one level and the library's materials and types. */
+export const emptyProject = (): Project => core.newProject(newId('level'));
+
+/** Throws with a readable reason when `data` is not a project this version can open. */
+export const parseProject = (data: unknown): Project => core.parseProject(data);
+
+export const wallLength = (w: Wall): number => Math.hypot(w.bx - w.ax, w.by - w.ay);
+
+/** An element of a project by selection, or undefined if it is gone. */
+export function findElement(p: Project, sel: Picked): { id: string } | undefined {
+  return (p[LISTS[sel.kind]] as { id: string }[]).find((x) => x.id === sel.id);
+}
+
+/** A project's wall or floor type by id, or its first of that kind. */
+export function assemblyType(p: Project, kind: 'wall' | 'floor', id: string | undefined): AssemblyType {
+  const ofKind = p.types.filter((t) => t.kind === kind);
+  return ofKind.find((t) => t.id === id) ?? ofKind[0];
+}
+export const wallType = (p: Project, wall: Wall): AssemblyType => assemblyType(p, 'wall', wall.type);
+export const materialOf = (p: Project, id: string | undefined): Material | undefined =>
+  p.materials.find((m) => m.id === id);
+
+/**
+ * Where a wall's body runs: its drawn line moved half a thickness when that
+ * line is one of its faces. The exterior is to the left of the wall's direction.
+ */
+export function wallCentre(wall: Wall): { ax: number; ay: number; bx: number; by: number } {
+  const { ax, ay, bx, by } = wall;
+  if (!wall.location) return { ax, ay, bx, by };
+  const len = Math.hypot(bx - ax, by - ay) || 1;
+  const shift = (wall.location === 1 ? -1 : 1) * (wall.thickness / 2);
+  const nx = ((by - ay) / len) * shift;
+  const ny = (-(bx - ax) / len) * shift;
+  return { ax: ax + nx, ay: ay + ny, bx: bx + nx, by: by + ny };
+}
+/** A wall as drawn: the same wall with its ends on the centre of its body. */
+export const centred = (wall: Wall): Wall => ({ ...wall, ...wallCentre(wall) });
+
+/** The material an element shows: its own if it has one, else its type's outermost layer. */
+export function elementMaterial(
+  p: Project,
+  kind: SelectionKind,
+  item: { materialId?: string; type?: string; kind?: string; family?: string },
+): Material | undefined {
+  if (item.materialId) return materialOf(p, item.materialId);
+  if (kind === 'wall') return materialOf(p, assemblyType(p, 'wall', item.type).layers[0]?.materialId);
+  if (kind === 'slab' && item.kind === 'floor' && item.type) {
+    return materialOf(p, assemblyType(p, 'floor', item.type).layers[0]?.materialId);
+  }
+  if (kind === 'component') return materialOf(p, FAMILIES.find((f) => f.id === item.family)?.materialId);
+  return undefined;
+}
+
+/** The steps of a stair climbing `rise` metres: how many, and each one's going and riser. */
+export function stairSteps(stair: Stair, rise: number): { count: number; going: number; riser: number } {
+  return core.stairSteps(Math.hypot(stair.bx - stair.ax, stair.by - stair.ay), rise);
+}
 
 /** Area of a boundary in square metres. */
 export function polygonArea(points: Point[]): number {
@@ -318,171 +341,6 @@ export function pointInPolygon(p: Point, points: Point[]): boolean {
   return inside;
 }
 
-const STORAGE_KEY = 'web-bim-editor.project';
-let counter = 0;
-export const newId = (prefix: string): string =>
-  `${prefix}-${Date.now().toString(36)}-${(counter++).toString(36)}`;
-
-/** A new, empty project with one level and the library's materials and types. */
-export const emptyProject = (): Project => core.newProject(newId('level'));
-
-export const wallLength = (w: Wall): number => Math.hypot(w.bx - w.ax, w.by - w.ay);
-
-/** Throws with a readable reason when `data` is not a project this version can open. */
-export const parseProject = (data: unknown): Project => core.parseProject(data);
-
-/** The level an element is on, or null for a grid line (every level) or a missing element. */
-function levelOf(p: Project, sel: NonNullable<Selection>): string | null {
-  if (sel.kind === 'grid') return null;
-  if (sel.kind === 'opening') {
-    const o = p.openings.find((x) => x.id === sel.id);
-    return p.walls.find((w) => w.id === o?.wallId)?.levelId ?? null;
-  }
-  const list = p[LISTS[sel.kind]] as { id: string; levelId: string }[];
-  return list.find((x) => x.id === sel.id)?.levelId ?? null;
-}
-
-/** An element's name as the project browser lists it, such as "Door 2"; null if it is gone. */
-export function elementLabel(p: Project, sel: NonNullable<Selection>): string | null {
-  const levelId = levelOf(p, sel);
-  if (sel.kind === 'grid') {
-    const g = p.grids.find((x) => x.id === sel.id);
-    return g ? `Grid ${g.label}` : null;
-  }
-  if (!levelId) return null;
-  if (sel.kind === 'room') return p.rooms.find((r) => r.id === sel.id)?.name ?? null;
-  const name = (word: string, peers: { id: string }[]) => `${word} ${peers.findIndex((x) => x.id === sel.id) + 1}`;
-  const here = <T extends { levelId: string }>(all: T[]) => all.filter((x) => x.levelId === levelId);
-  if (sel.kind === 'opening') {
-    const kind = p.openings.find((o) => o.id === sel.id)!.kind;
-    const walls = new Set(here(p.walls).map((w) => w.id));
-    return name(kind === 'door' ? 'Door' : 'Window', p.openings.filter((o) => o.kind === kind && walls.has(o.wallId)));
-  }
-  if (sel.kind === 'slab') {
-    const kind = p.slabs.find((s) => s.id === sel.id)!.kind;
-    return name(kind[0].toUpperCase() + kind.slice(1), here(p.slabs).filter((s) => s.kind === kind));
-  }
-  const word = sel.kind[0].toUpperCase() + sel.kind.slice(1);
-  return name(word, here(p[LISTS[sel.kind]] as { id: string; levelId: string }[]));
-}
-
-/** The point in plan a tag's leader points at: the middle of the element. */
-export function elementAnchor(p: Project, sel: NonNullable<Selection>): Point | null {
-  const middle = (pts: Point[]) => ({
-    x: pts.reduce((sum, q) => sum + q.x, 0) / pts.length,
-    y: pts.reduce((sum, q) => sum + q.y, 0) / pts.length,
-  });
-  if (sel.kind === 'opening') {
-    const o = p.openings.find((x) => x.id === sel.id);
-    const w = p.walls.find((x) => x.id === o?.wallId);
-    if (!o || !w) return null;
-    const t = o.offset / (wallLength(w) || 1);
-    return { x: w.ax + (w.bx - w.ax) * t, y: w.ay + (w.by - w.ay) * t };
-  }
-  const item = (p[LISTS[sel.kind]] as { id: string }[]).find((x) => x.id === sel.id) as
-    | (Partial<Point> & { points?: Point[]; ax?: number; ay?: number; bx?: number; by?: number })
-    | undefined;
-  if (!item) return null;
-  if (item.points) return middle(item.points);
-  if (item.ax !== undefined) return { x: (item.ax + item.bx!) / 2, y: (item.ay! + item.by!) / 2 };
-  return item.x !== undefined ? { x: item.x, y: item.y! } : null;
-}
-
-/**
- * Move an element by a plan transform, in place. `quarterTurn` says the
- * transform turns things by 90°, so a column's width and depth swap. A door or
- * window is left alone: it lives in its wall.
- */
-export function transformElement(
-  p: Project,
-  sel: NonNullable<Selection>,
-  f: (q: Point) => Point,
-  quarterTurn = false,
-): void {
-  if (sel.kind === 'opening') return;
-  const item = (p[LISTS[sel.kind]] as { id: string }[]).find((x) => x.id === sel.id) as
-    | { points?: Point[]; ax?: number; ay?: number; bx?: number; by?: number; x?: number; y?: number; width?: number; depth?: number; rotation?: number }
-    | undefined;
-  if (!item) return;
-  if (item.points) item.points = item.points.map(f);
-  else if (item.ax !== undefined) {
-    const a = f({ x: item.ax, y: item.ay! });
-    const b = f({ x: item.bx!, y: item.by! });
-    Object.assign(item, { ax: a.x, ay: a.y, bx: b.x, by: b.y });
-  } else if (item.x !== undefined) {
-    Object.assign(item, f({ x: item.x, y: item.y! }));
-    if (quarterTurn && sel.kind === 'column') Object.assign(item, { width: item.depth, depth: item.width });
-    if (quarterTurn && sel.kind === 'component') item.rotation = ((item.rotation ?? 0) + 90) % 360;
-  }
-}
-
-/** Copy an element, the copy moved by (dx, dy). A wall takes its doors and windows along. */
-export function duplicateElement(p: Project, sel: NonNullable<Selection>, dx: number, dy: number): Selection {
-  const list = p[LISTS[sel.kind]] as { id: string }[];
-  const original = list.find((x) => x.id === sel.id);
-  if (!original) return null;
-  const copy = structuredClone(original);
-  copy.id = newId(sel.kind);
-  list.push(copy);
-  const made = { kind: sel.kind, id: copy.id };
-  if (sel.kind === 'opening') {
-    // Along the same wall, clear of the original.
-    const o = copy as unknown as Opening;
-    const wall = p.walls.find((w) => w.id === o.wallId);
-    if (wall) o.offset = clampOffset(wall, o.offset + o.width + 0.2, o.width);
-    return made;
-  }
-  transformElement(p, made, (q) => ({ x: q.x + dx, y: q.y + dy }));
-  if (sel.kind === 'wall') {
-    for (const o of p.openings.filter((x) => x.wallId === sel.id)) {
-      p.openings.push({ ...o, id: newId(o.kind), wallId: copy.id });
-    }
-  }
-  if (sel.kind === 'room') (copy as unknown as Room).name += ' copy';
-  if (sel.kind === 'grid') (copy as unknown as Grid).label += "'";
-  return made;
-}
-
-/** An element of the project by selection, or undefined if it is gone. */
-export function findElement(p: Project, sel: NonNullable<Selection>): { id: string } | undefined {
-  return (p[LISTS[sel.kind]] as { id: string }[]).find((x) => x.id === sel.id);
-}
-
-/**
- * Cut a wall in two, `distance` metres from its start. Its doors and windows
- * stay with the half they are in. Returns the new second half, or null if the
- * cut is too near an end.
- */
-export function splitWall(p: Project, wallId: string, distance: number): Wall | null {
-  const wall = p.walls.find((w) => w.id === wallId);
-  if (!wall) return null;
-  const length = wallLength(wall);
-  if (distance < 0.05 || distance > length - 0.05) return null;
-  const t = distance / length;
-  const mid = { x: wall.ax + (wall.bx - wall.ax) * t, y: wall.ay + (wall.by - wall.ay) * t };
-  const second: Wall = { ...wall, id: newId('wall'), ax: mid.x, ay: mid.y };
-  wall.bx = mid.x;
-  wall.by = mid.y;
-  p.walls.push(second);
-  for (const o of p.openings) {
-    if (o.wallId !== wallId) continue;
-    if (o.offset > distance) {
-      o.wallId = second.id;
-      o.offset = clampOffset(second, o.offset - distance, o.width);
-    } else o.offset = clampOffset(wall, o.offset, o.width);
-  }
-  return second;
-}
-
-/** Give an element a material, if its kind can take one. */
-export function paint(p: Project, sel: NonNullable<Selection>, materialId: string): boolean {
-  const paintable: SelectionKind[] = ['wall', 'slab', 'column', 'stair', 'ramp', 'railing', 'component'];
-  const item = findElement(p, sel) as { materialId?: string } | undefined;
-  if (!item || !paintable.includes(sel.kind)) return false;
-  item.materialId = materialId;
-  return true;
-}
-
 /** Keep an opening inside its wall. */
 export function clampOffset(wall: Wall, offset: number, width: number): number {
   const length = wallLength(wall);
@@ -490,27 +348,32 @@ export function clampOffset(wall: Wall, offset: number, width: number): number {
   return Math.min(length - width / 2, Math.max(width / 2, offset));
 }
 
-/** Holds the project, the selection and the undo history. */
+// ---- the store ------------------------------------------------------------
+
+/**
+ * What the interface talks to. Changes go to the core's editor; after each
+ * one the snapshot in `project` is refreshed and the views are told.
+ */
 export class Store {
-  project: Project;
-  activeLevelId: string;
+  /** A read-only snapshot of the project. Change it through the methods below, never directly. */
+  project!: Project;
+  activeLevelId = '';
   /** The selected element: the one Properties shows. More may be selected with it, in `others`. */
   selection: Selection = null;
-  others: NonNullable<Selection>[] = [];
-  private undoStack: string[] = [];
-  private redoStack: string[] = [];
+  others: Picked[] = [];
+  /** The family the Component tool places, and the types the Wall and Floor tools draw with. */
+  family = FAMILIES[0].id;
+  wallTypeId: string | undefined;
+  floorTypeId: string | undefined;
+
+  private editor = new core.Editor(`${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`);
   private listeners = new Set<() => void>();
 
   constructor() {
-    this.project = Store.restore() ?? emptyProject();
-    this.activeLevelId = this.project.levels[0].id;
-  }
-
-  private static restore(): Project | null {
     let saved: string | null = null;
     try {
       saved = localStorage.getItem(STORAGE_KEY);
-      return saved ? parseProject(JSON.parse(saved)) : null;
+      if (saved) this.editor.load(saved);
     } catch {
       // Keep what could not be read: the next edit overwrites the autosave.
       try {
@@ -518,83 +381,71 @@ export class Store {
       } catch {
         // Nothing more can be done from here.
       }
-      return null;
+      this.editor.reset();
     }
+    this.refresh();
+    this.activeLevelId = this.project.levels[0].id;
   }
 
   subscribe(fn: () => void): void {
     this.listeners.add(fn);
   }
 
-  private changed(persist: boolean): void {
-    if (persist) {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(this.project));
-      } catch {
-        // Storage full or unavailable: the project is still in memory and can be saved to a file.
-      }
+  /** Take a fresh snapshot from the core and drop any selection that no longer exists. */
+  private refresh(): void {
+    this.project = JSON.parse(this.editor.json()) as Project;
+    if (!this.project.levels.some((l) => l.id === this.activeLevelId)) {
+      this.activeLevelId = this.project.levels[0].id;
     }
+    const alive = (s: Picked) => this.editor.has(s.kind, s.id);
+    this.others = this.others.filter(alive);
+    if (this.selection && !alive(this.selection)) this.selection = this.others.shift() ?? null;
+  }
+
+  /** The project changed: snapshot, autosave, tell the views. */
+  private changed(): void {
+    this.refresh();
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.project));
+    } catch {
+      // Storage full or unavailable: the project is still in memory and can be saved to a file.
+    }
+    this.notify();
+  }
+
+  private notify(): void {
     for (const fn of this.listeners) fn();
   }
 
-  /** Change the project as one undoable step. */
-  edit(change: (p: Project) => void): void {
-    this.undoStack.push(JSON.stringify(this.project));
-    if (this.undoStack.length > 200) this.undoStack.shift();
-    this.redoStack = [];
-    change(this.project);
-    this.changed(true);
-  }
+  // ---- history, and the project as a whole --------------------------------
 
-  /**
-   * A change made in many small moves, such as a drag, as one undoable step:
-   * beginChange once, applyChange for each move, endChange when it is over.
-   */
-  beginChange(): void {
-    this.undoStack.push(JSON.stringify(this.project));
-    if (this.undoStack.length > 200) this.undoStack.shift();
-    this.redoStack = [];
-  }
-  applyChange(change: (p: Project) => void): void {
-    change(this.project);
-    this.changed(false);
-  }
-  endChange(): void {
-    this.changed(true);
-  }
-
-  private swap(from: string[], to: string[]): void {
-    const snapshot = from.pop();
-    if (!snapshot) return;
-    to.push(JSON.stringify(this.project));
-    this.load(JSON.parse(snapshot), false);
-  }
   undo(): void {
-    this.swap(this.undoStack, this.redoStack);
+    if (this.editor.undo()) this.changed();
   }
   redo(): void {
-    this.swap(this.redoStack, this.undoStack);
+    if (this.editor.redo()) this.changed();
   }
   get canUndo(): boolean {
-    return this.undoStack.length > 0;
+    return this.editor.canUndo();
   }
   get canRedo(): boolean {
-    return this.redoStack.length > 0;
+    return this.editor.canRedo();
   }
 
-  /** Replace the whole project. `fresh` clears the undo history (open, new). */
-  load(project: Project, fresh = true): void {
-    this.project = project;
-    if (fresh) this.undoStack = this.redoStack = [];
-    if (!project.levels.some((l) => l.id === this.activeLevelId)) {
-      this.activeLevelId = project.levels[0].id;
-    }
-    this.others = this.others.filter((s) => findElement(project, s));
-    if (this.selection && !findElement(project, this.selection)) {
-      this.selection = this.others.shift() ?? null;
-    }
-    this.changed(true);
+  /** Replace the whole project and clear the history. Throws if it is not a project. */
+  load(project: Project): void {
+    this.editor.load(JSON.stringify(project));
+    this.selection = null;
+    this.others = [];
+    this.changed();
   }
+
+  rename(name: string): void {
+    this.editor.setName(name);
+    this.changed();
+  }
+
+  // ---- selection and level: these belong to the screen --------------------
 
   /**
    * Select an element (null clears). With `add`, the element joins the
@@ -614,18 +465,18 @@ export class Store {
       this.others.push(this.selection);
       this.selection = selection;
     }
-    this.changed(false);
+    this.notify();
   }
 
   /** Select several elements at once; the first is the one Properties shows. */
-  selectMany(list: NonNullable<Selection>[]): void {
+  selectMany(list: Picked[]): void {
     this.selection = list[0] ?? null;
     this.others = list.slice(1);
-    this.changed(false);
+    this.notify();
   }
 
   /** Everything selected. */
-  get allSelected(): NonNullable<Selection>[] {
+  get allSelected(): Picked[] {
     return this.selection ? [this.selection, ...this.others] : [];
   }
 
@@ -633,156 +484,263 @@ export class Store {
     return this.selection?.id === id || this.others.some((s) => s.id === id);
   }
 
+  /** The selected element, if it is of this kind. */
+  selected<K extends SelectionKind>(kind: K): ElementOf<K> | null {
+    const sel = this.selection;
+    if (sel?.kind !== kind) return null;
+    return (findElement(this.project, sel) as ElementOf<K> | undefined) ?? null;
+  }
+
   setActiveLevel(id: string): void {
     this.activeLevelId = id;
     this.selection = null;
     this.others = [];
-    this.changed(false);
+    this.notify();
   }
 
   get activeLevel(): Level {
     return this.project.levels.find((l) => l.id === this.activeLevelId) ?? this.project.levels[0];
   }
 
-  get selectedWall(): Wall | null {
-    const sel = this.selection;
-    return sel?.kind === 'wall' ? (this.project.walls.find((w) => w.id === sel.id) ?? null) : null;
+  // ---- questions for the core ---------------------------------------------
+
+  /** An element's name as the project browser lists it, such as "Door 2"; null if it is gone. */
+  label(sel: Picked): string | null {
+    return this.editor.label(sel.kind, sel.id) ?? null;
   }
 
-  get selectedOpening(): Opening | null {
-    const sel = this.selection;
-    if (sel?.kind !== 'opening') return null;
-    return this.project.openings.find((o) => o.id === sel.id) ?? null;
+  /** The middle of an element in plan; null if it is gone. */
+  anchor(sel: Picked): Point | null {
+    const at = this.editor.anchor(sel.kind, sel.id);
+    return at ? { x: at[0], y: at[1] } : null;
   }
 
-  get selectedSlab(): Slab | null {
-    const sel = this.selection;
-    return sel?.kind === 'slab' ? (this.project.slabs.find((s) => s.id === sel.id) ?? null) : null;
+  /** How many painted elements and how many type layers use a material. */
+  materialUses(id: string): { elements: number; layers: number } {
+    const [elements, layers] = this.editor.materialUses(id);
+    return { elements, layers };
   }
 
-  /** The selected element, if it is of this kind. */
-  selected<K extends SelectionKind>(kind: K): Project[(typeof LISTS)[K]][number] | null {
-    const sel = this.selection;
-    if (sel?.kind !== kind) return null;
-    const list: { id: string }[] = this.project[LISTS[kind]];
-    return (list.find((x) => x.id === sel.id) as Project[(typeof LISTS)[K]][number]) ?? null;
+  typeUses(id: string): number {
+    return this.editor.typeUses(id);
+  }
+
+  // ---- changing elements --------------------------------------------------
+
+  /**
+   * Change one element as an undoable step: `mutate` edits a copy, which the
+   * core then checks and puts in place of the original.
+   */
+  change<K extends SelectionKind>(sel: { kind: K; id: string }, mutate: (item: ElementOf<K>) => void): void {
+    const current = findElement(this.project, sel);
+    if (!current) return;
+    const next = structuredClone(current) as ElementOf<K>;
+    mutate(next);
+    this.editor.put(sel.kind, sel.id, JSON.stringify(next));
+    this.changed();
+  }
+
+  changeLevel(id: string, mutate: (level: Level) => void): void {
+    const current = this.project.levels.find((l) => l.id === id);
+    if (!current) return;
+    const next = structuredClone(current);
+    mutate(next);
+    this.editor.putLevel(id, JSON.stringify(next));
+    this.changed();
+  }
+
+  /** Add a material, or replace the one with its id. */
+  putMaterial(material: Material): void {
+    this.editor.putMaterial(JSON.stringify(material));
+    this.changed();
+  }
+
+  /** Throws with the reason when the material cannot be deleted. */
+  deleteMaterial(id: string): void {
+    this.editor.deleteMaterial(id);
+    this.changed();
+  }
+
+  /** Add a wall or floor type, or replace the one with its id. Elements of the type take its thickness. */
+  putType(type: AssemblyType): void {
+    this.editor.putType(JSON.stringify(type));
+    this.changed();
+  }
+
+  /** Throws with the reason when the type cannot be deleted. */
+  deleteType(id: string): void {
+    this.editor.deleteType(id);
+    this.changed();
+  }
+
+  // ---- adding -------------------------------------------------------------
+
+  addWall(ax: number, ay: number, bx: number, by: number): void {
+    this.editor.addWall(this.activeLevelId, ax, ay, bx, by, this.wallTypeId);
+    this.changed();
+  }
+
+  /** Place a door or window in a wall, centred `offset` metres from its start. */
+  addOpening(wall: Wall, kind: OpeningKind, offset: number): void {
+    this.editor.addOpening(wall.id, kind, offset);
+    this.changed();
+  }
+
+  /** Add a floor, roof or ceiling with this boundary on the active level. */
+  addSlab(kind: SlabKind, points: Point[]): void {
+    const flat = Float64Array.from(points.flatMap((p) => [p.x, p.y]));
+    this.editor.addSlab(this.activeLevelId, kind, flat, kind === 'floor' ? this.floorTypeId : undefined);
+    this.changed();
+  }
+
+  addColumn(x: number, y: number): void {
+    this.editor.addColumn(this.activeLevelId, x, y);
+    this.changed();
+  }
+
+  addStair(ax: number, ay: number, bx: number, by: number): void {
+    this.editor.addStair(this.activeLevelId, ax, ay, bx, by);
+    this.changed();
+  }
+
+  addRoom(points: Point[]): void {
+    this.editor.addRoom(this.activeLevelId, Float64Array.from(points.flatMap((p) => [p.x, p.y])));
+    this.changed();
+  }
+
+  /** Add a grid line. Lines running up the plan are numbered; lines running across are lettered. */
+  addGrid(ax: number, ay: number, bx: number, by: number): void {
+    this.editor.addGrid(ax, ay, bx, by);
+    this.changed();
+  }
+
+  addDimension(ax: number, ay: number, bx: number, by: number): void {
+    this.editor.addDimension(this.activeLevelId, ax, ay, bx, by);
+    this.changed();
+  }
+
+  /** Add a text note and return its id. */
+  addText(x: number, y: number): string {
+    const id = this.editor.addText(this.activeLevelId, x, y);
+    this.changed();
+    return id;
+  }
+
+  /** Tag an element with its name, the tag placed at (x, y). */
+  addTag(target: Picked, x: number, y: number): void {
+    this.editor.addTag(this.activeLevelId, target.kind, target.id, x, y);
+    this.changed();
+  }
+
+  addRailing(ax: number, ay: number, bx: number, by: number): void {
+    this.editor.addRailing(this.activeLevelId, ax, ay, bx, by);
+    this.changed();
+  }
+
+  addRamp(ax: number, ay: number, bx: number, by: number): void {
+    this.editor.addRamp(this.activeLevelId, ax, ay, bx, by);
+    this.changed();
+  }
+
+  addComponent(x: number, y: number): void {
+    this.editor.addComponent(this.activeLevelId, this.family, x, y);
+    this.changed();
+  }
+
+  /** Add a level above the top one and make it the active level. */
+  addLevel(): void {
+    const id = this.editor.addLevel();
+    this.changed();
+    this.setActiveLevel(id);
+  }
+
+  // ---- commands on the selection ------------------------------------------
+
+  private get picked(): string {
+    return JSON.stringify(this.allSelected);
+  }
+
+  /** Delete everything selected, as one undoable step. */
+  deleteSelection(): void {
+    if (!this.selection) return;
+    this.editor.delete(this.picked);
+    this.changed();
   }
 
   /** Copy what is selected, moved by (dx, dy), and select the copies. */
   duplicateSelection(dx = 0.5, dy = 0.5): void {
-    const all = this.allSelected;
-    if (!all.length) return;
-    const made: NonNullable<Selection>[] = [];
-    this.edit((p) => {
-      for (const sel of all) {
-        const copy = duplicateElement(p, sel, dx, dy);
-        if (copy) made.push(copy);
-      }
-    });
-    this.selectMany(made);
+    if (!this.selection) return;
+    const made = JSON.parse(this.editor.duplicate(this.picked, dx, dy)) as Picked[];
+    this.changed();
+    if (made.length) this.selectMany(made);
   }
 
   /** Make `count` copies of what is selected in a row, each (dx, dy) from the last. */
   arraySelection(count: number, dx: number, dy: number): void {
-    const all = this.allSelected;
-    if (!all.length) return;
-    this.edit((p) => {
-      for (const sel of all) for (let i = 1; i <= count; i++) duplicateElement(p, sel, dx * i, dy * i);
-    });
+    if (!this.selection) return;
+    this.editor.array(this.picked, count, dx, dy);
+    this.changed();
   }
 
   /** Turn or flip what is selected about its middle (the middle of the group, for several). */
   transformSelection(how: 'rotate' | 'mirror-x' | 'mirror-y'): void {
-    const all = this.allSelected;
-    const anchors = all.map((sel) => elementAnchor(this.project, sel)).filter((q): q is Point => !!q);
-    if (!anchors.length) return;
-    const c = {
-      x: anchors.reduce((sum, q) => sum + q.x, 0) / anchors.length,
-      y: anchors.reduce((sum, q) => sum + q.y, 0) / anchors.length,
-    };
-    const f = {
-      // A quarter turn clockwise as seen in plan.
-      rotate: (q: Point) => ({ x: c.x - (q.y - c.y), y: c.y + (q.x - c.x) }),
-      'mirror-x': (q: Point) => ({ x: 2 * c.x - q.x, y: q.y }),
-      'mirror-y': (q: Point) => ({ x: q.x, y: 2 * c.y - q.y }),
-    }[how];
-    this.edit((p) => {
-      for (const sel of all) transformElement(p, sel, f, how === 'rotate');
-    });
+    if (!this.selection) return;
+    this.editor.transform(this.picked, how);
+    this.changed();
   }
 
-  /** Copy the selected lines (walls, railings and the like) `distance` metres to one side. */
+  /** Copy the selected lines (walls, railings and the like) `distance` metres to one side. Returns how many. */
   offsetSelection(distance: number): number {
-    const made: NonNullable<Selection>[] = [];
-    const all = this.allSelected;
-    this.edit((p) => {
-      for (const sel of all) {
-        const line = findElement(p, sel) as { ax?: number; ay?: number; bx?: number; by?: number } | undefined;
-        if (!line || line.ax === undefined) continue;
-        const len = Math.hypot(line.bx! - line.ax, line.by! - line.ay!) || 1;
-        // To the left of the line's direction, as drawn in plan.
-        const copy = duplicateElement(p, sel, ((line.by! - line.ay!) / len) * distance, (-(line.bx! - line.ax) / len) * distance);
-        if (copy) made.push(copy);
-      }
-    });
+    const made = JSON.parse(this.editor.offset(this.picked, distance)) as Picked[];
+    this.changed();
     if (made.length) this.selectMany(made);
-    else this.undo();
     return made.length;
-  }
-
-  /** The family the Component tool places, and the types the Wall and Floor tools draw with. */
-  family = FAMILIES[0].id;
-  wallTypeId: string | undefined;
-  floorTypeId: string | undefined;
-
-  addComponent(x: number, y: number): void {
-    const f = FAMILIES.find((x) => x.id === this.family) ?? FAMILIES[0];
-    const levelId = this.activeLevelId;
-    this.edit((p) =>
-      p.components.push({ id: newId('component'), levelId, family: f.id, x, y, rotation: 0, width: f.width, depth: f.depth, height: f.height }),
-    );
   }
 
   /** Give everything selected a material, where it can take one. Returns how many took it. */
   paintSelection(materialId: string): number {
-    let painted = 0;
-    const all = this.allSelected;
-    this.edit((p) => {
-      for (const sel of all) if (paint(p, sel, materialId)) painted++;
-    });
-    if (!painted) this.undo();
+    const painted = this.editor.paint(this.picked, materialId);
+    if (painted) this.changed();
+    return painted;
+  }
+
+  /** Give one element a material. False if its kind takes none. */
+  paint(sel: Picked, materialId: string): boolean {
+    const painted = this.editor.paint(JSON.stringify([sel]), materialId) > 0;
+    if (painted) this.changed();
     return painted;
   }
 
   /** Turn a wall end for end, which swaps its exterior and interior sides. */
   flipWall(id: string): void {
-    this.edit((p) => {
-      const w = p.walls.find((x) => x.id === id);
-      if (!w) return;
-      const length = wallLength(w);
-      Object.assign(w, { ax: w.bx, ay: w.by, bx: w.ax, by: w.ay });
-      for (const o of p.openings) if (o.wallId === id) o.offset = length - o.offset;
-    });
+    this.editor.flipWall(id);
+    this.changed();
   }
 
-  private clipboard: { kind: SelectionKind; item: { id: string }; openings: Opening[] }[] = [];
-  private clipboardLevel = '';
-  private pastes = 0;
+  /** Cut a wall in two, `distance` metres from its start. False if that is too near an end. */
+  splitWall(id: string, distance: number): boolean {
+    const made = this.editor.splitWall(id, distance) !== undefined;
+    if (made) this.changed();
+    return made;
+  }
+
+  /** Bring two walls to a corner, each keeping the side it was clicked on. Throws with the reason if they cannot meet. */
+  trimWalls(first: string, firstAt: Point, second: string, secondAt: Point): void {
+    this.editor.trimWalls(first, firstAt.x, firstAt.y, second, secondAt.x, secondAt.y);
+    this.changed();
+  }
+
+  /** Move a wall onto the line of a parallel one. Throws with the reason if they are not parallel. */
+  alignWalls(reference: string, wall: string): void {
+    this.editor.alignWalls(reference, wall);
+    this.changed();
+  }
+
+  // ---- clipboard ----------------------------------------------------------
 
   /** Copy what is selected to the clipboard. Doors, windows and tags go with their wall or element, not alone. */
   copySelection(): number {
-    const p = this.project;
-    this.clipboard = this.allSelected
-      .filter((sel) => sel.kind !== 'opening' && sel.kind !== 'tag')
-      .flatMap((sel) => {
-        const item = findElement(p, sel);
-        if (!item) return [];
-        const openings = sel.kind === 'wall' ? p.openings.filter((o) => o.wallId === sel.id) : [];
-        return [structuredClone({ kind: sel.kind, item, openings })];
-      });
-    this.clipboardLevel = this.activeLevelId;
-    this.pastes = 0;
-    return this.clipboard.length;
+    return this.editor.copy(this.picked, this.activeLevelId);
   }
 
   cutSelection(): number {
@@ -797,165 +755,28 @@ export class Store {
    * in the same place, which is how a floor is repeated upward.
    */
   paste(): number {
-    if (!this.clipboard.length) return 0;
-    const levelId = this.activeLevelId;
-    const step = levelId === this.clipboardLevel ? 0.5 * ++this.pastes : 0;
-    const made: NonNullable<Selection>[] = [];
-    this.edit((p) => {
-      for (const entry of structuredClone(this.clipboard)) {
-        const item = entry.item as { id: string; levelId?: string };
-        const oldId = item.id;
-        item.id = newId(entry.kind);
-        if (item.levelId !== undefined) item.levelId = levelId;
-        (p[LISTS[entry.kind]] as { id: string }[]).push(item);
-        const sel = { kind: entry.kind, id: item.id };
-        transformElement(p, sel, (q) => ({ x: q.x + step, y: q.y + step }));
-        for (const o of entry.openings) if (o.wallId === oldId) p.openings.push({ ...o, id: newId(o.kind), wallId: item.id });
-        made.push(sel);
-      }
-    });
+    const made = JSON.parse(this.editor.paste(this.activeLevelId)) as Picked[];
+    if (!made.length) return 0;
+    this.changed();
     this.selectMany(made);
     return made.length;
   }
 
-  addRailing(ax: number, ay: number, bx: number, by: number): void {
-    const levelId = this.activeLevelId;
-    this.edit((p) => p.railings.push({ id: newId('railing'), levelId, ax, ay, bx, by, height: 1 }));
+  // ---- dragging -----------------------------------------------------------
+
+  /** Take hold of an element at `from`. With several selected and the body held, they all move. */
+  dragBegin(sel: Picked, part: Part, from: Point): void {
+    this.editor.dragBegin(sel.kind, sel.id, String(part), from.x, from.y, this.picked, this.activeLevelId);
   }
 
-  addRamp(ax: number, ay: number, bx: number, by: number): void {
-    const levelId = this.activeLevelId;
-    this.edit((p) => p.ramps.push({ id: newId('ramp'), levelId, ax, ay, bx, by, width: 1.2, rise: 0.45 }));
+  /** Move what is held so the pointer, at `to`, still holds it. `reach` is the snap distance in metres. */
+  dragTo(to: Point, free: boolean, reach: number): void {
+    this.editor.dragTo(to.x, to.y, free, reach);
+    this.changed();
   }
 
-  addDimension(ax: number, ay: number, bx: number, by: number): void {
-    const levelId = this.activeLevelId;
-    this.edit((p) => p.dimensions.push({ id: newId('dimension'), levelId, ax, ay, bx, by, offset: 0.6 }));
-  }
-
-  /** Add a text note and return its id. */
-  addText(x: number, y: number): string {
-    const id = newId('text');
-    const levelId = this.activeLevelId;
-    this.edit((p) => p.texts.push({ id, levelId, x, y, text: 'Text', size: 0.25 }));
-    return id;
-  }
-
-  /** Tag an element with its name, the tag placed at (x, y). */
-  addTag(target: NonNullable<Selection>, x: number, y: number): void {
-    const levelId = this.activeLevelId;
-    this.edit((p) => p.tags.push({ id: newId('tag'), levelId, target: { ...target }, x, y }));
-  }
-
-  addColumn(x: number, y: number): void {
-    const level = this.activeLevel;
-    this.edit((p) =>
-      p.columns.push({ id: newId('column'), levelId: level.id, x, y, width: 0.3, depth: 0.3, height: level.height }),
-    );
-  }
-
-  addStair(ax: number, ay: number, bx: number, by: number): void {
-    const levelId = this.activeLevelId;
-    this.edit((p) => p.stairs.push({ id: newId('stair'), levelId, ax, ay, bx, by, width: 1 }));
-  }
-
-  addRoom(points: Point[]): void {
-    const levelId = this.activeLevelId;
-    const name = `Room ${this.project.rooms.length + 1}`;
-    this.edit((p) => p.rooms.push({ id: newId('room'), levelId, name, points }));
-  }
-
-  /** Add a grid line. Lines running up the plan are numbered; lines running across are lettered. */
-  addGrid(ax: number, ay: number, bx: number, by: number): void {
-    const numbered = Math.abs(bx - ax) < Math.abs(by - ay);
-    const used = new Set(this.project.grids.map((g) => g.label));
-    let label = '';
-    for (let i = 0; !label || used.has(label); i++) {
-      label = numbered ? String(i + 1) : String.fromCharCode(65 + (i % 26)) + (i >= 26 ? Math.floor(i / 26) : '');
-    }
-    this.edit((p) => p.grids.push({ id: newId('grid'), label, ax, ay, bx, by }));
-  }
-
-  /** Add a floor, roof or ceiling with this boundary on the active level. */
-  addSlab(kind: SlabKind, points: Point[]): void {
-    const levelId = this.activeLevelId;
-    const height = kind === 'ceiling' ? Math.max(2, this.activeLevel.height - 0.3) : undefined;
-    const floorType = kind === 'floor' ? assemblyType(this.project, 'floor', this.floorTypeId) : null;
-    this.edit((p) =>
-      p.slabs.push({
-        id: newId(kind),
-        levelId,
-        kind,
-        points,
-        thickness: floorType ? typeThickness(floorType) : kind === 'roof' ? 0.2 : 0.02,
-        pitch: 0,
-        ...(floorType ? { type: floorType.id } : {}),
-        ...(height === undefined ? {} : { height }),
-      }),
-    );
-  }
-
-  /** Place a door or window in a wall, centred `offset` metres from its start. */
-  addOpening(wall: Wall, kind: OpeningKind, offset: number): void {
-    const d = OPENING_DEFAULTS[kind];
-    const height = Math.min(d.height, Math.max(0.1, wall.height - d.sill));
-    this.edit((p) =>
-      p.openings.push({
-        id: newId(kind),
-        wallId: wall.id,
-        kind,
-        offset: clampOffset(wall, offset, d.width),
-        width: d.width,
-        height,
-        sill: d.sill,
-      }),
-    );
-  }
-
-  addWall(ax: number, ay: number, bx: number, by: number): void {
-    const level = this.activeLevel;
-    const type = assemblyType(this.project, 'wall', this.wallTypeId);
-    this.edit((p) =>
-      p.walls.push({
-        id: newId('wall'),
-        levelId: level.id,
-        ax,
-        ay,
-        bx,
-        by,
-        thickness: typeThickness(type),
-        height: level.height,
-        type: type.id,
-      }),
-    );
-  }
-
-  /** Delete everything selected, as one undoable step. */
-  deleteSelection(): void {
-    const all = this.allSelected;
-    if (!all.length) return;
-    this.selection = null;
-    this.others = [];
-    this.edit((p) => {
-      for (const sel of all) {
-        const key = LISTS[sel.kind];
-        (p[key] as { id: string }[]) = (p[key] as { id: string }[]).filter((x) => x.id !== sel.id);
-        if (sel.kind === 'wall') p.openings = p.openings.filter((o) => o.wallId !== sel.id);
-      }
-      // A tag goes with the element it names.
-      p.tags = p.tags.filter((t) => elementAnchor(p, t.target) !== null);
-    });
-  }
-
-  addLevel(): void {
-    const top = this.project.levels.reduce((a, b) => (b.elevation > a.elevation ? b : a));
-    const level: Level = {
-      id: newId('level'),
-      name: `Floor ${this.project.levels.length}`,
-      elevation: top.elevation + top.height,
-      height: top.height,
-    };
-    this.edit((p) => p.levels.push(level));
-    this.setActiveLevel(level.id);
+  /** Let go. True if anything moved. */
+  dragEnd(): boolean {
+    return this.editor.dragEnd();
   }
 }

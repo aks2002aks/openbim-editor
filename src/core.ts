@@ -12,6 +12,9 @@ import type { Point, Project } from './model';
 
 await init();
 
+/** A project with its history, clipboard and the drag in progress: where every change is made. */
+export { Editor } from '../core/pkg/bim_core.js';
+
 /** The version of the Rust core in use. */
 export const coreVersion: string = wasm.coreVersion();
 

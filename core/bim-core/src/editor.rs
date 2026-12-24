@@ -1,0 +1,1261 @@
+//! The editor: a project with its history, clipboard and the drag in
+//! progress. Every change to a project goes through a command here, and each
+//! command is one step of undo.
+
+use crate::library::family;
+use crate::model::*;
+use crate::parse::new_project;
+
+const GRID: f64 = 0.1;
+const HISTORY: usize = 200;
+
+/// Which part of an element a drag has hold of.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Part {
+    /// A line's start.
+    A,
+    /// A line's end.
+    B,
+    /// The whole element.
+    Body,
+    /// A boundary's corner, by index.
+    Corner(usize),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum End {
+    A,
+    B,
+}
+
+/// The end of another wall that sat on a dragged wall end, and so follows it.
+struct Link {
+    wall_id: String,
+    end: End,
+    follows: End,
+}
+
+struct Drag {
+    sel: Sel,
+    part: Part,
+    from: Point,
+    level: String,
+    /// The project as it was when the drag began; every move is worked out from it.
+    base: Project,
+    links: Vec<Link>,
+    /// Several selected elements moving together.
+    group: Vec<Sel>,
+    moved: bool,
+}
+
+struct Clip {
+    kind: Kind,
+    id: String,
+    json: String,
+    openings: Vec<Opening>,
+}
+
+pub struct Editor {
+    pub project: Project,
+    undo: Vec<Project>,
+    redo: Vec<Project>,
+    /// Makes this session's ids different from every other session's.
+    session: String,
+    counter: u64,
+    clipboard: Vec<Clip>,
+    clipboard_level: String,
+    pastes: u32,
+    drag: Option<Drag>,
+}
+
+/// Keep an opening inside its wall.
+pub fn clamp_offset(wall: &Wall, offset: f64, width: f64) -> f64 {
+    let length = wall.length();
+    if width >= length {
+        return length / 2.0;
+    }
+    offset.clamp(width / 2.0, length - width / 2.0)
+}
+
+fn round_to(v: f64, step: f64) -> f64 {
+    (v / step).round() * step
+}
+
+impl Project {
+    /// Snap a point: to a wall end on the level if one is within `reach`, else
+    /// to the grid. With `from` and not `free`, the line from `from` is locked
+    /// to 45° steps. Walls in `skip` are ignored, so a dragged wall does not snap to itself.
+    pub fn snap(&self, level: &str, p: Point, free: bool, from: Option<Point>, skip: &[String], reach: f64) -> Point {
+        for w in self.walls.iter().filter(|w| w.level_id == level && !skip.contains(&w.id)) {
+            for end in [w.a(), w.b()] {
+                if p.distance(end) < reach {
+                    return end;
+                }
+            }
+        }
+        match from {
+            Some(from) if !free => {
+                let (dx, dy) = (p.x - from.x, p.y - from.y);
+                let step = std::f64::consts::FRAC_PI_4;
+                let angle = (dy.atan2(dx) / step).round() * step;
+                let len = round_to(dx.hypot(dy), GRID);
+                Point::new(from.x + angle.cos() * len, from.y + angle.sin() * len)
+            }
+            _ => Point::new(round_to(p.x, GRID), round_to(p.y, GRID)),
+        }
+    }
+
+    fn clamp_openings_of(&mut self, wall_id: &str) {
+        let Some(wall) = self.wall(wall_id).cloned() else { return };
+        for o in self.openings.iter_mut().filter(|o| o.wall_id == wall_id) {
+            o.offset = clamp_offset(&wall, o.offset, o.width);
+        }
+    }
+
+    /// The two ends of a line element.
+    fn ends(&self, sel: &Sel) -> Option<(Point, Point)> {
+        let pair = |ax, ay, bx, by| Some((Point::new(ax, ay), Point::new(bx, by)));
+        match sel.kind {
+            Kind::Wall => self.walls.iter().find(|x| x.id == sel.id).and_then(|x| pair(x.ax, x.ay, x.bx, x.by)),
+            Kind::Stair => self.stairs.iter().find(|x| x.id == sel.id).and_then(|x| pair(x.ax, x.ay, x.bx, x.by)),
+            Kind::Grid => self.grids.iter().find(|x| x.id == sel.id).and_then(|x| pair(x.ax, x.ay, x.bx, x.by)),
+            Kind::Dimension => self.dimensions.iter().find(|x| x.id == sel.id).and_then(|x| pair(x.ax, x.ay, x.bx, x.by)),
+            Kind::Railing => self.railings.iter().find(|x| x.id == sel.id).and_then(|x| pair(x.ax, x.ay, x.bx, x.by)),
+            Kind::Ramp => self.ramps.iter().find(|x| x.id == sel.id).and_then(|x| pair(x.ax, x.ay, x.bx, x.by)),
+            _ => None,
+        }
+    }
+
+    /// Put a line element's two ends where they are told to be.
+    fn set_ends(&mut self, sel: &Sel, a: Point, b: Point) {
+        // `transform` maps the start and then the end, in that order.
+        let calls = std::cell::Cell::new(0);
+        self.list_mut(sel.kind).transform(
+            &sel.id,
+            &|_| {
+                calls.set(calls.get() + 1);
+                if calls.get() == 1 { a } else { b }
+            },
+            false,
+        );
+    }
+
+    /// A boundary's corners.
+    fn corners(&self, sel: &Sel) -> Option<&Vec<Point>> {
+        match sel.kind {
+            Kind::Slab => self.slabs.iter().find(|x| x.id == sel.id).map(|x| &x.points),
+            Kind::Room => self.rooms.iter().find(|x| x.id == sel.id).map(|x| &x.points),
+            _ => None,
+        }
+    }
+
+    fn corners_mut(&mut self, sel: &Sel) -> Option<&mut Vec<Point>> {
+        match sel.kind {
+            Kind::Slab => self.slabs.iter_mut().find(|x| x.id == sel.id).map(|x| &mut x.points),
+            Kind::Room => self.rooms.iter_mut().find(|x| x.id == sel.id).map(|x| &mut x.points),
+            _ => None,
+        }
+    }
+
+    /// The points an element can be stretched by: a line's ends or a boundary's corners.
+    pub fn handles(&self, sel: &Sel) -> Vec<(Part, Point)> {
+        if let Some(points) = self.corners(sel) {
+            return points.iter().enumerate().map(|(i, p)| (Part::Corner(i), *p)).collect();
+        }
+        match self.ends(sel) {
+            Some((a, b)) => vec![(Part::A, a), (Part::B, b)],
+            None => vec![],
+        }
+    }
+
+    /// Give every wall and floor of a type the thickness of its layers.
+    fn sync_type_thickness(&mut self, type_id: &str) {
+        let Some(ty) = self.types.iter().find(|t| t.id == type_id).cloned() else { return };
+        let thickness = ty.thickness();
+        if ty.kind == "wall" {
+            let first = self.types.iter().find(|t| t.kind == "wall").map(|t| t.id.clone());
+            let ids: Vec<String> = self
+                .walls
+                .iter_mut()
+                .filter(|w| w.type_id.as_ref().or(first.as_ref()).is_some_and(|id| id == type_id))
+                .map(|w| {
+                    w.thickness = thickness;
+                    w.id.clone()
+                })
+                .collect();
+            ids.iter().for_each(|id| self.clamp_openings_of(id));
+        } else {
+            for s in self.slabs.iter_mut().filter(|s| s.kind == "floor" && s.type_id.as_deref() == Some(type_id)) {
+                s.thickness = thickness;
+            }
+        }
+    }
+}
+
+impl Editor {
+    /// A new editor on an empty project. `session` should differ between sessions.
+    pub fn new(session: &str) -> Self {
+        let mut editor = Editor {
+            project: new_project("level"),
+            undo: vec![],
+            redo: vec![],
+            session: session.to_string(),
+            counter: 0,
+            clipboard: vec![],
+            clipboard_level: String::new(),
+            pastes: 0,
+            drag: None,
+        };
+        editor.reset();
+        editor
+    }
+
+    fn new_id(&mut self, word: &str) -> String {
+        self.counter += 1;
+        format!("{word}-{}-{:x}", self.session, self.counter)
+    }
+
+    /// Start over with an empty project. Clears the history.
+    pub fn reset(&mut self) {
+        let level = self.new_id("level");
+        self.load(new_project(&level));
+    }
+
+    /// Replace the whole project. Clears the history.
+    pub fn load(&mut self, project: Project) {
+        self.project = project;
+        self.undo.clear();
+        self.redo.clear();
+        self.drag = None;
+    }
+
+    // ---- history ------------------------------------------------------
+
+    /// Remember the project as it is, so the change about to be made can be undone.
+    fn checkpoint(&mut self) {
+        self.undo.push(self.project.clone());
+        if self.undo.len() > HISTORY {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+    }
+
+    /// Forget the last checkpoint: the command it was for changed nothing.
+    fn discard(&mut self) {
+        if let Some(before) = self.undo.pop() {
+            self.project = before;
+        }
+    }
+
+    pub fn undo(&mut self) -> bool {
+        match self.undo.pop() {
+            Some(before) => {
+                self.redo.push(std::mem::replace(&mut self.project, before));
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn redo(&mut self) -> bool {
+        match self.redo.pop() {
+            Some(after) => {
+                self.undo.push(std::mem::replace(&mut self.project, after));
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    // ---- adding -------------------------------------------------------
+
+    fn level_height(&self, level: &str) -> f64 {
+        self.project.level(level).map_or(3.0, |l| l.height)
+    }
+
+    pub fn add_wall(&mut self, level: &str, a: Point, b: Point, type_id: Option<&str>) -> String {
+        let id = self.new_id("wall");
+        let ty = self.project.assembly("wall", type_id).cloned();
+        let height = self.level_height(level);
+        self.checkpoint();
+        self.project.walls.push(Wall {
+            id: id.clone(),
+            level_id: level.into(),
+            ax: a.x,
+            ay: a.y,
+            bx: b.x,
+            by: b.y,
+            thickness: ty.as_ref().map_or(0.23, AssemblyType::thickness),
+            height,
+            type_id: ty.map(|t| t.id),
+            material_id: None,
+            location: None,
+            base_offset: None,
+            structural: None,
+        });
+        id
+    }
+
+    /// Place a door or window in a wall, centred `offset` metres from its start.
+    pub fn add_opening(&mut self, wall_id: &str, kind: &str, offset: f64) -> Option<String> {
+        let wall = self.project.wall(wall_id)?.clone();
+        let (width, height, sill) = if kind == "door" { (0.9, 2.1, 0.0) } else { (1.2, 1.2, 0.9) };
+        let id = self.new_id(kind);
+        self.checkpoint();
+        self.project.openings.push(Opening {
+            id: id.clone(),
+            wall_id: wall_id.into(),
+            kind: kind.into(),
+            offset: clamp_offset(&wall, offset, width),
+            width,
+            height: f64::min(height, (wall.height - sill).max(0.1)),
+            sill,
+        });
+        Some(id)
+    }
+
+    /// Add a floor, roof or ceiling with this boundary. A floor takes `floor_type`, or the first floor type.
+    pub fn add_slab(&mut self, level: &str, kind: &str, points: Vec<Point>, floor_type: Option<&str>) -> String {
+        let id = self.new_id(kind);
+        let ty = if kind == "floor" { self.project.assembly("floor", floor_type).cloned() } else { None };
+        let height = (kind == "ceiling").then(|| (self.level_height(level) - 0.3).max(2.0));
+        self.checkpoint();
+        self.project.slabs.push(Slab {
+            id: id.clone(),
+            level_id: level.into(),
+            kind: kind.into(),
+            points,
+            thickness: match (&ty, kind) {
+                (Some(t), _) => t.thickness(),
+                (None, "floor") => 0.15,
+                (None, "roof") => 0.2,
+                _ => 0.02,
+            },
+            pitch: 0.0,
+            height,
+            type_id: ty.map(|t| t.id),
+            material_id: None,
+        });
+        id
+    }
+
+    pub fn add_column(&mut self, level: &str, at: Point) -> String {
+        let id = self.new_id("column");
+        let height = self.level_height(level);
+        self.checkpoint();
+        self.project.columns.push(Column { id: id.clone(), level_id: level.into(), x: at.x, y: at.y, width: 0.3, depth: 0.3, height, material_id: None });
+        id
+    }
+
+    pub fn add_stair(&mut self, level: &str, a: Point, b: Point) -> String {
+        let id = self.new_id("stair");
+        self.checkpoint();
+        self.project.stairs.push(Stair { id: id.clone(), level_id: level.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, width: 1.0, material_id: None });
+        id
+    }
+
+    pub fn add_room(&mut self, level: &str, points: Vec<Point>) -> String {
+        let id = self.new_id("room");
+        let name = format!("Room {}", self.project.rooms.len() + 1);
+        self.checkpoint();
+        self.project.rooms.push(Room { id: id.clone(), level_id: level.into(), name, points });
+        id
+    }
+
+    /// Add a grid line. Lines running up the plan are numbered; lines running across are lettered.
+    pub fn add_grid(&mut self, a: Point, b: Point) -> String {
+        let numbered = (b.x - a.x).abs() < (b.y - a.y).abs();
+        let used: Vec<&str> = self.project.grids.iter().map(|g| g.label.as_str()).collect();
+        let label = (0u32..)
+            .map(|i| {
+                if numbered {
+                    (i + 1).to_string()
+                } else {
+                    let letter = char::from(b'A' + (i % 26) as u8);
+                    if i >= 26 { format!("{letter}{}", i / 26) } else { letter.to_string() }
+                }
+            })
+            .find(|l| !used.contains(&l.as_str()))
+            .unwrap_or_default();
+        let id = self.new_id("grid");
+        self.checkpoint();
+        self.project.grids.push(Grid { id: id.clone(), label, ax: a.x, ay: a.y, bx: b.x, by: b.y });
+        id
+    }
+
+    pub fn add_dimension(&mut self, level: &str, a: Point, b: Point) -> String {
+        let id = self.new_id("dimension");
+        self.checkpoint();
+        self.project.dimensions.push(Dimension { id: id.clone(), level_id: level.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, offset: 0.6 });
+        id
+    }
+
+    pub fn add_text(&mut self, level: &str, at: Point) -> String {
+        let id = self.new_id("text");
+        self.checkpoint();
+        self.project.texts.push(TextNote { id: id.clone(), level_id: level.into(), x: at.x, y: at.y, text: "Text".into(), size: 0.25 });
+        id
+    }
+
+    /// Tag an element with its name, the tag placed at `at`.
+    pub fn add_tag(&mut self, level: &str, target: Sel, at: Point) -> String {
+        let id = self.new_id("tag");
+        self.checkpoint();
+        self.project.tags.push(Tag { id: id.clone(), level_id: level.into(), target, x: at.x, y: at.y });
+        id
+    }
+
+    pub fn add_railing(&mut self, level: &str, a: Point, b: Point) -> String {
+        let id = self.new_id("railing");
+        self.checkpoint();
+        self.project.railings.push(Railing { id: id.clone(), level_id: level.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, height: 1.0, material_id: None });
+        id
+    }
+
+    pub fn add_ramp(&mut self, level: &str, a: Point, b: Point) -> String {
+        let id = self.new_id("ramp");
+        self.checkpoint();
+        self.project.ramps.push(Ramp { id: id.clone(), level_id: level.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, width: 1.2, rise: 0.45, material_id: None });
+        id
+    }
+
+    pub fn add_component(&mut self, level: &str, family_id: &str, at: Point) -> Option<String> {
+        let f = family(family_id)?;
+        let id = self.new_id("component");
+        self.checkpoint();
+        self.project.components.push(Component {
+            id: id.clone(),
+            level_id: level.into(),
+            family: f.id.into(),
+            x: at.x,
+            y: at.y,
+            rotation: 0.0,
+            width: f.width,
+            depth: f.depth,
+            height: f.height,
+            material_id: None,
+            mark: None,
+            manufacturer: None,
+            model: None,
+            url: None,
+        });
+        Some(id)
+    }
+
+    /// Add a level above the top one, with its height.
+    pub fn add_level(&mut self) -> String {
+        let id = self.new_id("level");
+        let top = self.project.levels.iter().max_by(|a, b| a.elevation.total_cmp(&b.elevation)).cloned();
+        let (elevation, height) = top.map_or((0.0, 3.0), |t| (t.elevation + t.height, t.height));
+        self.checkpoint();
+        let name = format!("Floor {}", self.project.levels.len());
+        self.project.levels.push(Level { id: id.clone(), name, elevation, height });
+        id
+    }
+
+    // ---- changing -----------------------------------------------------
+
+    /// Replace an element with the one in `json` (its id stays). Doors and
+    /// windows are kept inside their walls afterwards.
+    pub fn put(&mut self, sel: &Sel, json: &str) -> Result<(), String> {
+        self.checkpoint();
+        if let Err(e) = self.project.list_mut(sel.kind).put(&sel.id, json) {
+            self.discard();
+            return Err(e);
+        }
+        match sel.kind {
+            Kind::Wall => self.project.clamp_openings_of(&sel.id),
+            Kind::Opening => {
+                let wall_id = self.project.openings.iter().find(|o| o.id == sel.id).map(|o| o.wall_id.clone());
+                if let Some(wall_id) = wall_id {
+                    self.project.clamp_openings_of(&wall_id);
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    pub fn put_level(&mut self, id: &str, json: &str) -> Result<(), String> {
+        let next: Level = serde_json::from_str(json).map_err(|e| format!("That change is not valid: {e}"))?;
+        let at = self.project.levels.iter().position(|l| l.id == id).ok_or("That level is no longer in the project.")?;
+        self.checkpoint();
+        self.project.levels[at] = Level { id: id.to_string(), ..next };
+        Ok(())
+    }
+
+    pub fn set_name(&mut self, name: &str) {
+        self.checkpoint();
+        self.project.name = name.to_string();
+    }
+
+    /// Add a material, or replace the one with its id.
+    pub fn put_material(&mut self, json: &str) -> Result<(), String> {
+        let m: Material = serde_json::from_str(json).map_err(|e| format!("That material is not valid: {e}"))?;
+        self.checkpoint();
+        match self.project.materials.iter_mut().find(|x| x.id == m.id) {
+            Some(slot) => *slot = m,
+            None => self.project.materials.push(m),
+        }
+        Ok(())
+    }
+
+    /// Delete a material. Elements painted with it go back to their type's material.
+    pub fn delete_material(&mut self, id: &str) -> Result<(), String> {
+        let name = self.project.material(id).ok_or("That material is no longer in the project.")?.name.clone();
+        let (_, layers) = self.project.material_uses(id);
+        if layers > 0 {
+            let what = if layers == 1 { "a wall or floor type".to_string() } else { format!("{layers} type layers") };
+            return Err(format!("{name} is a layer of {what}. Change those layers before deleting it."));
+        }
+        if self.project.materials.len() == 1 {
+            return Err("A project needs at least one material.".into());
+        }
+        self.checkpoint();
+        let p = &mut self.project;
+        p.materials.retain(|m| m.id != id);
+        let clear = |m: &mut Option<String>| {
+            if m.as_deref() == Some(id) {
+                *m = None;
+            }
+        };
+        p.walls.iter_mut().for_each(|x| clear(&mut x.material_id));
+        p.slabs.iter_mut().for_each(|x| clear(&mut x.material_id));
+        p.columns.iter_mut().for_each(|x| clear(&mut x.material_id));
+        p.stairs.iter_mut().for_each(|x| clear(&mut x.material_id));
+        p.ramps.iter_mut().for_each(|x| clear(&mut x.material_id));
+        p.railings.iter_mut().for_each(|x| clear(&mut x.material_id));
+        p.components.iter_mut().for_each(|x| clear(&mut x.material_id));
+        Ok(())
+    }
+
+    /// Add a wall or floor type, or replace the one with its id. Elements of the type take its thickness.
+    pub fn put_type(&mut self, json: &str) -> Result<(), String> {
+        let t: AssemblyType = serde_json::from_str(json).map_err(|e| format!("That type is not valid: {e}"))?;
+        if t.layers.is_empty() {
+            return Err("A type needs at least one layer.".into());
+        }
+        let id = t.id.clone();
+        self.checkpoint();
+        match self.project.types.iter_mut().find(|x| x.id == t.id) {
+            Some(slot) => *slot = t,
+            None => self.project.types.push(t),
+        }
+        self.project.sync_type_thickness(&id);
+        Ok(())
+    }
+
+    /// How many elements use a type.
+    pub fn type_uses(&self, id: &str) -> usize {
+        let p = &self.project;
+        let Some(ty) = p.types.iter().find(|t| t.id == id) else { return 0 };
+        if ty.kind == "wall" {
+            p.walls.iter().filter(|w| p.wall_type(w).is_some_and(|t| t.id == id)).count()
+        } else {
+            p.slabs.iter().filter(|s| s.type_id.as_deref() == Some(id)).count()
+        }
+    }
+
+    pub fn delete_type(&mut self, id: &str) -> Result<(), String> {
+        let ty = self.project.types.iter().find(|t| t.id == id).ok_or("That type is no longer in the project.")?.clone();
+        let uses = self.type_uses(id);
+        if uses > 0 {
+            return Err(format!("{} is used by {uses} element{}. Change their type first.", ty.name, if uses == 1 { "" } else { "s" }));
+        }
+        if self.project.types.iter().filter(|t| t.kind == ty.kind).count() == 1 {
+            return Err(format!("A project needs at least one {} type.", ty.kind));
+        }
+        self.checkpoint();
+        self.project.types.retain(|t| t.id != id);
+        Ok(())
+    }
+
+    // ---- commands on a selection --------------------------------------
+
+    /// Delete elements, as one step. A wall takes its doors and windows; a tag goes with the element it names.
+    pub fn delete(&mut self, sels: &[Sel]) {
+        if sels.is_empty() {
+            return;
+        }
+        self.checkpoint();
+        for sel in sels {
+            self.project.list_mut(sel.kind).remove(&sel.id);
+            if sel.kind == Kind::Wall {
+                self.project.openings.retain(|o| o.wall_id != sel.id);
+            }
+        }
+        let p = &self.project;
+        let alive: Vec<bool> = p.tags.iter().map(|t| p.anchor(&t.target).is_some()).collect();
+        let mut alive = alive.into_iter();
+        self.project.tags.retain(|_| alive.next().unwrap_or(false));
+    }
+
+    /// Copy one element, the copy moved by (dx, dy). No checkpoint: callers group these.
+    fn duplicate_one(&mut self, sel: &Sel, dx: f64, dy: f64) -> Option<Sel> {
+        let json = self.project.list(sel.kind).json(&sel.id)?;
+        let id = self.new_id(sel.kind.word());
+        self.project.list_mut(sel.kind).push(&json, id.clone(), None).ok()?;
+        let made = Sel::new(sel.kind, id.clone());
+        match sel.kind {
+            Kind::Opening => {
+                // Along the same wall, clear of the original.
+                let at = self.project.openings.iter().position(|o| o.id == id)?;
+                let wall = self.project.wall(&self.project.openings[at].wall_id)?.clone();
+                let o = &mut self.project.openings[at];
+                o.offset = clamp_offset(&wall, o.offset + o.width + 0.2, o.width);
+                return Some(made);
+            }
+            Kind::Wall => {
+                let copies: Vec<Opening> = self.project.openings.iter().filter(|o| o.wall_id == sel.id).cloned().collect();
+                for mut o in copies {
+                    o.id = self.new_id(&o.kind.clone());
+                    o.wall_id = id.clone();
+                    self.project.openings.push(o);
+                }
+            }
+            Kind::Room => {
+                if let Some(r) = self.project.rooms.iter_mut().find(|r| r.id == id) {
+                    r.name.push_str(" copy");
+                }
+            }
+            Kind::Grid => {
+                if let Some(g) = self.project.grids.iter_mut().find(|g| g.id == id) {
+                    g.label.push('\'');
+                }
+            }
+            _ => {}
+        }
+        self.project.list_mut(sel.kind).transform(&id, &|q| Point::new(q.x + dx, q.y + dy), false);
+        Some(made)
+    }
+
+    /// Copy elements, the copies moved by (dx, dy). Returns the copies.
+    pub fn duplicate(&mut self, sels: &[Sel], dx: f64, dy: f64) -> Vec<Sel> {
+        self.checkpoint();
+        let made: Vec<Sel> = sels.iter().filter_map(|sel| self.duplicate_one(sel, dx, dy)).collect();
+        if made.is_empty() {
+            self.discard();
+        }
+        made
+    }
+
+    /// Make `count` copies of each element in a row, each (dx, dy) from the last.
+    pub fn array(&mut self, sels: &[Sel], count: u32, dx: f64, dy: f64) {
+        self.checkpoint();
+        for sel in sels {
+            for i in 1..=count {
+                self.duplicate_one(sel, dx * f64::from(i), dy * f64::from(i));
+            }
+        }
+    }
+
+    /// Turn ("rotate") or flip ("mirror-x", "mirror-y") elements about their shared middle.
+    pub fn transform(&mut self, sels: &[Sel], how: &str) {
+        let anchors: Vec<Point> = sels.iter().filter_map(|s| self.project.anchor(s)).collect();
+        if anchors.is_empty() {
+            return;
+        }
+        let n = anchors.len() as f64;
+        let c = Point::new(anchors.iter().map(|p| p.x).sum::<f64>() / n, anchors.iter().map(|p| p.y).sum::<f64>() / n);
+        let f: Box<dyn Fn(Point) -> Point> = match how {
+            // A quarter turn clockwise as seen in plan.
+            "rotate" => Box::new(move |q| Point::new(c.x - (q.y - c.y), c.y + (q.x - c.x))),
+            "mirror-x" => Box::new(move |q| Point::new(2.0 * c.x - q.x, q.y)),
+            _ => Box::new(move |q| Point::new(q.x, 2.0 * c.y - q.y)),
+        };
+        self.checkpoint();
+        for sel in sels {
+            self.project.list_mut(sel.kind).transform(&sel.id, &*f, how == "rotate");
+        }
+    }
+
+    /// Copy line elements (walls, railings and the like) `distance` metres to their left. Returns the copies.
+    pub fn offset(&mut self, sels: &[Sel], distance: f64) -> Vec<Sel> {
+        self.checkpoint();
+        let mut made = vec![];
+        for sel in sels {
+            let Some((a, b)) = self.project.ends(sel) else { continue };
+            let len = if a.distance(b) > 0.0 { a.distance(b) } else { 1.0 };
+            let (dx, dy) = ((b.y - a.y) / len * distance, -(b.x - a.x) / len * distance);
+            made.extend(self.duplicate_one(sel, dx, dy));
+        }
+        if made.is_empty() {
+            self.discard();
+        }
+        made
+    }
+
+    /// Give elements a material, where their kind takes one. Returns how many took it.
+    pub fn paint(&mut self, sels: &[Sel], material_id: &str) -> usize {
+        if self.project.material(material_id).is_none() {
+            return 0;
+        }
+        self.checkpoint();
+        let painted = sels.iter().filter(|s| self.project.list_mut(s.kind).set_material(&s.id, Some(material_id.to_string()))).count();
+        if painted == 0 {
+            self.discard();
+        }
+        painted
+    }
+
+    /// Turn a wall end for end, which swaps its exterior and interior sides.
+    pub fn flip_wall(&mut self, id: &str) {
+        let Some(at) = self.project.walls.iter().position(|w| w.id == id) else { return };
+        self.checkpoint();
+        let w = &mut self.project.walls[at];
+        let length = w.length();
+        (w.ax, w.ay, w.bx, w.by) = (w.bx, w.by, w.ax, w.ay);
+        for o in self.project.openings.iter_mut().filter(|o| o.wall_id == id) {
+            o.offset = length - o.offset;
+        }
+    }
+
+    /// Cut a wall in two, `distance` metres from its start. Its doors and
+    /// windows stay with the half they are in. Returns the new second half's
+    /// id, or None if the cut is too near an end.
+    pub fn split_wall(&mut self, id: &str, distance: f64) -> Option<String> {
+        let at = self.project.walls.iter().position(|w| w.id == id)?;
+        let length = self.project.walls[at].length();
+        if distance < 0.05 || distance > length - 0.05 {
+            return None;
+        }
+        let new_id = self.new_id("wall");
+        self.checkpoint();
+        let wall = &mut self.project.walls[at];
+        let t = distance / length;
+        let mid = Point::new(wall.ax + (wall.bx - wall.ax) * t, wall.ay + (wall.by - wall.ay) * t);
+        let mut second = wall.clone();
+        second.id = new_id.clone();
+        (second.ax, second.ay) = (mid.x, mid.y);
+        (wall.bx, wall.by) = (mid.x, mid.y);
+        self.project.walls.push(second);
+        for o in self.project.openings.iter_mut().filter(|o| o.wall_id == id && o.offset > distance) {
+            o.wall_id = new_id.clone();
+            o.offset -= distance;
+        }
+        self.project.clamp_openings_of(id);
+        self.project.clamp_openings_of(&new_id);
+        Some(new_id)
+    }
+
+    /// Extend or trim two walls to the corner where their lines cross. Each
+    /// keeps the side it was clicked on.
+    pub fn trim_walls(&mut self, first: &str, first_at: Point, second: &str, second_at: Point) -> Result<(), String> {
+        let (a, b) = match (self.project.wall(first), self.project.wall(second)) {
+            (Some(a), Some(b)) if first != second => (a.clone(), b.clone()),
+            _ => return Err("Click two different walls.".into()),
+        };
+        let dir = |w: &Wall| {
+            let len = if w.length() > 0.0 { w.length() } else { 1.0 };
+            ((w.bx - w.ax) / len, (w.by - w.ay) / len)
+        };
+        let (u, v) = (dir(&a), dir(&b));
+        let cross = u.0 * v.1 - u.1 * v.0;
+        if cross.abs() < 0.02 {
+            return Err("Parallel walls never meet, so they cannot be trimmed to a corner.".into());
+        }
+        // Where the two walls' lines cross.
+        let t = ((b.ax - a.ax) * v.1 - (b.ay - a.ay) * v.0) / cross;
+        let corner = Point::new(a.ax + u.0 * t, a.ay + u.1 * t);
+        self.checkpoint();
+        for (id, clicked) in [(first, first_at), (second, second_at)] {
+            let Some(at) = self.project.walls.iter().position(|w| w.id == id) else { continue };
+            let w = &mut self.project.walls[at];
+            let len = if w.length() > 0.0 { w.length() } else { 1.0 };
+            let along = |q: Point, w: &Wall| ((q.x - w.ax) * (w.bx - w.ax) + (q.y - w.ay) * (w.by - w.ay)) / len;
+            let corner_at = along(corner, w);
+            // The side that was clicked stays; the other end goes to the corner.
+            if corner_at > along(clicked, w) {
+                (w.bx, w.by) = (corner.x, corner.y);
+            } else {
+                (w.ax, w.ay) = (corner.x, corner.y);
+                self.project.openings.iter_mut().filter(|o| o.wall_id == id).for_each(|o| o.offset -= corner_at);
+            }
+            self.project.clamp_openings_of(id);
+        }
+        Ok(())
+    }
+
+    /// Move a wall sideways onto the line of a parallel wall.
+    pub fn align_walls(&mut self, reference: &str, wall: &str) -> Result<(), String> {
+        let (r, w) = match (self.project.wall(reference), self.project.wall(wall)) {
+            (Some(r), Some(w)) if reference != wall => (r.clone(), w.clone()),
+            _ => return Err("Click two different walls.".into()),
+        };
+        let unit = |w: &Wall| {
+            let len = if w.length() > 0.0 { w.length() } else { 1.0 };
+            ((w.bx - w.ax) / len, (w.by - w.ay) / len)
+        };
+        let (u, v) = (unit(&r), unit(&w));
+        if (u.0 * v.1 - u.1 * v.0).abs() > 0.02 {
+            return Err("Align needs two parallel walls.".into());
+        }
+        // How far the second wall sits to the side of the first wall's line.
+        let side = -(w.ax - r.ax) * u.1 + (w.ay - r.ay) * u.0;
+        self.checkpoint();
+        self.project.walls.transform(wall, &|q| Point::new(q.x + u.1 * side, q.y - u.0 * side), false);
+        Ok(())
+    }
+
+    // ---- clipboard ----------------------------------------------------
+
+    /// Copy elements to the clipboard. Doors, windows and tags go with their wall or element, not alone.
+    pub fn copy(&mut self, sels: &[Sel], level: &str) -> usize {
+        let p = &self.project;
+        self.clipboard = sels
+            .iter()
+            .filter(|s| s.kind != Kind::Opening && s.kind != Kind::Tag)
+            .filter_map(|s| {
+                let json = p.list(s.kind).json(&s.id)?;
+                let openings = if s.kind == Kind::Wall { p.openings.iter().filter(|o| o.wall_id == s.id).cloned().collect() } else { vec![] };
+                Some(Clip { kind: s.kind, id: s.id.clone(), json, openings })
+            })
+            .collect();
+        self.clipboard_level = level.to_string();
+        self.pastes = 0;
+        self.clipboard.len()
+    }
+
+    /// Paste the clipboard onto a level. On the level it came from each paste
+    /// steps aside; on another level it lands in the same place, which is how
+    /// a floor is repeated upward. Returns what was pasted.
+    pub fn paste(&mut self, level: &str) -> Vec<Sel> {
+        if self.clipboard.is_empty() {
+            return vec![];
+        }
+        let step = if level == self.clipboard_level {
+            self.pastes += 1;
+            0.5 * f64::from(self.pastes)
+        } else {
+            0.0
+        };
+        self.checkpoint();
+        let clips: Vec<(Kind, String, String, Vec<Opening>)> =
+            self.clipboard.iter().map(|c| (c.kind, c.id.clone(), c.json.clone(), c.openings.clone())).collect();
+        let mut made = vec![];
+        for (kind, old_id, json, openings) in clips {
+            let id = self.new_id(kind.word());
+            if self.project.list_mut(kind).push(&json, id.clone(), Some(level)).is_err() {
+                continue;
+            }
+            self.project.list_mut(kind).transform(&id, &|q| Point::new(q.x + step, q.y + step), false);
+            for mut o in openings.into_iter().filter(|o| o.wall_id == old_id) {
+                o.id = self.new_id(&o.kind.clone());
+                o.wall_id = id.clone();
+                self.project.openings.push(o);
+            }
+            made.push(Sel::new(kind, id));
+        }
+        made
+    }
+
+    // ---- dragging -----------------------------------------------------
+
+    /// Take hold of an element (or, with a `group` of several, all of them)
+    /// at `from`. Nothing changes until the first [`Editor::drag_to`].
+    pub fn drag_begin(&mut self, sel: Sel, part: Part, from: Point, group: Vec<Sel>, level: &str) {
+        let base = self.project.clone();
+        let mut links = vec![];
+        if sel.kind == Kind::Wall {
+            if let Some(wall) = base.wall(&sel.id) {
+                let moved: &[End] = match part {
+                    Part::Body => &[End::A, End::B],
+                    Part::A => &[End::A],
+                    Part::B => &[End::B],
+                    Part::Corner(_) => &[],
+                };
+                for &follows in moved {
+                    let at = if follows == End::A { wall.a() } else { wall.b() };
+                    for other in base.walls.iter().filter(|w| w.id != wall.id && w.level_id == wall.level_id) {
+                        for (end, p) in [(End::A, other.a()), (End::B, other.b())] {
+                            if p.distance(at) < 1e-6 {
+                                links.push(Link { wall_id: other.id.clone(), end, follows });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let group = if group.len() > 1 && part == Part::Body { group } else { vec![] };
+        self.drag = Some(Drag { sel, part, from, level: level.to_string(), base, links, group, moved: false });
+    }
+
+    /// Move what is being dragged so that the pointer, at `world`, still
+    /// holds it. `free` turns snapping off; `reach` is how near a wall end
+    /// has to be to snap to it, in metres.
+    pub fn drag_to(&mut self, world: Point, free: bool, reach: f64) {
+        let Some(mut drag) = self.drag.take() else { return };
+        if !drag.moved {
+            drag.moved = true;
+            self.checkpoint();
+        }
+        self.apply_drag(&drag, world, free, reach);
+        self.drag = Some(drag);
+    }
+
+    fn restore(&mut self, base: &Project, sel: &Sel) -> bool {
+        match base.list(sel.kind).json(&sel.id) {
+            Some(json) => self.project.list_mut(sel.kind).put(&sel.id, &json).is_ok(),
+            None => false,
+        }
+    }
+
+    fn apply_drag(&mut self, drag: &Drag, world: Point, free: bool, reach: f64) {
+        let step = |v: f64| if free { v } else { round_to(v, GRID) };
+        let (dx, dy) = (step(world.x - drag.from.x), step(world.y - drag.from.y));
+        let shift = move |q: Point| Point::new(q.x + dx, q.y + dy);
+        let mut skip: Vec<String> = vec![drag.sel.id.clone()];
+        skip.extend(drag.links.iter().map(|l| l.wall_id.clone()));
+        let corner = |p: &Project| if free { world } else { p.snap(&drag.level, world, true, None, &skip, reach) };
+        let (sel, base) = (&drag.sel, &drag.base);
+
+        if !drag.group.is_empty() {
+            // Each one back to where it began, then all moved by the same amount.
+            for one in &drag.group {
+                if self.restore(base, one) {
+                    self.project.list_mut(one.kind).transform(&one.id, &shift, false);
+                }
+            }
+            return;
+        }
+        match sel.kind {
+            Kind::Opening => {
+                let Some(at) = self.project.openings.iter().position(|o| o.id == sel.id) else { return };
+                let Some(wall) = self.project.wall(&self.project.openings[at].wall_id).cloned() else { return };
+                let len = if wall.length() > 0.0 { wall.length() } else { 1.0 };
+                let along = ((world.x - wall.ax) * (wall.bx - wall.ax) + (world.y - wall.ay) * (wall.by - wall.ay)) / len;
+                let o = &mut self.project.openings[at];
+                o.offset = clamp_offset(&wall, if free { along } else { round_to(along, 0.05) }, o.width);
+            }
+            Kind::Column | Kind::Component => {
+                if self.restore(base, sel) {
+                    self.project.list_mut(sel.kind).transform(&sel.id, &shift, false);
+                }
+            }
+            Kind::Text | Kind::Tag => {
+                // Annotations move freely.
+                let (fx, fy) = (world.x - drag.from.x, world.y - drag.from.y);
+                if self.restore(base, sel) {
+                    self.project.list_mut(sel.kind).transform(&sel.id, &|q| Point::new(q.x + fx, q.y + fy), false);
+                }
+            }
+            Kind::Slab | Kind::Room => {
+                if !self.restore(base, sel) {
+                    return;
+                }
+                match drag.part {
+                    Part::Corner(i) => {
+                        let to = corner(&self.project);
+                        if let Some(p) = self.project.corners_mut(sel).and_then(|pts| pts.get_mut(i)) {
+                            *p = to;
+                        }
+                    }
+                    _ => self.project.list_mut(sel.kind).transform(&sel.id, &shift, false),
+                }
+            }
+            _ => {
+                let Some((was_a, was_b)) = base.ends(sel) else { return };
+                let (a, b) = match drag.part {
+                    Part::A | Part::B => {
+                        let to = corner(&self.project);
+                        let other = if drag.part == Part::A { was_b } else { was_a };
+                        if to.distance(other) < 0.05 {
+                            return; // would collapse it
+                        }
+                        if drag.part == Part::A { (to, was_b) } else { (was_a, to) }
+                    }
+                    _ => (shift(was_a), shift(was_b)),
+                };
+                if !self.restore(base, sel) {
+                    return;
+                }
+                self.project.set_ends(sel, a, b);
+                if sel.kind != Kind::Wall {
+                    return;
+                }
+                // Walls that met a dragged end keep meeting it, and doors and windows stay inside their walls.
+                for link in &drag.links {
+                    let Some(was) = base.wall(&link.wall_id) else { continue };
+                    let (now, before) = if link.follows == End::A { (a, was_a) } else { (b, was_b) };
+                    let Some(w) = self.project.walls.iter_mut().find(|w| w.id == link.wall_id) else { continue };
+                    if link.end == End::A {
+                        (w.ax, w.ay) = (was.ax + now.x - before.x, was.ay + now.y - before.y);
+                    } else {
+                        (w.bx, w.by) = (was.bx + now.x - before.x, was.by + now.y - before.y);
+                    }
+                }
+                for id in &skip {
+                    self.project.clamp_openings_of(id);
+                }
+            }
+        }
+    }
+
+    /// Let go. True if anything moved (and so there is a step to undo).
+    pub fn drag_end(&mut self) -> bool {
+        self.drag.take().is_some_and(|d| d.moved)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(x: f64, y: f64) -> Point {
+        Point::new(x, y)
+    }
+
+    /// A 4 × 3 room on one level, drawn clockwise from its top-left corner, with a door in the first wall.
+    fn room() -> (Editor, String, Vec<String>) {
+        let mut e = Editor::new("t");
+        let level = e.project.levels[0].id.clone();
+        let c = [p(0.0, 0.0), p(4.0, 0.0), p(4.0, 3.0), p(0.0, 3.0)];
+        let walls: Vec<String> = (0..4).map(|i| e.add_wall(&level, c[i], c[(i + 1) % 4], None)).collect();
+        e.add_opening(&walls[0], "door", 1.0);
+        (e, level, walls)
+    }
+
+    #[test]
+    fn every_command_is_one_step_of_undo() {
+        let (mut e, level, walls) = room();
+        let before = e.project.clone();
+        e.add_column(&level, p(1.0, 1.0));
+        e.flip_wall(&walls[0]);
+        e.delete(&[Sel::new(Kind::Wall, &walls[1])]);
+        assert!(e.undo() && e.undo() && e.undo());
+        assert_eq!(e.project, before);
+        assert!(e.redo() && e.redo() && e.redo() && !e.redo());
+        assert_eq!(e.project.walls.len(), 3);
+    }
+
+    #[test]
+    fn ids_are_unique_within_a_session() {
+        let (e, _, walls) = room();
+        let mut ids: Vec<&String> = walls.iter().collect();
+        ids.push(&e.project.openings[0].id);
+        ids.push(&e.project.levels[0].id);
+        let total = ids.len();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), total);
+    }
+
+    #[test]
+    fn a_new_wall_takes_its_types_thickness_and_its_levels_height() {
+        let (mut e, level, _) = room();
+        let id = e.add_wall(&level, p(0.0, 5.0), p(4.0, 5.0), Some("cavity300"));
+        let w = e.project.wall(&id).unwrap();
+        assert!((w.thickness - 0.3).abs() < 1e-9);
+        assert_eq!((w.height, w.type_id.as_deref()), (3.0, Some("cavity300")));
+    }
+
+    #[test]
+    fn put_replaces_an_element_and_keeps_doors_inside_the_wall() {
+        let (mut e, _, walls) = room();
+        let sel = Sel::new(Kind::Wall, &walls[0]);
+        let mut wall = e.project.wall(&walls[0]).unwrap().clone();
+        wall.bx = 1.2; // now shorter than where the door was
+        wall.id = "someone-else".into();
+        e.put(&sel, &serde_json::to_string(&wall).unwrap()).unwrap();
+        assert_eq!(e.project.wall(&walls[0]).unwrap().bx, 1.2, "the id in the JSON is ignored");
+        assert!((e.project.openings[0].offset - 0.75).abs() < 1e-9);
+        let steps = e.undo.len();
+        assert!(e.put(&sel, "{\"nonsense\":true}").is_err());
+        assert_eq!(e.undo.len(), steps, "a refused change leaves no step to undo");
+    }
+
+    #[test]
+    fn deleting_a_wall_takes_its_doors_and_their_tags() {
+        let (mut e, level, walls) = room();
+        let door = Sel::new(Kind::Opening, &e.project.openings[0].id.clone());
+        e.add_tag(&level, door, p(1.0, -1.0));
+        e.add_tag(&level, Sel::new(Kind::Wall, &walls[2]), p(2.0, 4.0));
+        e.delete(&[Sel::new(Kind::Wall, &walls[0])]);
+        assert!(e.project.openings.is_empty());
+        assert_eq!(e.project.tags.len(), 1, "only the tag of what is gone goes");
+    }
+
+    #[test]
+    fn duplicating_a_wall_copies_its_doors() {
+        let (mut e, _, walls) = room();
+        let made = e.duplicate(&[Sel::new(Kind::Wall, &walls[0])], 0.5, 0.5);
+        assert_eq!(made.len(), 1);
+        let copy = e.project.wall(&made[0].id).unwrap();
+        assert_eq!((copy.ax, copy.ay, copy.bx, copy.by), (0.5, 0.5, 4.5, 0.5));
+        assert_eq!(e.project.openings.len(), 2);
+        assert_eq!(e.project.openings[1].wall_id, made[0].id);
+    }
+
+    #[test]
+    fn rotate_and_mirror_turn_about_the_shared_middle() {
+        let (mut e, level, _) = room();
+        let a = e.add_column(&level, p(1.0, 1.0));
+        let b = e.add_column(&level, p(3.0, 1.0));
+        let both = [Sel::new(Kind::Column, &a), Sel::new(Kind::Column, &b)];
+        e.project.columns[0].depth = 0.5;
+        e.transform(&both, "rotate");
+        let cols = &e.project.columns;
+        assert_eq!((cols[0].x, cols[0].y, cols[1].x, cols[1].y), (2.0, 0.0, 2.0, 2.0));
+        assert_eq!((cols[0].width, cols[0].depth), (0.5, 0.3), "a quarter turn swaps width and depth");
+        e.transform(&both, "mirror-y");
+        assert_eq!((e.project.columns[0].y, e.project.columns[1].y), (2.0, 0.0));
+    }
+
+    #[test]
+    fn offset_copies_a_line_to_its_left() {
+        let (mut e, _, walls) = room();
+        let made = e.offset(&[Sel::new(Kind::Wall, &walls[0])], 0.5);
+        let copy = e.project.wall(&made[0].id).unwrap();
+        // The first wall runs right, so its left is up the screen (negative y).
+        assert_eq!((copy.ax, copy.ay, copy.bx, copy.by), (0.0, -0.5, 4.0, -0.5));
+        let steps = e.undo.len();
+        assert!(e.offset(&[Sel::new(Kind::Column, "none")], 1.0).is_empty());
+        assert_eq!(e.undo.len(), steps);
+    }
+
+    #[test]
+    fn splitting_a_wall_shares_out_its_doors() {
+        let (mut e, _, walls) = room();
+        e.add_opening(&walls[0], "window", 3.0);
+        let second = e.split_wall(&walls[0], 2.0).unwrap();
+        assert_eq!(e.project.wall(&walls[0]).unwrap().bx, 2.0);
+        assert_eq!(e.project.wall(&second).unwrap().ax, 2.0);
+        let door = &e.project.openings[0];
+        let window = &e.project.openings[1];
+        assert_eq!((door.wall_id.as_str(), door.offset), (walls[0].as_str(), 1.0));
+        assert_eq!((window.wall_id.as_str(), window.offset), (second.as_str(), 1.0));
+        assert!(e.split_wall(&walls[1], 0.01).is_none(), "too near the end");
+    }
+
+    #[test]
+    fn trim_brings_two_walls_to_a_corner_keeping_the_clicked_sides() {
+        let mut e = Editor::new("t");
+        let level = e.project.levels[0].id.clone();
+        let a = e.add_wall(&level, p(0.0, 0.0), p(3.0, 0.0), None); // stops short of x = 4
+        let b = e.add_wall(&level, p(4.0, 1.0), p(4.0, 3.0), None); // stops short of y = 0
+        e.trim_walls(&a, p(1.0, 0.0), &b, p(4.0, 2.0)).unwrap();
+        let (wa, wb) = (e.project.wall(&a).unwrap(), e.project.wall(&b).unwrap());
+        assert_eq!((wa.bx, wa.by), (4.0, 0.0));
+        assert_eq!((wb.ax, wb.ay), (4.0, 0.0));
+        let c = e.add_wall(&level, p(0.0, 5.0), p(3.0, 5.0), None);
+        assert!(e.trim_walls(&a, p(1.0, 0.0), &c, p(1.0, 5.0)).unwrap_err().starts_with("Parallel"));
+    }
+
+    #[test]
+    fn align_moves_a_parallel_wall_onto_the_reference_line() {
+        let mut e = Editor::new("t");
+        let level = e.project.levels[0].id.clone();
+        let r = e.add_wall(&level, p(0.0, 2.0), p(4.0, 2.0), None);
+        let w = e.add_wall(&level, p(6.0, 2.6), p(9.0, 2.6), None);
+        e.align_walls(&r, &w).unwrap();
+        let moved = e.project.wall(&w).unwrap();
+        assert!((moved.ay - 2.0).abs() < 1e-9 && (moved.by - 2.0).abs() < 1e-9 && moved.ax == 6.0);
+        let skew = e.add_wall(&level, p(0.0, 0.0), p(1.0, 1.0), None);
+        assert_eq!(e.align_walls(&r, &skew).unwrap_err(), "Align needs two parallel walls.");
+    }
+
+    #[test]
+    fn paste_on_another_level_lands_in_place_with_its_doors() {
+        let (mut e, level, walls) = room();
+        let upper = e.add_level();
+        let sels: Vec<Sel> = walls.iter().map(|id| Sel::new(Kind::Wall, id)).collect();
+        assert_eq!(e.copy(&sels, &level), 4);
+        let pasted = e.paste(&upper);
+        assert_eq!(pasted.len(), 4);
+        let first = e.project.wall(&pasted[0].id).unwrap();
+        assert_eq!((first.level_id.as_str(), first.ax, first.ay), (upper.as_str(), 0.0, 0.0));
+        assert_eq!(e.project.openings.len(), 2);
+        let again = e.paste(&level);
+        assert_eq!(e.project.wall(&again[0].id).unwrap().ax, 0.5, "on its own level a paste steps aside");
+    }
+
+    #[test]
+    fn a_type_change_resizes_its_walls_and_cannot_strand_them() {
+        let (mut e, _, _) = room();
+        let mut ty = e.project.types[0].clone();
+        ty.layers[0].thickness = 0.3;
+        e.put_type(&serde_json::to_string(&ty).unwrap()).unwrap();
+        assert!(e.project.walls.iter().all(|w| w.thickness == 0.3));
+        assert!(e.delete_type(&ty.id).unwrap_err().contains("used by 4 elements"));
+        assert!(e.delete_material("plaster").unwrap_err().contains("is a layer of"));
+        e.paint(&[Sel::new(Kind::Wall, &e.project.walls[0].id.clone())], "paint-blue");
+        e.delete_material("paint-blue").unwrap();
+        assert_eq!(e.project.walls[0].material_id, None, "a deleted paint comes off");
+    }
+
+    #[test]
+    fn snapping_prefers_wall_ends_then_the_grid_and_locks_angles() {
+        let (e, level, _) = room();
+        let snap = |q, free, from| e.project.snap(&level, q, free, from, &[], 0.2);
+        assert_eq!(snap(p(3.9, 0.1), true, None), p(4.0, 0.0), "a wall end within reach");
+        assert_eq!(snap(p(2.04, 1.46), true, None), p(2.0, 1.5), "else the 100 mm grid");
+        let locked = snap(p(2.0, 1.07), false, Some(p(1.0, 1.0)));
+        assert!((locked.y - 1.0).abs() < 1e-9 && (locked.x - 2.0).abs() < 1e-9, "nearly level becomes level");
+    }
+
+    #[test]
+    fn dragging_a_wall_end_takes_the_joined_wall_along_as_one_undo_step() {
+        let (mut e, level, walls) = room();
+        let before = e.project.clone();
+        // The first wall's start is the last wall's end: the top-left corner.
+        e.drag_begin(Sel::new(Kind::Wall, &walls[0]), Part::A, p(0.0, 0.0), vec![], &level);
+        e.drag_to(p(-0.52, -0.31), false, 0.1);
+        e.drag_to(p(-1.02, -0.49), false, 0.1);
+        assert!(e.drag_end());
+        let (first, last) = (e.project.wall(&walls[0]).unwrap(), e.project.wall(&walls[3]).unwrap());
+        assert_eq!((first.ax, first.ay), (-1.0, -0.5));
+        assert_eq!((last.bx, last.by), (-1.0, -0.5), "the wall that met it still meets it");
+        assert_eq!((first.bx, first.by), (4.0, 0.0), "the other end stays");
+        assert!(e.undo());
+        assert_eq!(e.project, before);
+        assert!(!e.can_undo() || e.undo.len() == 5, "the whole drag was one step");
+    }
+
+    #[test]
+    fn dragging_a_body_moves_it_on_the_grid_and_a_door_slides_along_its_wall() {
+        let (mut e, level, walls) = room();
+        let col = e.add_column(&level, p(1.0, 1.0));
+        e.drag_begin(Sel::new(Kind::Column, &col), Part::Body, p(1.0, 1.0), vec![], &level);
+        e.drag_to(p(2.04, 1.52), false, 0.1);
+        e.drag_end();
+        assert_eq!((e.project.columns[0].x, e.project.columns[0].y), (2.0, 1.5));
+
+        let door = e.project.openings[0].id.clone();
+        e.drag_begin(Sel::new(Kind::Opening, &door), Part::Body, p(1.0, 0.0), vec![], &level);
+        e.drag_to(p(9.0, 0.3), false, 0.1);
+        e.drag_end();
+        assert_eq!(e.project.openings[0].offset, 3.55, "stops at the end of the wall");
+        assert_eq!(e.project.openings[0].wall_id, walls[0]);
+    }
+
+    #[test]
+    fn a_group_drag_moves_every_element_by_the_same_amount() {
+        let (mut e, level, _) = room();
+        let a = Sel::new(Kind::Column, e.add_column(&level, p(1.0, 1.0)));
+        let b = Sel::new(Kind::Column, e.add_column(&level, p(3.0, 1.0)));
+        e.drag_begin(a.clone(), Part::Body, p(1.0, 1.0), vec![a, b], &level);
+        e.drag_to(p(1.0, 2.0), false, 0.1);
+        assert!(e.drag_end());
+        assert_eq!((e.project.columns[0].y, e.project.columns[1].y), (2.0, 2.0));
+        e.drag_begin(Sel::new(Kind::Column, "x"), Part::Body, p(0.0, 0.0), vec![], &level);
+        assert!(!e.drag_end(), "a press with no move is not a change");
+    }
+
+    #[test]
+    fn grid_lines_are_numbered_up_the_plan_and_lettered_across() {
+        let mut e = Editor::new("t");
+        e.add_grid(p(0.0, 0.0), p(0.0, 5.0));
+        e.add_grid(p(0.0, 0.0), p(5.0, 0.0));
+        e.add_grid(p(2.0, 0.0), p(2.0, 5.0));
+        let labels: Vec<&str> = e.project.grids.iter().map(|g| g.label.as_str()).collect();
+        assert_eq!(labels, ["1", "A", "2"]);
+    }
+}

@@ -5,6 +5,7 @@
 //! WebAssembly bindings in `bim-core-wasm`; the same code runs natively for
 //! tests and for any future command-line or server use.
 
+pub mod editor;
 pub mod geometry;
 pub mod ifc;
 pub mod library;
@@ -13,4 +14,5 @@ pub mod parse;
 pub mod query;
 pub mod schedule;
 
+pub use editor::Editor;
 pub use model::Project;
