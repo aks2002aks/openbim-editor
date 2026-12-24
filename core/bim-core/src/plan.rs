@@ -28,7 +28,8 @@ pub enum Draw {
     Opening { id: String, kind: String, x: f64, y: f64, angle: f64, width: f64, thickness: f64, leaves: u8, style: String, hinge_right: bool, flipped: bool },
     /// A stair: the outline of each step and landing, and the first flight's line for the arrow.
     Stair { id: String, ax: f64, ay: f64, bx: f64, by: f64, width: f64, treads: Vec<Vec<Point>> },
-    Ramp { id: String, ax: f64, ay: f64, bx: f64, by: f64, width: f64 },
+    /// `landing` is where a level landing begins and ends along it, if it has one.
+    Ramp { id: String, ax: f64, ay: f64, bx: f64, by: f64, width: f64, landing: Vec<f64> },
     Railing { id: String, ax: f64, ay: f64, bx: f64, by: f64 },
     Component { id: String, x: f64, y: f64, rotation: f64, width: f64, depth: f64, label: String },
     /// A beam, duct or pipe: `role` says which.
@@ -204,7 +205,9 @@ impl Project {
             out.push(Draw::Stair { id: s.id.clone(), ax: s.ax, ay: s.ay, bx: s.bx, by: s.by, width: s.width, treads });
         }
         for r in self.ramps.iter().filter(|r| here(&r.level_id)) {
-            out.push(Draw::Ramp { id: r.id.clone(), ax: r.ax, ay: r.ay, bx: r.bx, by: r.by, width: r.width });
+            let top = r.profile();
+            let landing = if top.len() == 4 { vec![top[1].0, top[2].0] } else { vec![] };
+            out.push(Draw::Ramp { id: r.id.clone(), ax: r.ax, ay: r.ay, bx: r.bx, by: r.by, width: r.width, landing });
         }
         for r in self.railings.iter().filter(|r| here(&r.level_id)) {
             out.push(Draw::Railing { id: r.id.clone(), ax: r.ax, ay: r.ay, bx: r.bx, by: r.by });

@@ -43,6 +43,8 @@ export const editor_buildFromMass: (a: number, b: number, c: number, d: number, 
 export const editor_canRedo: (a: number) => number;
 export const editor_canUndo: (a: number) => number;
 export const editor_clearEqualSpacing: (a: number, b: number, c: number, d: number) => void;
+export const editor_clipboardExport: (a: number, b: number) => void;
+export const editor_clipboardImport: (a: number, b: number, c: number, d: number) => void;
 export const editor_contains: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
 export const editor_copy: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_delete: (a: number, b: number, c: number, d: number) => void;
@@ -55,6 +57,7 @@ export const editor_dragEnd: (a: number) => number;
 export const editor_dragTo: (a: number, b: number, c: number, d: number, e: number) => void;
 export const editor_duplicate: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_endBatch: (a: number) => void;
+export const editor_extendWall: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_flipWall: (a: number, b: number, c: number) => void;
 export const editor_group: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_handleAt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;

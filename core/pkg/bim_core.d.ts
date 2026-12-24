@@ -84,6 +84,8 @@ export class Editor {
     canRedo(): boolean;
     canUndo(): boolean;
     clearEqualSpacing(selection: string): void;
+    clipboardExport(): string;
+    clipboardImport(json: string): number;
     /**
      * Whether a point is inside a floor, roof, ceiling or room.
      */
@@ -112,6 +114,10 @@ export class Editor {
      */
     duplicate(selection: string, dx: number, dy: number): string;
     endBatch(): void;
+    /**
+     * Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
+     */
+    extendWall(wall: string, boundary: string): void;
     flipWall(id: string): void;
     group(selection: string, name: string): string;
     /**
@@ -202,9 +208,6 @@ export class Editor {
      * Replace the project's phases, given as JSON `[{ id, name }, …]`, earliest first.
      */
     putPhases(json: string): void;
-    /**
-     * Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
-     */
     putPlanViews(json: string): void;
     putRevisions(json: string): void;
     putSheets(json: string): void;
@@ -427,6 +430,8 @@ export interface InitOutput {
     readonly editor_canRedo: (a: number) => number;
     readonly editor_canUndo: (a: number) => number;
     readonly editor_clearEqualSpacing: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_clipboardExport: (a: number, b: number) => void;
+    readonly editor_clipboardImport: (a: number, b: number, c: number, d: number) => void;
     readonly editor_contains: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
     readonly editor_copy: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_delete: (a: number, b: number, c: number, d: number) => void;
@@ -439,6 +444,7 @@ export interface InitOutput {
     readonly editor_dragTo: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly editor_duplicate: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_endBatch: (a: number) => void;
+    readonly editor_extendWall: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_flipWall: (a: number, b: number, c: number) => void;
     readonly editor_group: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_handleAt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;

@@ -236,7 +236,7 @@
             <input id="cloud-file" type="file" accept=".xyz,.pts,.txt,.csv,.ply,.asc" hidden />
             <button class="tool" id="open-image" title="Open a picture or a page of a PDF (a scan or a drawing) under the plan"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6" /><circle cx="8" cy="9" r="1.5" /></svg><span>Link image / PDF</span></button>
             <input id="image-file" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,application/pdf,.pdf" hidden />
-            <div class="inline"><label>Image width (mm) <input id="image-width" type="number" min="100" step="500" value="20000" /></label>
+            <div class="inline"><label><span data-length-label>Image width (mm)</span> <input id="image-width" type="number" min="100" step="500" value="20000" /></label>
               <label>PDF page <input id="pdf-page" type="number" min="1" step="1" value="1" /></label></div>
             <button class="tool" id="open-ifc" title="Open an IFC file as a reference model to design around"><svg viewBox="0 0 24 24"><path d="M4 20V4h10l6 6v10zM14 4v6h6M8 17v-4M11 17v-4h3M11 15h2M17 13h-1.5v4H17" /></svg><span>Link IFC</span></button>
             <input id="rvt-file" type="file" accept=".rvt,.rfa,.rte,.rft" hidden />
@@ -277,6 +277,9 @@
             <button class="tool" data-modify="scale" title="Scale the selection about its middle: lines and boundaries stretch, thicknesses stay"><svg viewBox="0 0 24 24"><path d="M4 20V10h10v10zM14 10l6-6M15 4h5v5" /></svg><span>Scale</span></button>
             <button class="tool" id="do-group" title="Group: make the selected elements one group, picked and moved together"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1" stroke-dasharray="3 2" /><rect x="7" y="7" width="5" height="5" /><rect x="12" y="12" width="5" height="5" /></svg><span>Group</span></button>
             <button class="tool" id="do-ungroup" title="Ungroup: break up the group the selected element is in"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" /><rect x="13" y="13" width="7" height="7" /><path d="M14 6l4 4M18 6l-4 4" /></svg><span>Ungroup</span></button>
+            <button class="tool" id="save-group" title="Save the selected elements to a group file, to load into other projects"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1" stroke-dasharray="3 2" /><path d="M12 8v8M9 13l3 3 3-3" /></svg><span>Save group</span></button>
+            <button class="tool" id="load-group" title="Load a group file onto this level, in the place its elements had"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1" stroke-dasharray="3 2" /><path d="M12 16V8M9 11l3-3 3 3" /></svg><span>Load group</span></button>
+            <input id="group-file" type="file" accept=".json,application/json" hidden />
             <button class="tool" data-tool="mirroraxis" title="Mirror: select elements, then draw the line to mirror them across"><svg viewBox="0 0 24 24"><path d="M12 3v18" stroke-dasharray="3 2" /><path d="M9 7L4 17h5zM15 7l5 10h-5z" /></svg><span>Mirror: draw axis</span></button>
             <label class="inline"><input id="mirror-copy" type="checkbox" checked /> Keep original</label>
             <button class="tool" data-modify="match-type" title="Match type: give the other selected elements the type of the first one selected"><svg viewBox="0 0 24 24"><path d="M4 6h8v5H4zM12 8h4v10M13 18h6" /></svg><span>Match type</span></button>
@@ -293,7 +296,7 @@
             <button class="tool" data-tool="trim" title="Trim/Extend to corner: click two walls"><svg viewBox="0 0 24 24"><path d="M5 4v15h15M5 4h0" /><path d="M9 4h2M5 23v-2" opacity=".4" /></svg><span>Trim</span></button>
             <button class="tool" data-tool="align" title="Align: click a wall to align to, then the wall to move"><svg viewBox="0 0 24 24"><path d="M4 3v18M8 6h10v4H8zM8 14h6v4H8z" /></svg><span>Align</span></button>
             <div class="inline">
-              <label>Distance (mm) <input id="offset-distance" type="number" step="100" value="1000" /></label>
+              <label><span data-length-label>Distance (mm)</span> <input id="offset-distance" type="number" step="100" value="1000" /></label>
             </div>
             <button class="tool" data-modify="offset" title="Offset: copy the selected walls or lines to one side; a negative distance goes the other way"><svg viewBox="0 0 24 24"><path d="M5 5v14M11 5v14" /><path d="M14 12h6M17 9l3 3-3 3" /></svg><span>Offset</span></button>
           </div>
@@ -310,7 +313,7 @@
           <div class="tools">
             <div class="inline">
               <label>Copies <input id="array-count" type="number" min="1" max="50" value="3" /></label>
-              <label>Spacing (mm) <input id="array-spacing" type="number" min="10" step="100" value="1000" /></label>
+              <label><span data-length-label>Spacing (mm)</span> <input id="array-spacing" type="number" min="10" step="100" value="1000" /></label>
               <label>Direction <select id="array-direction"><option value="x">Right</option><option value="-x">Left</option><option value="-y">Up</option><option value="y">Down</option></select></label>
             </div>
             <button class="tool" data-modify="array" title="Copy the selected element in a row"><svg viewBox="0 0 24 24"><path d="M3 9h4v6H3zM10 9h4v6h-4zM17 9h4v6h-4z" /></svg><span>Array</span></button>

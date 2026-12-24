@@ -481,6 +481,29 @@ $('wall-foundation').addEventListener('click', () => {
 });
 $('open-clash').addEventListener('click', () => openClashCheck(store, status));
 
+/** The ribbon's length fields: typed and shown in the unit chosen, kept in metres. */
+const RIBBON_LENGTHS = ['image-width', 'offset-distance', 'array-spacing'];
+const ribbonMetres = new Map<string, number>(RIBBON_LENGTHS.map((id) => [id, Number($<HTMLInputElement>(id).value) / 1000]));
+/** A ribbon length field's value, in metres. NaN if what is typed is not a length. */
+function ribbonLength(id: string): number {
+  const typed = parseLength($<HTMLInputElement>(id).value);
+  if (typed !== null) ribbonMetres.set(id, typed);
+  return typed ?? NaN;
+}
+/** Show the ribbon's length fields in the unit chosen. */
+function showRibbonLengths(): void {
+  for (const id of RIBBON_LENGTHS) {
+    const input = $<HTMLInputElement>(id);
+    // Feet and inches are typed as text.
+    input.type = currentUnit() === 'ftin' ? 'text' : 'number';
+    input.step = currentUnit() === 'ftin' ? '' : unitStep();
+    input.removeAttribute('min');
+    input.value = lengthText(ribbonMetres.get(id) ?? 1);
+    const label = input.parentElement?.querySelector('[data-length-label]');
+    if (label) label.textContent = (label.textContent ?? '').replace(/\([^)]*\)/, `(${unitLabel() || 'ft-in'})`);
+  }
+}
+for (const id of RIBBON_LENGTHS) $<HTMLInputElement>(id).addEventListener('change', () => void ribbonLength(id));
 const unitSelect = $<HTMLSelectElement>('units');
 unitSelect.append(...UNIT_NAMES.map(([value, text]) => new Option(text, value)));
 unitSelect.value = currentUnit();
@@ -489,7 +512,8 @@ unitSelect.addEventListener('change', () => {
   render();
   if (activeView === 'schedule') renderSchedule();
   marks.draw();
-  status(`Lengths are now in ${UNIT_NAMES.find(([u]) => u === currentUnit())![1].toLowerCase()}, in Properties, the lists, schedules and annotations. The ribbon's distances and exported files stay in millimetres.`);
+  showRibbonLengths();
+  status(`Lengths are now in ${UNIT_NAMES.find(([u]) => u === currentUnit())![1].toLowerCase()}, everywhere they are typed or shown. Files for other programs (IFC, DXF) keep their own units.`);
 });
 
 const colourFill = $<HTMLSelectElement>('colour-fill');
@@ -1202,9 +1226,9 @@ $('open-image').addEventListener('click', () => imageInput.click());
 /** Show a page of a PDF under the plan. Resolves with a line about it. */
 async function openPdf(bytes: Uint8Array, fileName: string, pageNumber: number): Promise<string> {
   const { picture, pages, page } = await readPdfPage(bytes, pageNumber);
-  plan.setImage(picture, Math.max(0.1, Number(imageWidth.value) / 1000));
+  plan.setImage(picture, Math.max(0.1, ribbonLength('image-width')));
   $<HTMLButtonElement>('clear-rvt').disabled = false;
-  return `Page ${page} of ${pages} of ${fileName} is under the plan, ${imageWidth.value} mm wide. Change "Image width" to scale it to a known distance${pages > 1 ? ', or "PDF page" and link it again for another page' : ''}. It is not saved with the project.`;
+  return `Page ${page} of ${pages} of ${fileName} is under the plan, ${lengthWithUnit(ribbonLength('image-width'))} wide. Change "Image width" to scale it to a known distance${pages > 1 ? ', or "PDF page" and link it again for another page' : ''}. It is not saved with the project.`;
 }
 
 imageInput.addEventListener('change', async () => {
@@ -1222,15 +1246,15 @@ imageInput.addEventListener('change', async () => {
   }
   const picture = new Image();
   picture.onload = () => {
-    plan.setImage(picture, Math.max(0.1, Number(imageWidth.value) / 1000));
+    plan.setImage(picture, Math.max(0.1, ribbonLength('image-width')));
     $<HTMLButtonElement>('clear-rvt').disabled = false;
-    status(`${file.name} is under the plan, ${imageWidth.value} mm wide. Change "Image width" to scale it to a known distance. It is not saved with the project.`);
+    status(`${file.name} is under the plan, ${lengthWithUnit(ribbonLength('image-width'))} wide. Change "Image width" to scale it to a known distance. It is not saved with the project.`);
   };
   picture.onerror = () => status(`Could not open ${file.name}: it is not a picture this browser can show.`, true);
   picture.src = URL.createObjectURL(file);
 });
 imageWidth.addEventListener('change', () => {
-  const metres = Number(imageWidth.value) / 1000;
+  const metres = ribbonLength('image-width');
   if (metres >= 0.1) plan.setImageWidth(metres);
 });
 $<HTMLSelectElement>('view3d-style').addEventListener('change', (e) =>
@@ -1281,15 +1305,15 @@ for (const b of modifyButtons) {
     if (action === 'copy') store.duplicateSelection();
     else if (action === 'delete') store.deleteSelection();
     else if (action === 'offset') {
-      const distance = Number($<HTMLInputElement>('offset-distance').value) / 1000;
+      const distance = ribbonLength('offset-distance');
       if (!Number.isFinite(distance) || Math.abs(distance) < 0.01) return status('Offset distance must be at least 10 mm, either way.', true);
       const made = store.offsetSelection(distance);
-      if (made) status(`Offset ${made} ${made === 1 ? 'copy' : 'copies'} by ${Math.round(distance * 1000)} mm.`);
+      if (made) status(`Offset ${made} ${made === 1 ? 'copy' : 'copies'} by ${lengthWithUnit(distance)}.`);
       else status('Offset works on walls, railings and other lines. Select one first.', true);
     }
     else if (action === 'array') {
       const count = Number($<HTMLInputElement>('array-count').value);
-      const spacing = Number($<HTMLInputElement>('array-spacing').value) / 1000;
+      const spacing = ribbonLength('array-spacing');
       if (!Number.isInteger(count) || count < 1 || count > 50) return status('Copies must be a whole number from 1 to 50.', true);
       if (!(spacing >= 0.01)) return status('Spacing must be at least 10 mm.', true);
       const direction = $<HTMLSelectElement>('array-direction').value;
@@ -1479,6 +1503,37 @@ const cameras: Record<string, number[]> = (() => {
     return {};
   }
 })();
+// A group as a file: the selected elements, to load into other projects.
+$('save-group').addEventListener('click', () => {
+  if (!store.selection) return status('Select the elements to save as a group first.', true);
+  const name = store.groupOf(store.selection.id)?.name ?? 'Group';
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([JSON.stringify({ groupFile: name, elements: JSON.parse(store.exportSelection()) })], { type: 'application/json' }));
+  link.download = `${name.replace(/[^\w\- ]+/g, '').trim() || 'group'}.group.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  status(`${store.allSelected.length} element${store.allSelected.length === 1 ? '' : 's'} saved as a group file.`);
+});
+const groupFile = $<HTMLInputElement>('group-file');
+$('load-group').addEventListener('click', () => groupFile.click());
+groupFile.addEventListener('change', async () => {
+  const file = groupFile.files?.[0];
+  groupFile.value = '';
+  if (!file) return;
+  status(loadGroupFile(await file.text(), file.name), false);
+});
+/** Put a group file's elements on the active level as one group. Returns what to say. */
+function loadGroupFile(text: string, fileName: string): string {
+  try {
+    const data = JSON.parse(text);
+    if (!Array.isArray(data.elements)) throw new Error('no elements');
+    const count = store.importGroup(JSON.stringify(data.elements), typeof data.groupFile === 'string' ? data.groupFile : 'Group');
+    return `${count} element${count === 1 ? '' : 's'} loaded from ${fileName} onto ${store.activeLevel.name}, as one group, in the place they had. Drag one to move them all.`;
+  } catch {
+    status(`${fileName} is not a group file.`, true);
+    return `${fileName} is not a group file.`;
+  }
+}
 // Group and ungroup, on the Modify tab.
 $('do-group').addEventListener('click', () => {
   try {
@@ -2774,6 +2829,19 @@ function renderProps(): void {
         ? [note(`These are ${store.groupOf(all[0].id)!.name}: a group, picked and moved as one. Ungroup on the Modify tab breaks it up; Alt-click picks one element alone.`)]
         : []),
       note('Drag one to move them all. The Modify tab copies, rotates, mirrors, arrays or offsets them together. Shift-click adds or removes an element.'),
+      // Two walls: the first picked can be extended or trimmed to the line of the second.
+      ...(walls.length === 2 && all.length === 2
+        ? [
+            linkButton(`Extend ${store.label(all[0]) ?? 'the first'} to ${store.label(all[1]) ?? 'the second'}`, () => {
+              try {
+                store.extendWall(all[0].id, all[1].id);
+                status(`${store.label(all[0]) ?? 'The wall'} now ends on the line of ${store.label(all[1]) ?? 'the other'}, which was left as it is.`);
+              } catch (err) {
+                status((err as Error).message, true);
+              }
+            }),
+          ]
+        : []),
       // A constraint: three or more walls that run the same way can be kept equally spaced.
       ...(walls.length >= 3 && walls.length === all.length
         ? [
@@ -3460,5 +3528,5 @@ view3d.fit();
 
 // For debugging from the browser console in development.
 if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
-  Object.assign(window, { bim: { workshare, checkOuts, store, plan, view3d, view, openRvt, openIfc, importIfcFile, openCloud, runGraph, readGraph, showPlanView, openDxf, openPdf, toIfc, parseProject } });
+  Object.assign(window, { bim: { workshare, checkOuts, store, plan, view3d, view, openRvt, openIfc, importIfcFile, openCloud, runGraph, readGraph, showPlanView, loadGroupFile, openDxf, openPdf, toIfc, parseProject } });
 }

@@ -1135,6 +1135,30 @@ export class Store {
     this.changed();
   }
 
+  /** Extend or trim a wall to another wall's line. Throws with the reason if they never meet. */
+  extendWall(wallId: string, boundaryId: string): void {
+    this.editor.extendWall(wallId, boundaryId);
+    this.changed();
+  }
+
+  /** Everything selected, as a text to keep in a file and load into another project. */
+  exportSelection(): string {
+    this.editor.copy(this.picked, this.activeLevelId);
+    return this.editor.clipboardExport();
+  }
+
+  /** Put the elements of a group file on the active level, in the place they had, as one group. Returns how many. */
+  importGroup(text: string, name: string): number {
+    this.editor.clipboardImport(text);
+    const made = JSON.parse(this.editor.paste(this.activeLevelId)) as Picked[];
+    if (!made.length) return 0;
+    this.selection = made[0];
+    this.others = made.slice(1);
+    if (made.length > 1) this.editor.group(JSON.stringify(made), name);
+    this.changed();
+    return made.length;
+  }
+
   /** Replace the plan views kept under a name. */
   putPlanViews(views: PlanView[]): void {
     this.editor.putPlanViews(JSON.stringify(views));

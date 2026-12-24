@@ -1627,7 +1627,7 @@ export class PlanView {
   }
 
   /** A ramp: its outline with an arrow pointing up the slope. */
-  private ramp(r: { ax: number; ay: number; bx: number; by: number; width: number }, lit: boolean): void {
+  private ramp(r: { ax: number; ay: number; bx: number; by: number; width: number; landing?: number[] }, lit: boolean): void {
     const { ctx } = this;
     const [ax, ay] = this.toScreen(r.ax, r.ay);
     const [bx, by] = this.toScreen(r.bx, r.by);
@@ -1643,6 +1643,11 @@ export class PlanView {
     ctx.lineCap = 'butt';
     ctx.beginPath();
     ctx.rect(0, -half, length, half * 2);
+    // A level landing: a line across at each of its ends.
+    for (const at of r.landing ?? []) {
+      ctx.moveTo(at * this.scale, -half);
+      ctx.lineTo(at * this.scale, half);
+    }
     ctx.moveTo(6, 0);
     ctx.lineTo(length - 6, 0);
     ctx.moveTo(length - 16, -6);

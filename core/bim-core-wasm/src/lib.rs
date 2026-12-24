@@ -281,6 +281,18 @@ impl Editor {
         self.inner.project.room_boundary_at(level, Point::new(x, y)).unwrap_or_default().iter().flat_map(|p| [p.x, p.y]).collect()
     }
     /// Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
+    #[wasm_bindgen(js_name = extendWall)]
+    pub fn extend_wall(&mut self, wall: &str, boundary: &str) -> Result<(), JsError> {
+        self.inner.extend_wall(wall, boundary).map_err(refused)
+    }
+    #[wasm_bindgen(js_name = clipboardExport)]
+    pub fn clipboard_export(&self) -> String {
+        self.inner.clipboard_export()
+    }
+    #[wasm_bindgen(js_name = clipboardImport)]
+    pub fn clipboard_import(&mut self, json: &str) -> Result<usize, JsError> {
+        self.inner.clipboard_import(json).map_err(refused)
+    }
     #[wasm_bindgen(js_name = putPlanViews)]
     pub fn put_plan_views(&mut self, json: &str) -> Result<(), JsError> {
         self.inner.put_plan_views(json).map_err(refused)

@@ -400,8 +400,10 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             let slab_shape = w.shape(&[solid], "SweptSolid");
             let id = w.guid();
             contained.push(w.add(format!(
-                "{}('{id}',$,{name},$,$,{slab_placement},{slab_shape},$,{})",
+                "{}('{id}',$,{name},$,{},{slab_placement},{slab_shape},$,{})",
                 if is_ceiling { "IFCCOVERING" } else { "IFCSLAB" },
+                // A floor marked structural says so in its object type.
+                if slab.structural == Some(true) { "'Structural'" } else { "$" },
                 if is_pad { ".BASESLAB." } else if is_floor { ".FLOOR." } else if is_ceiling { ".CEILING." } else { ".ROOF." }
             )));
         }

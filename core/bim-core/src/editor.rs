@@ -47,6 +47,7 @@ struct Drag {
     moved: bool,
 }
 
+#[derive(serde::Deserialize, serde::Serialize)]
 struct Clip {
     kind: Kind,
     id: String,
@@ -1805,6 +1806,60 @@ impl Editor {
         Ok(())
     }
 
+    /// Extend or trim a wall to another: its nearer end is put where its line meets the other wall's line.
+    /// The other wall is the boundary and is left as it is.
+    pub fn extend_wall(&mut self, wall: &str, boundary: &str) -> Result<(), String> {
+        let (w, b) = match (self.project.wall(wall), self.project.wall(boundary)) {
+            (Some(w), Some(b)) if wall != boundary => (w.clone(), b.clone()),
+            _ => return Err("Select two different walls: the one to extend, then the one to extend it to.".into()),
+        };
+        if w.bulge.is_some() || b.bulge.is_some() {
+            return Err("A curved wall cannot be extended this way.".into());
+        }
+        let (wl, bl) = (w.length().max(1e-9), b.length().max(1e-9));
+        let (d, e) = (((w.bx - w.ax) / wl, (w.by - w.ay) / wl), ((b.bx - b.ax) / bl, (b.by - b.ay) / bl));
+        let cross = d.0 * e.1 - d.1 * e.0;
+        if cross.abs() < 0.02 {
+            return Err("Those walls run the same way: they never meet.".into());
+        }
+        // Where the wall's line meets the boundary's, as a distance along the wall from its start.
+        let t = ((b.ax - w.ax) * e.1 - (b.ay - w.ay) * e.0) / cross;
+        let meet = Point::new(round_to(w.ax + d.0 * t, 1e-6), round_to(w.ay + d.1 * t, 1e-6));
+        self.checkpoint();
+        let at_start = t.abs() < (t - wl).abs();
+        if let Some(x) = self.project.walls.iter_mut().find(|x| x.id == wall) {
+            if at_start {
+                (x.ax, x.ay) = (meet.x, meet.y);
+            } else {
+                (x.bx, x.by) = (meet.x, meet.y);
+            }
+        }
+        // Doors and windows stay where they stand: measured from a start that has moved, their place moves the other way.
+        if at_start {
+            self.project.openings.iter_mut().filter(|o| o.wall_id == wall).for_each(|o| o.offset -= t);
+        }
+        self.project.clamp_openings_of(wall);
+        Ok(())
+    }
+
+    /// What was copied, as a text to keep in a file: a group to load into another project.
+    pub fn clipboard_export(&self) -> String {
+        serde_json::to_string(&self.clipboard).unwrap_or_else(|_| "[]".into())
+    }
+
+    /// Take a text made by `clipboard_export` as what was copied: paste then puts it on a level, in the
+    /// place it had. Returns how many elements it holds.
+    pub fn clipboard_import(&mut self, json: &str) -> Result<usize, String> {
+        let clips: Vec<Clip> = serde_json::from_str(json).map_err(|_| "That is not a group file.".to_string())?;
+        if clips.is_empty() {
+            return Err("That group file holds no elements.".into());
+        }
+        self.clipboard = clips;
+        self.clipboard_level = String::new();
+        self.pastes = 0;
+        Ok(self.clipboard.len())
+    }
+
     /// Move a wall sideways onto the line of a parallel wall.
     pub fn align_walls(&mut self, reference: &str, wall: &str) -> Result<(), String> {
         let (r, w) = match (self.project.wall(reference), self.project.wall(wall)) {
@@ -2813,5 +2868,50 @@ mod tests {
         // The plane is on its own level; the grid line is on every level.
         assert!(near(p.snap("u", Point::new(2.52, 1.1), true, None, &[], 0.2), 2.5, 1.1));
         assert!(near(p.snap("u", Point::new(4.1, 2.52), true, None, &[], 0.2), 4.02, 2.5));
+    }
+
+    #[test]
+    fn a_wall_is_extended_or_trimmed_to_another() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let p = Point::new;
+        let boundary = e.add_wall(&level, p(6.0, -2.0), p(6.0, 5.0), None);
+        let short = e.add_wall(&level, p(0.0, 0.0), p(4.0, 0.0), None);
+        let long = e.add_wall(&level, p(9.0, 3.0), p(1.0, 3.0), None);
+        e.add_opening(&long, "door", 7.0, None);
+        let door_at = |e: &Editor| {
+            let (o, w) = (&e.project.openings[0], e.project.wall(&long).unwrap().clone());
+            w.ax + (w.bx - w.ax) / w.length() * o.offset
+        };
+        let before = door_at(&e);
+        // The short wall grows to the boundary; the long one, which passes it, is cut back to it at its start.
+        e.extend_wall(&short, &boundary).unwrap();
+        e.extend_wall(&long, &boundary).unwrap();
+        let w = |id: &str| e.project.wall(id).unwrap();
+        assert_eq!((w(&short).ax, w(&short).bx), (0.0, 6.0));
+        assert_eq!((w(&long).ax, w(&long).bx), (6.0, 1.0));
+        assert!((door_at(&e) - before).abs() < 1e-9, "its door stands where it stood");
+        assert_eq!((w(&boundary).ay, w(&boundary).by), (-2.0, 5.0), "the boundary is left as it is");
+        let parallel = e.add_wall(&level, p(0.0, 8.0), p(4.0, 8.0), None);
+        assert!(e.extend_wall(&parallel, &short).is_err());
+    }
+
+    #[test]
+    fn what_was_copied_goes_to_a_file_and_comes_back_in_another_project() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let wall = e.add_wall(&level, Point::new(0.0, 0.0), Point::new(4.0, 0.0), None);
+        e.add_opening(&wall, "door", 2.0, None);
+        e.copy(&[Sel::new(Kind::Wall, &wall)], &level);
+        let file = e.clipboard_export();
+        // Another project, another session.
+        let mut other = Editor::new("t");
+        let there = other.project.levels[0].id.clone();
+        assert_eq!(other.clipboard_import(&file).unwrap(), 1);
+        let made = other.paste(&there);
+        assert_eq!((made.len(), other.project.walls.len(), other.project.openings.len()), (1, 1, 1));
+        assert_eq!((other.project.walls[0].ax, other.project.walls[0].bx), (0.0, 4.0), "in the place it had");
+        assert_eq!(other.project.openings[0].wall_id, other.project.walls[0].id);
+        assert!(other.clipboard_import("nonsense").is_err());
     }
 }
