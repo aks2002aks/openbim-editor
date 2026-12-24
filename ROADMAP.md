@@ -126,7 +126,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Export glTF | done | |
 | Export `.rvt` | blocked | no open tool writes a file Revit opens; Autodesk's cloud Revit engine is the one real route |
 | Link or import IFC | partial | an `.ifc` shown as a read-only reference (read in Rust by the `ifc-lite` crates), or imported as an editable project: straight walls with a wall type for each kind and its layers and materials where the file gives them, flat slabs with their holes as shafts, hip and gable roofs, doors, windows, columns, straight stairs, ramps, railings, pad footings and beams are measured from their shapes, with levels from where the walls stand and each element's IFC name kept as a parameter; curved walls, turning stairs and everything else are counted and left out |
-| Link or import CAD (DWG, DXF, DGN), SKP, 3DM, OBJ, STEP | partial | text DXF line work (lines, polylines, circles, arcs and placed blocks) and its text as a plan underlay; a level's plan exported as DXF on a layer for each kind of element; no hatches or splines on import; DWG and DGN are proprietary formats |
+| Link or import CAD (DWG, DXF, DGN), SKP, 3DM, OBJ, STEP | partial | text DXF line work (lines, polylines, circles, arcs and placed blocks) and its text as a plan underlay, with ellipses and splines as short lines; a level's plan exported as DXF on a layer for each kind of element; no hatches on import; DWG and DGN are proprietary formats |
 | Import PDF and images as underlays | done | a picture (PNG, JPEG, SVG) or a page of a PDF under the plan at a set width; PDF pages are drawn by the Rust `hayro` crate in its own WebAssembly module, fetched when first used; not saved with the project |
 | Point clouds | partial | a scan as a .las file, a text or binary .ply, or a text file of points (.xyz, .pts, .txt, .csv), read in Rust, is shown in 3D in its own colours or by height, with a slice a metre up under the plan; thinned evenly above 1.5 million points; no .laz, .e57 or .rcp, no snapping to points, not saved with the project |
 | Load family, load as group | done | load and save family files (.family.json); load a group file onto a level as one group |
@@ -188,7 +188,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Conceptual mass, mass floors, model by face | partial | an extrusion as a mass, with its mass floors and gross floor area; floors, walls, a curtain system and a flat roof made from the mass on the levels it passes; no free-form masses |
-| Toposolid / toposurface, building pad, property line | partial | toposurface from points with heights (plan with contour lines, 3D, IFC), building pad that cuts the ground in 3D and in the IFC export, subregions of the ground with their own surface (a road or paving) in plan and 3D, property line; no grading tools |
+| Toposolid / toposurface, building pad, property line | done | toposurface from points with heights (plan with contour lines, 3D, IFC), building pad that cuts the ground in 3D and in the IFC export, subregions of the ground with their own surface (a road or paving) in plan and 3D, grading the ground inside a subregion to a height, property line |
 | Site and parking components | done | tree, car, parking space, bench, lamp post, bollard and cycle stand families, beside the toposurface, building pad and property line tools |
 
 ## Collaborate, Analyze, Manage, Add-ins

@@ -1397,6 +1397,13 @@ export class Store {
   }
 
   /** Add a toposurface from points and the height of each above the level. */
+  /** Bring the ground inside an outline to one height above the active level. Returns how many toposurfaces changed. */
+  gradeGround(outline: Point[], height: number): number {
+    const changed = this.editor.gradeGround(this.activeLevelId, Float64Array.from(outline.flatMap((p) => [p.x, p.y])), height);
+    if (changed) this.changed();
+    return changed;
+  }
+
   addTopo(points: Point[], heights: number[]): void {
     this.editor.addTopo(this.activeLevelId, Float64Array.from(points.flatMap((p, i) => [p.x, p.y, heights[i] ?? 0])));
     this.changed();

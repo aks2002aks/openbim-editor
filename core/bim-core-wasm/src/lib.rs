@@ -264,6 +264,12 @@ impl Editor {
         self.inner.add_detail(level, shape, points(boundary))
     }
     /// A toposurface from `[x, y, height, …]`, three numbers a point.
+    /// Grade the ground inside an outline (x, y pairs) to a height above the level. Returns how many toposurfaces changed.
+    #[wasm_bindgen(js_name = gradeGround)]
+    pub fn grade_ground(&mut self, level: &str, xy: &[f64], height: f64) -> usize {
+        let outline: Vec<Point> = xy.chunks_exact(2).map(|c| Point::new(c[0], c[1])).collect();
+        self.inner.grade_ground(level, &outline, height)
+    }
     #[wasm_bindgen(js_name = addTopo)]
     pub fn add_topo(&mut self, level: &str, xyz: &[f64]) -> Result<String, JsError> {
         let points = xyz.chunks_exact(3).map(|c| Point::new(c[0], c[1])).collect();

@@ -61,6 +61,7 @@ export const editor_endBatch: (a: number) => void;
 export const editor_extendLine: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_extendWall: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_flipWall: (a: number, b: number, c: number) => void;
+export const editor_gradeGround: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
 export const editor_group: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_handleAt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
 export const editor_handles: (a: number, b: number, c: number, d: number, e: number, f: number) => void;

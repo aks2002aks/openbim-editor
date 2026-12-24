@@ -51,6 +51,34 @@ fn plain(text: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Points along a spline curve, from its control points, knots and degree (its weights are taken as equal).
+/// A curve whose numbers do not agree is given as the line through its control points.
+fn bspline(control: &[(f64, f64)], knots: &[f64], degree: usize) -> Vec<(f64, f64)> {
+    let n = control.len();
+    if degree < 1 || n <= degree || knots.len() != n + degree + 1 {
+        return control.to_vec();
+    }
+    let (low, high) = (knots[degree], knots[n]);
+    let samples = (n * 8).clamp(8, 2000);
+    (0..=samples)
+        .map(|s| {
+            let t = low + (high - low) * s as f64 / samples as f64;
+            // The span the parameter falls in, then the corner-cutting that finds the point.
+            let k = (degree..n).rev().find(|k| knots[*k] <= t).unwrap_or(degree);
+            let mut d: Vec<(f64, f64)> = control[k - degree..=k].to_vec();
+            for r in 1..=degree {
+                for j in (r..=degree).rev() {
+                    let i = j + k - degree;
+                    let span = knots[i + degree - r + 1] - knots[i];
+                    let a = if span.abs() < 1e-12 { 0.0 } else { (t - knots[i]) / span };
+                    d[j] = (d[j - 1].0 + (d[j].0 - d[j - 1].0) * a, d[j - 1].1 + (d[j].1 - d[j - 1].1) * a);
+                }
+            }
+            d[degree]
+        })
+        .collect()
+}
+
 /// Metres to a drawing unit, by the file's `$INSUNITS` code. A drawing that does not say is taken as millimetres.
 fn unit(code: i64) -> f64 {
     match code {
@@ -177,6 +205,35 @@ pub fn read_dxf(text: &str) -> Result<Drawing, String> {
                     path(&arc(get(10), get(20), get(40), get(50), get(51)), false, &mut segment);
                     entities += 1;
                 }
+                "ELLIPSE" => {
+                    // Its centre, the end of its long axis from there, how short the other axis is, and the stretch drawn.
+                    let (cx, cy, mx, my, ratio) = (get(10), get(20), get(11), get(21), get(40));
+                    let has = |wanted: i64| values.iter().any(|&(c, _)| c == wanted);
+                    let (from, to) = (get(41), if has(42) { get(42) } else { std::f64::consts::TAU });
+                    let sweep = if to > from { to - from } else { to - from + std::f64::consts::TAU };
+                    let steps = ((sweep / (std::f64::consts::PI / 16.0)).ceil() as usize).max(4);
+                    let points: Vec<(f64, f64)> = (0..=steps)
+                        .map(|i| {
+                            let (sin, cos) = (from + sweep * i as f64 / steps as f64).sin_cos();
+                            (cx + mx * cos - my * ratio * sin, cy + my * cos + mx * ratio * sin)
+                        })
+                        .collect();
+                    path(&points, false, &mut segment);
+                    entities += 1;
+                }
+                "SPLINE" => {
+                    // Through its fit points where it has them; else along the curve its control points make.
+                    let fit: Vec<(f64, f64)> = all(11).zip(all(21)).collect();
+                    let points = if fit.len() >= 2 {
+                        fit
+                    } else {
+                        let control: Vec<(f64, f64)> = all(10).zip(all(20)).collect();
+                        let knots: Vec<f64> = all(40).collect();
+                        bspline(&control, &knots, get(71) as usize)
+                    };
+                    path(&points, closed && points.len() > 2, &mut segment);
+                    entities += 1;
+                }
                 _ => {}
             }
             i = end;
@@ -236,6 +293,23 @@ pub fn read_dxf(text: &str) -> Result<Drawing, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ellipses_and_splines_are_read_as_short_lines() {
+        // An ellipse 4 by 2 about the origin; a spline of degree 2 on three control points (a parabola arch).
+        let drawing = read_dxf(&dxf(Some(6), &["0 ELLIPSE 10 0 20 0 11 2 21 0 40 0.5 41 0 42 6.283185307179586", "0 SPLINE 71 2 40 0 40 0 40 0 40 1 40 1 40 1 10 10 20 0 10 11 20 2 10 12 20 0"])).unwrap();
+        assert_eq!(drawing.entities, 2);
+        let points: Vec<(f64, f64)> = drawing.segments.chunks_exact(4).map(|s| (s[0], -s[1])).collect();
+        let (oval, curve): (Vec<_>, Vec<_>) = points.iter().partition(|p| p.0 < 5.0);
+        // Every point of the ellipse is on it; it reaches 2 along and 1 up.
+        assert!(oval.iter().all(|(x, y)| ((x / 2.0).powi(2) + y.powi(2) - 1.0).abs() < 1e-9));
+        assert!(oval.iter().any(|(x, _)| (x + 2.0).abs() < 1e-9) && oval.iter().any(|(_, y)| (y - 1.0).abs() < 1e-9));
+        // The spline starts at its first control point and tops out half way, at half the middle one's height.
+        assert_eq!(curve[0], (10.0, 0.0));
+        let top = curve.iter().map(|p| p.1).fold(0.0, f64::max);
+        assert!((top - 1.0).abs() < 1e-9, "{top}");
+        assert!(curve.iter().all(|(x, y)| (y - (1.0 - (x - 11.0).powi(2))).abs() < 1e-9), "it is the parabola through them");
+    }
 
     #[test]
     fn the_words_in_a_drawing_are_read_where_they_stand() {

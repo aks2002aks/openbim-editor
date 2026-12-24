@@ -3611,6 +3611,9 @@ function topoProps(x: Topo): HTMLElement[] {
   ];
 }
 
+/** The height the ground is graded to, as last set in Properties. */
+let gradeHeight = 0;
+
 function detailProps(x: Detail): HTMLElement[] {
   const edit = editor('detail', x.id);
   const rows: HTMLElement[] = [];
@@ -3642,6 +3645,14 @@ function detailProps(x: Detail): HTMLElement[] {
       } catch (err) {
         status((err as Error).message, true);
       }
+    }));
+  }
+  if (x.shape === 'subregion') {
+    // Grading: bring the ground under it to one height.
+    rows.push(mmField('Grade the ground to (above the level)', gradeHeight, -50000, (v) => (gradeHeight = v)));
+    rows.push(linkButton('Grade the ground here', () => {
+      const changed = store.gradeGround(x.points, gradeHeight);
+      status(changed ? `The ground inside it is now level at ${lengthWithUnit(gradeHeight)}, sloping out to the ground beyond. One undo takes it back.` : 'There is no toposurface under it on this level.', !changed);
     }));
   }
   const what = { subregion: 'A subregion of the ground: where a toposurface is under it, that part is shown as a road or paving in 3D', symbol: 'A drafting symbol', insulation: 'Batt insulation', north: 'A north arrow', model: 'A model line', refplane: 'A reference plane', separator: 'A room separation line', line: 'A detail line', region: 'A filled region', mask: 'A masking region', cloud: 'A revision cloud', property: 'A property line around a plot', callout: 'A callout' }[x.shape];

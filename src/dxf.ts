@@ -1,8 +1,8 @@
 /**
  * Reading the line work of a DXF drawing, to show it under the plan.
  * The reading is done by the Rust core; this only hands the text over.
- * Lines, polylines, circles, arcs, placed blocks and text in model space are
- * read; hatches and splines are not.
+ * Lines, polylines, circles, arcs, ellipses, splines, placed blocks and text
+ * in model space are read; hatches are not.
  */
 
 import { readDxfLines, type DxfLabel } from './core';

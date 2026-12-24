@@ -1412,6 +1412,40 @@ impl Editor {
         Ok(id)
     }
 
+    /// Grade the ground: inside an outline on a level, bring every toposurface to one height above the level.
+    /// Its points inside take that height, and the outline's corners become points of the ground at it, so
+    /// that the ground slopes from the outline out to the points beyond. One undo step. Returns how many
+    /// toposurfaces were changed.
+    pub fn grade_ground(&mut self, level: &str, outline: &[Point], height: f64) -> usize {
+        if outline.len() < 3 || !height.is_finite() {
+            return 0;
+        }
+        let mut changes: Vec<(usize, Vec<usize>, Vec<Point>)> = vec![];
+        for (at, t) in self.project.topos.iter().enumerate().filter(|(_, t)| t.level_id == level) {
+            let inside: Vec<usize> = (0..t.points.len()).filter(|i| crate::geometry::in_polygon(t.points[*i], outline)).collect();
+            let corners: Vec<Point> = outline.iter().copied().filter(|c| crate::plan::topo_height(t, *c).is_some() && t.points.iter().all(|q| q.distance(*c) > 0.01)).collect();
+            if !inside.is_empty() || !corners.is_empty() {
+                changes.push((at, inside, corners));
+            }
+        }
+        if changes.is_empty() {
+            return 0;
+        }
+        self.checkpoint();
+        for (at, inside, corners) in &changes {
+            let t = &mut self.project.topos[*at];
+            t.heights.resize(t.points.len(), 0.0);
+            for i in inside {
+                t.heights[*i] = height;
+            }
+            for c in corners {
+                t.points.push(*c);
+                t.heights.push(height);
+            }
+        }
+        changes.len()
+    }
+
     /// Add drafting to a plan: `shape` is "line", "region", "mask" or "cloud".
     pub fn add_detail(&mut self, level: &str, shape: &str, points: Vec<Point>) -> String {
         let id = self.new_id("detail");
@@ -2651,6 +2685,28 @@ mod tests {
         e.undo();
         e.undo();
         assert_eq!(e.project.openings.iter().find(|o| o.id == door).unwrap().width, 0.8);
+    }
+
+    #[test]
+    fn grading_levels_the_ground_inside_an_outline() {
+        let mut e = Editor::new("t");
+        let level = e.project.levels[0].id.clone();
+        let corners = vec![Point::new(0.0, 0.0), Point::new(20.0, 0.0), Point::new(20.0, 10.0), Point::new(0.0, 10.0), Point::new(10.0, 5.0)];
+        e.add_topo(&level, corners, vec![0.0, 0.0, 2.0, 2.0, 1.0]).unwrap();
+        let plot = [Point::new(8.0, 3.0), Point::new(12.0, 3.0), Point::new(12.0, 7.0), Point::new(8.0, 7.0)];
+        assert_eq!(e.grade_ground(&level, &plot, 0.5), 1);
+        let t = &e.project.topos[0];
+        // The point in the middle is brought to the height, and the plot's four corners are points at it.
+        assert_eq!((t.points.len(), t.heights.len()), (9, 9));
+        assert_eq!(t.heights[4], 0.5);
+        for at in [Point::new(9.0, 4.0), Point::new(11.0, 6.0), Point::new(10.0, 5.0)] {
+            assert!((crate::plan::topo_height(t, at).unwrap() - 0.5).abs() < 1e-9, "the ground is level across the plot");
+        }
+        assert_eq!(t.heights[..4], [0.0, 0.0, 2.0, 2.0], "and untouched beyond it");
+        // Nothing to grade off the ground; and it is one step to undo.
+        assert_eq!(e.grade_ground(&level, &[Point::new(50.0, 50.0), Point::new(51.0, 50.0), Point::new(51.0, 51.0)], 1.0), 0);
+        e.undo();
+        assert_eq!(e.project.topos[0].points.len(), 5);
     }
 
     #[test]

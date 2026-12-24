@@ -631,7 +631,6 @@ export class Editor {
         }
     }
     /**
-     * A toposurface from `[x, y, height, …]`, three numbers a point.
      * @param {string} level
      * @param {Float64Array} xyz
      * @returns {string}
@@ -1222,6 +1221,22 @@ export class Editor {
         const ptr0 = passStringToWasm0(id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
         const len0 = WASM_VECTOR_LEN;
         wasm.editor_flipWall(this.__wbg_ptr, ptr0, len0);
+    }
+    /**
+     * A toposurface from `[x, y, height, …]`, three numbers a point.
+     * Grade the ground inside an outline (x, y pairs) to a height above the level. Returns how many toposurfaces changed.
+     * @param {string} level
+     * @param {Float64Array} xy
+     * @param {number} height
+     * @returns {number}
+     */
+    gradeGround(level, xy, height) {
+        const ptr0 = passStringToWasm0(level, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(xy, wasm.__wbindgen_export);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.editor_gradeGround(this.__wbg_ptr, ptr0, len0, ptr1, len1, height);
+        return ret >>> 0;
     }
     /**
      * @param {string} selection

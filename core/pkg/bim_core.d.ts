@@ -49,9 +49,6 @@ export class Editor {
     addStair(level: string, ax: number, ay: number, bx: number, by: number): string;
     addTag(level: string, target_kind: string, target_id: string, x: number, y: number): string;
     addText(level: string, x: number, y: number): string;
-    /**
-     * A toposurface from `[x, y, height, …]`, three numbers a point.
-     */
     addTopo(level: string, xyz: Float64Array): string;
     /**
      * A truss between two points, `depth` metres deep. Returns how many members it is made of.
@@ -121,6 +118,11 @@ export class Editor {
      */
     extendWall(wall: string, boundary: string): void;
     flipWall(id: string): void;
+    /**
+     * A toposurface from `[x, y, height, …]`, three numbers a point.
+     * Grade the ground inside an outline (x, y pairs) to a height above the level. Returns how many toposurfaces changed.
+     */
+    gradeGround(level: string, xy: Float64Array, height: number): number;
     group(selection: string, name: string): string;
     /**
      * Which handle of an element is within `reach` of a point: "a", "b" or a corner's index.
@@ -465,6 +467,7 @@ export interface InitOutput {
     readonly editor_extendLine: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_extendWall: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_flipWall: (a: number, b: number, c: number) => void;
+    readonly editor_gradeGround: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly editor_group: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_handleAt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
     readonly editor_handles: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
