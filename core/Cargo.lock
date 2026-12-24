@@ -80,6 +80,7 @@ dependencies = [
  "bim-core",
  "ifc-lite-core",
  "ifc-lite-geometry",
+ "serde_json",
  "wasm-bindgen",
 ]
 

@@ -9,6 +9,8 @@ use ifc_lite_core::{has_geometry_by_name, EntityDecoder, EntityScanner};
 use ifc_lite_geometry::{void_index_from_content, GeometryRouter};
 use wasm_bindgen::prelude::*;
 
+pub mod import;
+
 /// The shapes of a file: triangles as x, y, z of each corner in the file's own
 /// axes (z up, metres), three corners a triangle, and how many elements had any.
 pub struct Shapes {
@@ -51,6 +53,49 @@ pub fn read_ifc(text: &str) -> Result<Shapes, String> {
         }
     }
     Ok(out)
+}
+
+/// Every element with a shape, each with its IFC type and its triangles' corners in the plan's axes
+/// (the file's x, minus its y, and its z as the height). Openings are not cut: an element is measured whole.
+pub fn read_elements(text: &str) -> Result<Vec<import::Element>, String> {
+    if !text.contains("ISO-10303-21") {
+        return Err("It is not an IFC file.".into());
+    }
+    let mut decoder = EntityDecoder::new(text);
+    let router = GeometryRouter::with_units(text, &mut decoder);
+    let mut scanner = EntityScanner::new(text);
+    let mut out = vec![];
+    while let Some((_, type_name, start, end)) = scanner.next_entity() {
+        if !has_geometry_by_name(type_name) || matches!(type_name, "IFCOPENINGELEMENT" | "IFCSPACE") {
+            continue;
+        }
+        let Ok(element) = decoder.decode_at(start, end) else { continue };
+        let Ok(parts) = router.process_element_parts(&element, &mut decoder) else { continue };
+        let mut points = vec![];
+        for mesh in parts {
+            for triangle in mesh.indices.chunks_exact(3) {
+                let corner = |i: u32| mesh.positions.get(i as usize * 3..i as usize * 3 + 3).map(|p| [f64::from(p[0]) + mesh.origin[0], -(f64::from(p[1]) + mesh.origin[1]), f64::from(p[2]) + mesh.origin[2]]);
+                if let (Some(a), Some(b), Some(c)) = (corner(triangle[0]), corner(triangle[1]), corner(triangle[2])) {
+                    points.extend([a, b, c]);
+                }
+            }
+        }
+        if !points.is_empty() {
+            out.push(import::Element { kind: type_name.to_string(), points });
+        }
+    }
+    Ok(out)
+}
+
+/// An IFC file as a project the editor can open and change, with what was made and what was left out:
+/// `{"project": {...}, "made": {...}, "left": {...}}`.
+pub fn import_ifc(text: &str, name: &str) -> Result<String, String> {
+    Ok(import::build(&read_elements(text)?, name))
+}
+
+#[wasm_bindgen(js_name = importIfc)]
+pub fn import_ifc_js(text: &str, name: &str) -> Result<String, JsError> {
+    import_ifc(text, name).map_err(|e| JsError::new(&e))
 }
 
 /// The same for the browser: the number of elements with a shape, then the corners.
@@ -182,6 +227,66 @@ mod tests {
     }
 
     #[test]
+    fn an_export_comes_back_as_the_elements_it_was_made_from() {
+        let made: serde_json::Value = serde_json::from_str(&import_ifc(&sample(), "Back").unwrap()).unwrap();
+        assert_eq!(made["made"], serde_json::json!({ "levels": 1, "walls": 4, "doors": 1, "windows": 0, "slabs": 1, "columns": 0 }));
+        // It is a sound project, and the editor reads it.
+        let project = bim_core::parse::parse_project(&made["project"].to_string()).unwrap();
+        assert_eq!((project.walls.len(), project.openings.len(), project.slabs.len()), (4, 1, 1));
+        // The walls are back on their lines, 6 by 4 metres, joined at the corners, 0.2 thick and 3 high.
+        let mut ends: Vec<(i64, i64)> = project.walls.iter().flat_map(|w| [(w.ax, w.ay), (w.bx, w.by)]).map(|(x, y)| ((x * 1000.0).round() as i64, (y * 1000.0).round() as i64)).collect();
+        ends.sort();
+        ends.dedup();
+        assert_eq!(ends, vec![(0, 0), (0, 4000), (6000, 0), (6000, 4000)]);
+        assert!(project.walls.iter().all(|w| (w.thickness - 0.2).abs() < 1e-3 && (w.height - 3.0).abs() < 1e-3 && w.unjoined.is_none()));
+        // The door is in its wall where it was: 0.9 by 2.1, three metres along, on the floor.
+        let door = &project.openings[0];
+        let host = project.walls.iter().find(|w| w.id == door.wall_id).unwrap();
+        assert!((host.ay.abs() < 1e-6 && host.by.abs() < 1e-6) && (door.width - 0.9).abs() < 1e-3 && (door.height - 2.1).abs() < 1e-3 && door.sill.abs() < 1e-3);
+        let along = if host.ax < host.bx { door.offset } else { 6.0 - door.offset };
+        assert!((along - 3.0).abs() < 1e-3, "{along}");
+        // The floor has its outline and thickness.
+        let floor = &project.slabs[0];
+        assert!(floor.kind == "floor" && floor.points.len() == 4 && (floor.thickness - 0.2).abs() < 1e-3);
+        assert!((bim_core::geometry::polygon_area(&floor.points) - 24.0).abs() < 1e-3);
+        // Exported again, it is the same building: the same volume of wall and floor.
+        let again = read_ifc(&bim_core::ifc::to_ifc(&project, "2026-01-01T00:00:00", 1)).unwrap();
+        let first = read_ifc(&sample()).unwrap();
+        assert!((volume_and_top(&again).0 - volume_and_top(&first).0).abs() < 0.02, "{} {}", volume_and_top(&again).0, volume_and_top(&first).0);
+    }
+
+    #[test]
+    fn walls_at_odd_angles_and_on_two_levels_come_back_true() {
+        // An L of walls with a partition into one side, a wall upstairs, a window and a column.
+        let source = bim_core::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"g","name":"G","elevation":0,"height":3},{"id":"f","name":"F","elevation":3,"height":2.8}],
+            "walls":[{"id":"a","levelId":"g","ax":0,"ay":0,"bx":8,"by":0,"thickness":0.25,"height":3},{"id":"b","levelId":"g","ax":8,"ay":0,"bx":8,"by":4,"thickness":0.25,"height":3},
+            {"id":"c","levelId":"g","ax":8,"ay":4,"bx":4,"by":4,"thickness":0.25,"height":3},{"id":"d","levelId":"g","ax":4,"ay":4,"bx":3,"by":7,"thickness":0.25,"height":3},
+            {"id":"e","levelId":"g","ax":3,"ay":7,"bx":0,"by":7,"thickness":0.25,"height":3},{"id":"f","levelId":"g","ax":0,"ay":7,"bx":0,"by":0,"thickness":0.25,"height":3},
+            {"id":"t","levelId":"g","ax":4,"ay":0,"bx":4,"by":4,"thickness":0.12,"height":3},{"id":"u","levelId":"f","ax":0,"ay":0,"bx":8,"by":0,"thickness":0.2,"height":2.8}],
+            "openings":[{"id":"n","wallId":"b","kind":"window","offset":2,"width":1.2,"height":1.2,"sill":0.9}],
+            "columns":[{"id":"k","levelId":"g","x":2,"y":5.5,"width":0.3,"depth":0.4,"height":3}]}"#,
+        )
+        .unwrap();
+        let made: serde_json::Value = serde_json::from_str(&import_ifc(&bim_core::ifc::to_ifc(&source, "2026-01-01T00:00:00", 1), "Back").unwrap()).unwrap();
+        let back = bim_core::parse::parse_project(&made["project"].to_string()).unwrap();
+        assert_eq!((back.levels.len(), back.walls.len(), back.openings.len(), back.columns.len()), (2, 8, 1, 1));
+        assert!((back.levels[1].elevation - 3.0).abs() < 1e-3 && (back.levels[1].height - 2.8).abs() < 1e-3);
+        // Each wall of the source has one in what came back with its thickness and its ends, either way round.
+        for w in &source.walls {
+            let same = |x: f64, y: f64, bx: f64, by: f64| (x - bx).abs() < 2e-3 && (y - by).abs() < 2e-3;
+            let found = back.walls.iter().any(|b| {
+                (b.thickness - w.thickness).abs() < 2e-3 && ((same(w.ax, w.ay, b.ax, b.ay) && same(w.bx, w.by, b.bx, b.by)) || (same(w.ax, w.ay, b.bx, b.by) && same(w.bx, w.by, b.ax, b.ay)))
+            });
+            // The wall upstairs stands alone: it comes back as long as its body, half a thickness past each end of its line.
+            let alone = w.id == "u" && back.walls.iter().any(|b| b.unjoined.as_deref() == Some("both") && (b.thickness - 0.2).abs() < 2e-3 && ((b.bx - b.ax).abs() - 8.2).abs() < 2e-3);
+            assert!(found || alone, "wall {} did not come back: {:?}", w.id, back.walls.iter().map(|b| (b.ax, b.ay, b.bx, b.by, b.thickness)).collect::<Vec<_>>());
+        }
+        let window = &back.openings[0];
+        assert!((window.width - 1.2).abs() < 2e-3 && (window.sill - 0.9).abs() < 2e-3 && (window.offset - 2.0).abs() < 2e-3, "{window:?}");
+    }
+
+    #[test]
     fn what_is_not_an_ifc_file_is_refused() {
         assert!(read_ifc("hello").is_err());
     }
@@ -198,5 +303,7 @@ mod on_a_file {
         let shapes = super::read_ifc(&std::fs::read_to_string(path).unwrap()).unwrap();
         let bounds = |k: usize| shapes.positions.iter().skip(k).step_by(3).fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
         println!("RUST elements={} triangles={} x={:?} y={:?} z={:?}", shapes.elements, shapes.positions.len() / 9, bounds(0), bounds(1), bounds(2));
+        let made: serde_json::Value = serde_json::from_str(&super::import_ifc(&std::fs::read_to_string(std::env::var("IFC_FILE").unwrap()).unwrap(), "t").unwrap()).unwrap();
+        println!("IMPORT made={} left={} sound={:?}", made["made"], made["left"], bim_core::parse::parse_project(&made["project"].to_string()).map(|p| p.walls.len()));
     }
 }

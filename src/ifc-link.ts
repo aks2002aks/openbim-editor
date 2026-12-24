@@ -28,3 +28,20 @@ export async function readIfc(bytes: Uint8Array): Promise<{ root: THREE.Group; e
   if (positions.length) root.add(new THREE.Mesh(geometry));
   return { root, elements: out[0] ?? 0 };
 }
+
+/** What an IFC file became when it was imported: the project, how many of each element, and what was left out by IFC type. */
+export interface IfcImport {
+  project: unknown;
+  made: { levels: number; walls: number; doors: number; windows: number; slabs: number; columns: number };
+  left: Record<string, number>;
+}
+
+/**
+ * Make an editable project from an IFC file: its walls, floors, doors, windows and columns are measured from
+ * their shapes. What cannot be measured that way is counted in `left`.
+ */
+export async function importIfc(bytes: Uint8Array, name: string): Promise<IfcImport> {
+  const reader = await import('../core/pkg-ifc/bim_ifc.js');
+  await reader.default();
+  return JSON.parse(reader.importIfc(new TextDecoder().decode(bytes), name)) as IfcImport;
+}

@@ -1,6 +1,8 @@
 /* tslint:disable */
 /* eslint-disable */
 
+export function importIfc(text: string, name: string): string;
+
 /**
  * The same for the browser: the number of elements with a shape, then the corners.
  */
@@ -10,6 +12,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly importIfc: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly readIfc: (a: number, b: number, c: number) => void;
     readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
     readonly __wbindgen_export: (a: number, b: number) => number;

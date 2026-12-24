@@ -38,7 +38,7 @@ import {
 } from './model';
 import { openWorksharing, openEnergy, openScriptConsole, openViewProperties, openStructure, openSystems, openFamilies, openViewTemplates, openSelectionFilter, openShortcuts, openWarnings, openNotes, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
 import { LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
-import { readIfc } from './ifc-link';
+import { importIfc, readIfc } from './ifc-link';
 import { fillLegend, PLAN_TYPES, ViewSettings } from './visibility';
 import { readDxf } from './dxf';
 import { readPdfPage } from './pdf-link';
@@ -1629,6 +1629,37 @@ ifcInput.addEventListener('change', async () => {
   }
 });
 
+const ifcImportInput = $<HTMLInputElement>('ifc-import-file');
+$('import-ifc').addEventListener('click', () => ifcImportInput.click());
+ifcImportInput.addEventListener('change', async () => {
+  const file = ifcImportInput.files?.[0];
+  ifcImportInput.value = '';
+  if (!file) return;
+  if (store.project.walls.length && !confirm(`Import ${file.name} as a new project? The current one will be replaced.`)) return;
+  try {
+    status(`Reading ${file.name}…`);
+    status(await importIfcFile(new Uint8Array(await file.arrayBuffer()), file.name));
+  } catch (err) {
+    status(`Could not import ${file.name}. ${(err as Error).message}`, true);
+  }
+});
+
+/** Read an IFC file as an editable project and open it. Resolves with a line about what was made and what was left out. */
+async function importIfcFile(bytes: Uint8Array, fileName: string): Promise<string> {
+  const result = await importIfc(bytes, fileName.replace(/\.ifc$/i, ''));
+  const made = result.made;
+  if (!made.walls && !made.slabs && !made.columns) throw new Error('It holds no walls, floors or columns to make elements from. Link it as a reference instead.');
+  store.load(parseProject(result.project));
+  plan.fit();
+  view3d.fit();
+  const count = (n: number, one: string, many = `${one}s`) => (n ? `${n} ${n === 1 ? one : many}` : '');
+  const got = [count(made.walls, 'wall'), count(made.slabs, 'floor or roof slab', 'floor and roof slabs'), count(made.doors, 'door'), count(made.windows, 'window'), count(made.columns, 'column')].filter(Boolean).join(', ');
+  const left = Object.entries(result.left);
+  const missed = left.reduce((sum, [, n]) => sum + n, 0);
+  const kinds = left.slice(0, 4).map(([kind, n]) => `${n} ${kind.replace(/^IFC/, '').toLowerCase()}`).join(', ');
+  return `${fileName} imported as editable elements on ${count(made.levels, 'level')}: ${got}.${missed ? ` ${missed} other element${missed === 1 ? ' was' : 's were'} left out (${kinds}${left.length > 4 ? ', …' : ''}): link the file as well to see them.` : ''}`;
+}
+
 /** Read an IFC file and show it as the reference model. Resolves with a line about it. */
 async function openIfc(bytes: Uint8Array, fileName: string): Promise<string> {
   const { root, elements } = await readIfc(bytes);
@@ -3185,5 +3216,5 @@ view3d.fit();
 
 // For debugging from the browser console in development.
 if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
-  Object.assign(window, { bim: { workshare, checkOuts, store, plan, view3d, view, openRvt, openIfc, openDxf, openPdf, toIfc, parseProject } });
+  Object.assign(window, { bim: { workshare, checkOuts, store, plan, view3d, view, openRvt, openIfc, importIfcFile, openDxf, openPdf, toIfc, parseProject } });
 }
