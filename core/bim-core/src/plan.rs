@@ -127,7 +127,7 @@ impl Project {
             points: d.points.clone(),
             style: match d.shape.as_str() {
                 "line" => d.style.clone().unwrap_or_else(|| "solid".into()),
-                "callout" => d.name.clone().unwrap_or_default(),
+                "callout" | "refplane" => d.name.clone().unwrap_or_default(),
                 _ => d.pattern.clone().unwrap_or_else(|| "hatch".into()),
             },
         };

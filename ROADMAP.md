@@ -74,7 +74,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | In-place extrusion (solid and void) | partial | boundary, start and end, material; a void is shown and excluded from IFC but does not cut other elements; no work planes |
 | Column (architectural) | done | rectangular |
 | Roof by footprint | partial | flat; hip or gable on rectangles; single peak otherwise; overhang |
-| Roof by extrusion, by face; fascia, gutter, soffit | todo | |
+| Roof by extrusion, by face; fascia, gutter, soffit | partial | a section pushed along a rectangle (shed, butterfly, barrel vault, or your own points); fascia boards and gutters along the eaves (3D only); no roof by face, no soffits |
 | Ceiling | done | boundary and height |
 | Floor | done | boundary by corners or rectangle, layered types; no slope or openings |
 | Sketch aids: rectangle, polygon, circle | partial | for floors, roofs, ceilings, rooms and extrusions; no arcs or splines |
@@ -82,11 +82,11 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Stair | partial | straight, straight with a landing, L (quarter turn) and U (half turn), turning left or right; no winders, spirals or sketched stairs |
 | Railing | partial | straight runs with posts, mid and top rail; handrails on a stair's flights (left, right or both); none on landings |
 | Ramp | partial | straight, solid; no landings |
-| Model text, model line, model group | todo | |
+| Model text, model line, model group | partial | model lines in plan and 3D; no model text or groups |
 | Room, room separator, room tag | done | click inside walls to place a room at their faces; room separation lines; sketch as an alternative; name, department, area, tags. A room does not follow its walls when they move |
 | Area and area boundary, colour-fill legends | partial | colour fill by name, department or area band, with a legend; an Area plan kind; rooms serve as areas, no separate area boundaries |
 | Openings: by face, shaft, wall, vertical, dormer | partial | shaft openings through floors, ceilings and flat roofs, in 3D and IFC; no face, wall or dormer openings |
-| Reference planes, work planes | todo | |
+| Reference planes, work planes | partial | named reference planes as guide lines in plan; no work planes, nothing snaps or locks to them |
 
 ## Structure tab
 

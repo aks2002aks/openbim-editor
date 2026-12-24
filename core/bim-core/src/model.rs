@@ -221,7 +221,17 @@ pub struct Slab {
     /// Roofs: how far the roof runs out past its boundary, in metres.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overhang: Option<f64>,
-    /// Pitched roofs: "gable" for two slopes and open ends; otherwise every edge slopes (hip).
+    /// A roof by extrusion with `shape` "profile": its section across the shorter side, as points of
+    /// (how far across, from 0 to 1; height above the eaves in metres), pushed along the longer side.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<Vec<Point>>,
+    /// A fascia board along the eaves, and a gutter outside it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fascia: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gutter: Option<bool>,
+    /// Pitched roofs: "gable" for two slopes and open ends; "shed", "butterfly", "barrel" or "profile" for a
+    /// section pushed along a rectangle; otherwise every edge slopes (hip).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shape: Option<String>,
     /// Floors only: the id of a floor type in the project.
@@ -929,7 +939,7 @@ impl Element for Shaft {
 impl Detail {
     /// Whether it is an open run of lines, not a closed boundary.
     pub fn open(&self) -> bool {
-        self.shape == "line" || self.shape == "separator"
+        matches!(self.shape.as_str(), "line" | "separator" | "model" | "refplane")
     }
 }
 impl Element for Detail {

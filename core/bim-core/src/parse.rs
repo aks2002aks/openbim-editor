@@ -88,7 +88,7 @@ pub fn parse_project(json: &str) -> Result<Project, String> {
         && p.footings.iter().all(|x| on_level(&x.level_id))
         && p.extrusions.iter().all(|x| on_level(&x.level_id) && x.points.len() >= 3)
         && p.shafts.iter().all(|x| on_level(&x.level_id) && x.points.len() >= 3)
-        && p.details.iter().all(|x| on_level(&x.level_id) && x.points.len() >= 2 && ["line", "region", "mask", "cloud", "property", "callout", "separator"].contains(&x.shape.as_str()))
+        && p.details.iter().all(|x| on_level(&x.level_id) && x.points.len() >= 2 && ["line", "region", "mask", "cloud", "property", "callout", "separator", "model", "refplane"].contains(&x.shape.as_str()))
         && p.topos.iter().all(|x| on_level(&x.level_id) && x.points.len() >= 3 && x.heights.len() == x.points.len())
         && p.dimensions.iter().all(|x| on_level(&x.level_id))
         && p.texts.iter().all(|x| on_level(&x.level_id))

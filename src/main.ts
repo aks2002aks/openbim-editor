@@ -93,6 +93,8 @@ const HINTS: Record<Tool, string> = {
   dimangular: 'Angular dimension: click the corner, then a point on each arm, then press Enter.',
   dimradial: 'Radial dimension: click the centre, then a point on the circle.',
   spot: 'Spot elevation: click a point. It reads the level\'s height, plus the ground\'s where a toposurface is under it.',
+  model: 'Model line: click along a run of lines; Enter or double-click finishes. It is part of the building and shows in 3D.',
+  refplane: 'Reference plane: click its two ends, then Enter. Name it in Properties.',
   callout: 'Callout: sketch a frame around part of the plan. Add it to a sheet to show it enlarged. Name it in Properties.',
   detail: 'Detail line: click along a run of lines; Enter or double-click finishes. It is drafting, not part of the building.',
   region: 'Filled region: sketch its boundary; Enter or double-click finishes. Set its pattern in Properties.',
@@ -1446,7 +1448,7 @@ function renderBrowser(): void {
     [branch('Footings', true)],
     onLevel(project.footings).map((t, i) => [`Footing ${i + 1}`, `${mm(t.width)} × ${mm(t.depth)}`, selection?.id === t.id, () => store.select({ kind: 'footing', id: t.id })]),
   );
-  const DETAIL_NAMES = { separator: 'Room separator', line: 'Detail line', region: 'Filled region', mask: 'Masking region', cloud: 'Revision cloud', property: 'Property line', callout: 'Callout' };
+  const DETAIL_NAMES = { model: 'Model line', refplane: 'Reference plane', separator: 'Room separator', line: 'Detail line', region: 'Filled region', mask: 'Masking region', cloud: 'Revision cloud', property: 'Property line', callout: 'Callout' };
   group(
     [branch('Toposurfaces', true)],
     onLevel(project.topos).map((x, i) => [`Toposurface ${i + 1}`, `${x.points.length} points`, selection?.id === x.id, () => store.select({ kind: 'topo', id: x.id })]),
@@ -1757,13 +1759,36 @@ function slabProps(slab: Slab): HTMLElement[] {
   if (slab.kind === 'roof') {
     rows.push(numField('Pitch (degrees)', slab.pitch, 0, 70, (v) => edit((s) => (s.pitch = v))));
     rows.push(mmField('Overhang', slab.overhang ?? 0, 0, (v) => edit((s) => (s.overhang = v))));
+    if (slab.shape === 'profile' && slab.profile) {
+      slab.profile.forEach((q, i) => {
+        rows.push(
+          numField(`Section ${i + 1}: across (%)`, Math.round(q.x * 100), 0, 100, (v) => edit((s) => (s.profile![i].x = v / 100))),
+          mmField(`Section ${i + 1}: height`, q.y, -50000, (v) => edit((s) => (s.profile![i].y = v))),
+        );
+      });
+      rows.push(linkButton('Add section point', () => edit((s) => s.profile!.push({ x: 1, y: 0 }))));
+      if (slab.profile.length > 2) rows.push(linkButton('Remove last section point', () => edit((s) => s.profile!.pop())));
+    }
+    rows.push(
+      checkField('Fascia along the eaves', slab.fascia ?? false, (v) => edit((s) => (v ? (s.fascia = true) : delete s.fascia))),
+      checkField('Gutter', slab.gutter ?? false, (v) => edit((s) => (v ? (s.gutter = true) : delete s.gutter))),
+    );
     if (slab.pitch > 0) {
       rows.push(
-        selectField('Shape', [['hip', 'Hip: every edge slopes'], ['gable', 'Gable: two slopes, upright ends']], slab.shape ?? 'hip', (v) =>
-          edit((s) => {
-            if (v === 'gable') s.shape = 'gable';
-            else delete s.shape;
-          }),
+        selectField(
+          'Shape',
+          [
+            ['hip', 'Hip: every edge slopes'], ['gable', 'Gable: two slopes, upright ends'], ['shed', 'Shed: one slope (extruded)'],
+            ['butterfly', 'Butterfly: a valley (extruded)'], ['barrel', 'Barrel vault (extruded)'], ['profile', 'Your own section (extruded)'],
+          ],
+          slab.shape ?? 'hip',
+          (v) =>
+            edit((s) => {
+              if (v === 'hip') delete s.shape;
+              else s.shape = v as Slab['shape'];
+              // A section to start from: low at one side, a peak a third of the way across.
+              if (v === 'profile' && !s.profile) s.profile = [{ x: 0, y: 0 }, { x: 0.33, y: 1.5 }, { x: 1, y: 0.5 }];
+            }),
         ),
       );
     }
@@ -1775,7 +1800,7 @@ function slabProps(slab: Slab): HTMLElement[] {
   }
   const where = {
     floor: " Its top is at the level's elevation.",
-    roof: " A pitch of 0 is a flat roof; a rectangle gets a ridge (hip or gable), other shapes a single peak. It sits on top of this level's wall height.",
+    roof: " A pitch of 0 is a flat roof; a rectangle gets a ridge (hip or gable) or an extruded section; other shapes a single peak. It sits on top of this level's wall height.",
     ceiling: ' Its underside is at the height above the level.',
     pad: ' Its top is at its offset from the level. It does not cut the toposurface.',
   }[slab.kind];
@@ -1910,6 +1935,8 @@ const KIND_ICONS = {
   extrusion: 'M4 9l8-4 8 4-8 4zM4 9v7l8 4 8-4V9M12 13v7',
   shaft: 'M4 8l8-4 8 4-8 4zM9 7.5l3-1.5 3 1.5-3 1.5zM4 8v8l8 4 8-4V8',
   detail: 'M4 19l6-9 5 5 5-10',
+  model: 'M4 18L20 6',
+  refplane: 'M3 12h18M6 8v8M18 8v8',
   callout: 'M4 6h10v8H4zM14 14l6 5',
   roomauto: 'M4 4h16v16H4zM9 15l3-6 3 6M10 13h4',
   separator: 'M4 4h16v16H4zM12 4v16',
@@ -2398,13 +2425,15 @@ function topoProps(x: Topo): HTMLElement[] {
 function detailProps(x: Detail): HTMLElement[] {
   const edit = editor('detail', x.id);
   const rows: HTMLElement[] = [];
+  if (x.shape === 'refplane') rows.push(textField('Name', x.name ?? 'Reference plane', (v) => edit((d) => (d.name = v))));
+  if (x.shape === 'model') return [note('A model line on this level. It shows in plan and in the 3D view. Drag its points to reshape it.'), deleteButton('Delete')];
   if (x.shape === 'callout') rows.push(textField('View name', x.name ?? 'Callout', (v) => edit((d) => (d.name = v))));
   if (x.shape === 'line') {
     rows.push(selectField('Line style', [['solid', 'Solid'], ['dashed', 'Dashed'], ['centre', 'Centre line']], x.style ?? 'solid', (v) => edit((d) => (d.style = v))));
   } else if (x.shape === 'region') {
     rows.push(selectField('Fill pattern', [['hatch', 'Diagonal hatch'], ['cross', 'Crosshatch'], ['solid', 'Solid fill']], x.pattern ?? 'hatch', (v) => edit((d) => (d.pattern = v))));
   }
-  const what = { separator: 'A room separation line', line: 'A detail line', region: 'A filled region', mask: 'A masking region', cloud: 'A revision cloud', property: 'A property line around a plot', callout: 'A callout' }[x.shape];
+  const what = { model: 'A model line', refplane: 'A reference plane', separator: 'A room separation line', line: 'A detail line', region: 'A filled region', mask: 'A masking region', cloud: 'A revision cloud', property: 'A property line around a plot', callout: 'A callout' }[x.shape];
   const size = x.shape === 'line' ? '' : ` of ${polygonArea(x.points).toFixed(2)} m²`;
   rows.push(note(`${what}${size}. It is drafting on this level's plan: it is not in the 3D view, the schedules or the IFC export. Drag its corners to reshape it.`), deleteButton('Delete'));
   return rows;

@@ -16,12 +16,14 @@ type WallTool = 'split' | 'trim' | 'align';
 /** Tools that draw a closed boundary. */
 type AreaTool = SlabKind | 'room' | 'extrusion' | 'shaft' | 'beamsystem' | 'topo' | 'dimangular' | DetailTool;
 /** Tools that draft on the plan: a detail line, a filled region, a masking region, a revision cloud. */
-type DetailTool = 'detail' | 'region' | 'mask' | 'cloud' | 'property' | 'separator' | 'callout';
+type DetailTool = 'detail' | 'region' | 'mask' | 'cloud' | 'property' | 'separator' | 'callout' | 'model' | 'refplane';
+/** Detail tools that draw an open run of lines, not a boundary. */
+const isOpenDetail = (tool: Tool): boolean => tool === 'detail' || tool === 'separator' || tool === 'model' || tool === 'refplane';
 /** The height the Toposurface tool gives the next point, in metres above the level. */
 export const topoTool = { elevation: 0 };
 /** Spacing of the beams the Beam system tool lays, in metres. */
 export const beamSystem = { spacing: 0.6 };
-const isDetail = (tool: Tool): tool is DetailTool => tool === 'detail' || tool === 'region' || tool === 'mask' || tool === 'cloud' || tool === 'property' || tool === 'separator' || tool === 'callout';
+const isDetail = (tool: Tool): tool is DetailTool => tool === 'detail' || tool === 'region' || tool === 'mask' || tool === 'cloud' || tool === 'property' || tool === 'separator' || tool === 'callout' || tool === 'model' || tool === 'refplane';
 export type Tool =
   | 'select' | LineTool | OpeningKind | AreaTool | WallTool
   | 'column' | 'footing' | 'roomauto' | 'spot' | 'text' | 'tag' | 'component' | 'paint';
@@ -357,7 +359,7 @@ export class PlanView {
     this.poly = [];
     this.polyHeights = [];
     // A detail line is an open run and needs only two points; everything else is a boundary.
-    if (!isArea(tool) || points.length < (tool === 'detail' || tool === 'separator' ? 2 : 3)) return;
+    if (!isArea(tool) || points.length < (isOpenDetail(tool) ? 2 : 3)) return;
     if (tool === 'dimangular') {
       // The corner, then a point on each arm.
       this.store.addDimensionOf('angular', points[0], points[1], points[2]);
@@ -955,7 +957,7 @@ export class PlanView {
     });
   }
 
-  private detail(shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator', points: Point[], style: string, lit: boolean): void {
+  private detail(shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator' | 'model' | 'refplane', points: Point[], style: string, lit: boolean): void {
     const { ctx } = this;
     const screen = points.map((p) => this.toScreen(p.x, p.y));
     const trace = (closed: boolean) => {
@@ -964,6 +966,20 @@ export class PlanView {
       if (closed) ctx.closePath();
     };
     ctx.lineWidth = lit ? 2 : 1.25;
+    if (shape === 'model' || shape === 'refplane') {
+      // A model line is part of the building: heavier. A reference plane is a green dashed guide with its name.
+      ctx.strokeStyle = ctx.fillStyle = css(lit ? '--accent' : shape === 'model' ? '--wall' : '--gridline');
+      ctx.lineWidth = shape === 'model' ? (lit ? 2.5 : 2) : 1;
+      ctx.setLineDash(shape === 'model' ? [] : [8, 4]);
+      trace(false);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (shape === 'refplane' && style) {
+        ctx.font = '10px system-ui, sans-serif';
+        ctx.fillText(style, screen[0][0] + 4, screen[0][1] - 4);
+      }
+      return;
+    }
     if (shape === 'line' || shape === 'separator') {
       ctx.strokeStyle = css(lit ? '--accent' : shape === 'separator' ? '--room' : '--detail');
       ctx.setLineDash(shape === 'separator' ? [10, 3, 2, 3] : style === 'dashed' ? [7, 4] : style === 'centre' ? [14, 4, 3, 4] : []);

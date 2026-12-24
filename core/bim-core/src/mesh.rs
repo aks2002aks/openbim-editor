@@ -5,7 +5,7 @@
 //! line of facts beside it saying whose it is and how to shade it. Triangles
 //! wind counter-clockwise seen from outside.
 
-use crate::geometry::{component_parts, delaunay, offset_polygon, roof_faces, stair_shape, wall_arc, wall_centre};
+use crate::geometry::{component_parts, delaunay, in_polygon, offset_polygon, roof_faces, roof_height, stair_shape, wall_arc, wall_centre};
 use crate::model::{Kind, Point, Project, Sel, Wall};
 use serde::Serialize;
 
@@ -380,7 +380,51 @@ pub fn scene(project: &Project) -> Scene {
             let outline = if role == "roof" { offset_polygon(&slab.points, slab.overhang.unwrap_or(0.0).max(0.0)) } else { slab.points.clone() };
             b.prism_with_holes(&outline, &p.slab_holes(slab), y0, y1);
         }
+        // Along the eaves: a fascia board, which is part of the roof, and a gutter, which is its own piece.
+        let mut gutters: Vec<(Frame, f64, f64)> = vec![];
+        if role == "roof" && (slab.fascia == Some(true) || slab.gutter == Some(true)) {
+            let outline = offset_polygon(&slab.points, slab.overhang.unwrap_or(0.0).max(0.0));
+            let top = level.elevation + level.height;
+            let faces = if slab.pitch > 0.0 { roof_faces(slab) } else { vec![] };
+            let lowest = faces.chunks_exact(3).map(|v| v[1]).fold(f64::MAX, f64::min);
+            let n = outline.len();
+            for i in 0..n {
+                let (a, z) = (outline[i], outline[(i + 1) % n]);
+                let length = a.distance(z);
+                if length < 0.05 {
+                    continue;
+                }
+                let frame = Frame::along(a, z, 0.0);
+                let mid = frame.world(length / 2.0, 0.0, 0.05);
+                // Which side of the edge is outside the roof.
+                let out = if in_polygon(Point::new(mid[0], mid[2]), &outline) { -1.0 } else { 1.0 };
+                let eave = if faces.is_empty() {
+                    Some(top + slab.thickness)
+                } else {
+                    // An edge is an eave where the roof comes down to its lowest; a gable end is not.
+                    let inside = frame.world(length / 2.0, 0.0, -out * 0.05);
+                    roof_height(&faces, Point::new(inside[0], inside[2])).filter(|h| *h < lowest + 0.1).map(|_| top + lowest)
+                };
+                let Some(eave) = eave else { continue };
+                let frame = Frame::along(a, z, eave);
+                let (z0, z1) = if out > 0.0 { (0.0, 0.025) } else { (-0.025, 0.0) };
+                if slab.fascia == Some(true) {
+                    b.boxed(&frame, 0.0, length, -0.2, 0.0, z0, z1);
+                }
+                if slab.gutter == Some(true) {
+                    gutters.push((frame, length, out));
+                }
+            }
+        }
         b.item(start, Kind::Slab, &slab.id, &slab.level_id, role, true);
+        if !gutters.is_empty() {
+            let start = b.mark();
+            for (frame, length, out) in &gutters {
+                let (z0, z1) = if *out > 0.0 { (0.025, 0.15) } else { (-0.15, -0.025) };
+                b.boxed(frame, 0.0, *length, -0.11, -0.01, z0, z1);
+            }
+            b.item(start, Kind::Slab, &slab.id, &slab.level_id, "mullion", false);
+        }
     }
 
     for t in &p.topos {
@@ -393,6 +437,16 @@ pub fn scene(project: &Project) -> Scene {
             b.tri(at(i), at(j), at(k));
         }
         b.item(start, Kind::Topo, &t.id, &t.level_id, "topo", true);
+    }
+
+    for d in p.details.iter().filter(|d| d.shape == "model") {
+        // A model line: drawn on its level, and seen in 3D.
+        let Some(level) = p.level(&d.level_id) else { continue };
+        let start = b.mark();
+        for s in d.points.windows(2) {
+            b.boxed(&Frame::along(s[0], s[1], level.elevation), 0.0, s[0].distance(s[1]), 0.0, 0.02, -0.01, 0.01);
+        }
+        b.item(start, Kind::Detail, &d.id, &d.level_id, "mullion", false);
     }
 
     for c in &p.columns {

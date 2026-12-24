@@ -109,7 +109,12 @@ export interface Slab {
   /** Roofs: how far the roof runs out past its boundary, in metres. */
   overhang?: number;
   /** Pitched roofs: 'gable' for two slopes and upright ends; otherwise every edge slopes (hip). */
-  shape?: 'gable' | 'hip';
+  shape?: 'gable' | 'hip' | 'shed' | 'butterfly' | 'barrel' | 'profile';
+  /** A roof by extrusion with shape 'profile': its section as points of (how far across, 0 to 1; height in metres). */
+  profile?: Point[];
+  /** A fascia board along the eaves, and a gutter outside it. */
+  fascia?: boolean;
+  gutter?: boolean;
   /** Ceilings only: height of the underside above the level. */
   height?: number;
   /** Floors only: the id of a floor type in the project. */
@@ -282,7 +287,7 @@ export interface Topo {
 export interface Detail {
   id: string;
   levelId: string;
-  shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator';
+  shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator' | 'model' | 'refplane';
   /** Callouts: the name of the view. */
   name?: string;
   points: Point[];

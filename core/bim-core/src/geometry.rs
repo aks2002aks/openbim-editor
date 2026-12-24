@@ -132,7 +132,11 @@ pub fn offset_polygon(points: &[Point], d: f64) -> Vec<Point> {
 pub fn roof_faces(slab: &crate::model::Slab) -> Vec<f64> {
     let d = slab.overhang.unwrap_or(0.0).max(0.0);
     let drop = d * slab.pitch.min(80.0).to_radians().tan();
-    let mut tris = roof_triangles(&offset_polygon(&slab.points, d), slab.pitch, slab.shape.as_deref() == Some("gable"));
+    let outline = offset_polygon(&slab.points, d);
+    if let Some(tris) = roof_extruded(&outline, slab) {
+        return tris;
+    }
+    let mut tris = roof_triangles(&outline, slab.pitch, slab.shape.as_deref() == Some("gable"));
     tris.iter_mut().skip(1).step_by(3).for_each(|h| *h -= drop);
     tris
 }
@@ -187,6 +191,60 @@ pub fn delaunay(points: &[Point]) -> Vec<[usize; 3]> {
     }
     tris.retain(|t| t.iter().all(|&k| k < n));
     tris
+}
+
+/// A roof by extrusion: a section across a rectangle's shorter side, pushed along its longer side.
+/// None unless the roof's shape is one of the extruded ones and its boundary is a rectangle.
+fn roof_extruded(boundary: &[Point], slab: &crate::model::Slab) -> Option<Vec<f64>> {
+    let shape = slab.shape.as_deref()?;
+    if boundary.len() != 4 {
+        return None;
+    }
+    let mut p = boundary.to_vec();
+    let side = |p: &[Point], i: usize| p[i % 4].distance(p[(i + 1) % 4]);
+    let square = (0..4).all(|i| {
+        let (a, b, c) = (p[i], p[(i + 1) % 4], p[(i + 2) % 4]);
+        ((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)).abs() < 1e-6 * (a.distance(b) * b.distance(c)).max(1.0)
+    });
+    if !square {
+        return None;
+    }
+    if side(&p, 1) > side(&p, 0) {
+        p.rotate_left(1); // long side first
+    }
+    let width = side(&p, 1);
+    let rise = slab.pitch.min(80.0).to_radians().tan() * width / 2.0;
+    // The section: how far across (0 to 1), and how high.
+    let section: Vec<(f64, f64)> = match shape {
+        "shed" => vec![(0.0, 0.0), (1.0, rise * 2.0)],
+        "butterfly" => vec![(0.0, rise), (0.5, 0.0), (1.0, rise)],
+        "barrel" => (0..=16).map(|i| (f64::from(i) / 16.0, rise * (std::f64::consts::PI * f64::from(i) / 16.0).sin())).collect(),
+        "profile" => {
+            let mut pts: Vec<(f64, f64)> = slab.profile.as_ref()?.iter().map(|q| (q.x.clamp(0.0, 1.0), q.y)).collect();
+            pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+            if pts.len() < 2 {
+                return None;
+            }
+            pts
+        }
+        _ => return None,
+    };
+    let across = |a: Point, b: Point, t: f64| Point { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    let mut tris = Vec::new();
+    let mut tri = |pts: [(Point, f64); 3]| {
+        for (q, h) in pts {
+            tris.extend([q.x, h, q.y]);
+        }
+    };
+    for s in section.windows(2) {
+        let ((t0, h0), (t1, h1)) = (s[0], s[1]);
+        // The strip between two points of the section, from one end of the roof to the other.
+        let (a0, b0) = ((across(p[0], p[3], t0), h0), (across(p[1], p[2], t0), h0));
+        let (a1, b1) = ((across(p[0], p[3], t1), h1), (across(p[1], p[2], t1), h1));
+        tri([a0, b0, b1]);
+        tri([a0, b1, a1]);
+    }
+    Some(tris)
 }
 
 /// Whether a plan point is inside a boundary.
@@ -579,7 +637,7 @@ mod tests {
         assert!((min + 0.5).abs() < 1e-9 && (max - 4.5).abs() < 1e-9);
         let slab = |overhang| crate::model::Slab {
             id: "r".into(), level_id: "l".into(), kind: "roof".into(), points: rect(4.0, 3.0), thickness: 0.2, pitch: 45.0,
-            overhang, shape: None, height: None, type_id: None, material_id: None,
+            overhang, profile: None, fascia: None, gutter: None, shape: None, height: None, type_id: None, material_id: None,
         };
         let top = |t: &[f64]| t.chunks(3).map(|v| v[1]).fold(f64::MIN, f64::max);
         let low = |t: &[f64]| t.chunks(3).map(|v| v[1]).fold(f64::MAX, f64::min);
@@ -632,6 +690,23 @@ mod tests {
         assert!(arc.iter().all(|q| (q.distance(Point { x: 2.0, y: 0.0 }) - 2.0).abs() < 1e-9));
         assert!(arc.iter().any(|q| q.distance(Point { x: 2.0, y: -2.0 }) < 0.2), "it bulges up the plan");
         assert!(wall_arc(&crate::model::Wall { bulge: None, ..p.walls[0].clone() }).is_none());
+    }
+
+    #[test]
+    fn a_roof_by_extrusion_pushes_a_section_along_a_rectangle() {
+        let slab = |shape: &str, profile: Option<Vec<Point>>| crate::model::Slab {
+            id: "r".into(), level_id: "l".into(), kind: "roof".into(), points: rect(6.0, 4.0), thickness: 0.2, pitch: 45.0,
+            overhang: None, profile, fascia: None, gutter: None, shape: Some(shape.into()), height: None, type_id: None, material_id: None,
+        };
+        let top = |t: &[f64]| t.chunks(3).map(|v| v[1]).fold(f64::MIN, f64::max);
+        // A shed climbs the whole 4 m width at 45 degrees; a barrel and a butterfly rise half of that.
+        assert!((top(&roof_faces(&slab("shed", None))) - 4.0).abs() < 1e-9);
+        assert!((top(&roof_faces(&slab("barrel", None))) - 2.0).abs() < 1e-9);
+        let butterfly = roof_faces(&slab("butterfly", None));
+        assert!(roof_height(&butterfly, Point { x: 3.0, y: 2.0 }).unwrap().abs() < 1e-9, "the valley is at the eaves");
+        let drawn = roof_faces(&slab("profile", Some(vec![Point { x: 0.0, y: 0.0 }, Point { x: 0.25, y: 1.5 }, Point { x: 1.0, y: 0.5 }])));
+        assert_eq!(drawn.len(), 2 * 2 * 9);
+        assert!((roof_height(&drawn, Point { x: 3.0, y: 1.0 }).unwrap() - 1.5).abs() < 1e-9);
     }
 
     #[test]

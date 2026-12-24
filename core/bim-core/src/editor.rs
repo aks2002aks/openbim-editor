@@ -383,6 +383,9 @@ impl Editor {
             },
             pitch: 0.0,
             overhang: None,
+            profile: None,
+            fascia: None,
+            gutter: None,
             shape: None,
             height,
             type_id: ty.map(|t| t.id),
@@ -788,7 +791,12 @@ impl Editor {
     pub fn add_detail(&mut self, level: &str, shape: &str, points: Vec<Point>) -> String {
         let id = self.new_id("detail");
         // A callout is a view, so it gets a name to be placed on sheets by.
-        let name = (shape == "callout").then(|| format!("Callout {}", self.project.details.iter().filter(|d| d.shape == "callout").count() + 1));
+        let count = self.project.details.iter().filter(|d| d.shape == shape).count() + 1;
+        let name = match shape {
+            "callout" => Some(format!("Callout {count}")),
+            "refplane" => Some(format!("Reference plane {count}")),
+            _ => None,
+        };
         self.checkpoint();
         self.project.details.push(Detail { id: id.clone(), level_id: level.into(), shape: shape.into(), points, style: None, pattern: None, name });
         id
