@@ -21,7 +21,8 @@ pub enum Draw {
     WallBelow { ax: f64, ay: f64, bx: f64, by: f64, thickness: f64 },
     /// A wall along the centre of its body, with its material's cut pattern.
     /// For a curtain wall, `ticks` are where its mullions cross, in metres from its start.
-    Wall { id: String, ax: f64, ay: f64, bx: f64, by: f64, thickness: f64, pattern: String, curtain: bool, ticks: Vec<f64>, arc: Vec<Point> },
+    /// `outline` is its four corners where an end is mitred with another wall; empty for a wall with square ends.
+    Wall { id: String, ax: f64, ay: f64, bx: f64, by: f64, thickness: f64, pattern: String, curtain: bool, ticks: Vec<f64>, arc: Vec<Point>, outline: Vec<Point> },
     /// A door or window: its centre, its wall's direction in radians and thickness.
     /// `leaves` (1 or 2) and `style` ("swing", "sliding", "fixed") come from its type.
     Opening { id: String, kind: String, x: f64, y: f64, angle: f64, width: f64, thickness: f64, leaves: u8, style: String, hinge_right: bool, flipped: bool },
@@ -166,7 +167,15 @@ impl Project {
             let pattern = self.element_material(&Sel::new(Kind::Wall, &w.id)).map_or("solid", |m| m.cut_pattern.as_str());
             let ticks = w.curtain.map_or(vec![], |c| Wall::grid_lines(w.length(), c.u));
             let pattern = if w.curtain.is_some() { "none" } else { pattern };
-            out.push(Draw::Wall { id: w.id.clone(), ax: a.x, ay: a.y, bx: b.x, by: b.y, thickness: w.thickness, pattern: pattern.into(), curtain: w.curtain.is_some(), ticks , arc: crate::geometry::wall_arc(w).unwrap_or_default() });
+            // A mitred wall is drawn by its corners, so that the corner comes to a point at any angle.
+            let outline = if self.wall_mitres(w).iter().any(Option::is_some) {
+                let length = a.distance(b).max(1e-9);
+                let (ux, uy) = ((b.x - a.x) / length, (b.y - a.y) / length);
+                self.wall_corners(w).iter().map(|(x, across)| Point::new(a.x + ux * x - uy * across * w.thickness / 2.0, a.y + uy * x + ux * across * w.thickness / 2.0)).collect()
+            } else {
+                vec![]
+            };
+            out.push(Draw::Wall { id: w.id.clone(), ax: a.x, ay: a.y, bx: b.x, by: b.y, thickness: w.thickness, pattern: pattern.into(), curtain: w.curtain.is_some(), ticks , arc: crate::geometry::wall_arc(w).unwrap_or_default(), outline });
         }
         for o in &self.openings {
             let Some(w) = walls.iter().find(|w| w.id == o.wall_id) else { continue };

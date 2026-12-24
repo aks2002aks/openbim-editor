@@ -1424,6 +1424,65 @@ impl Project {
         out
     }
 
+    /// How each end of a straight wall is mitred with the one other wall that ends there at an angle: for its
+    /// start and its end, how far the interior face (the right of its direction) runs past the end of its line;
+    /// the exterior face stops as far short. None where the end is square: free, marked as not joining, met by
+    /// more than one wall, or by one nearly in line with it.
+    pub fn wall_mitres(&self, wall: &Wall) -> [Option<f64>; 2] {
+        if wall.curtain.is_some() || wall.slant.is_some() || wall.bulge.is_some() || wall.length() < 0.001 {
+            return [None, None];
+        }
+        let (cax, cay, cbx, cby) = crate::geometry::wall_centre(wall);
+        let half = wall.thickness / 2.0;
+        let mitre = |at_b: bool| -> Option<f64> {
+            if matches!((wall.unjoined.as_deref(), at_b), (Some("both"), _) | (Some("a"), false) | (Some("b"), true)) {
+                return None;
+            }
+            let (here, back) = if at_b { (Point::new(cbx, cby), Point::new(cax, cay)) } else { (Point::new(cax, cay), Point::new(cbx, cby)) };
+            let mut met = self.walls.iter().filter(|o| o.id != wall.id && o.level_id == wall.level_id).filter_map(|o| {
+                let (oax, oay, obx, oby) = crate::geometry::wall_centre(o);
+                let (a, z) = (Point::new(oax, oay), Point::new(obx, oby));
+                if a.distance(here) < 0.002 {
+                    Some((o, a, z, !matches!(o.unjoined.as_deref(), Some("a" | "both"))))
+                } else if z.distance(here) < 0.002 {
+                    Some((o, z, a, !matches!(o.unjoined.as_deref(), Some("b" | "both"))))
+                } else {
+                    None
+                }
+            });
+            let (other, end, far, joins) = met.next()?;
+            if met.next().is_some() || !joins || other.bulge.is_some() || other.curtain.is_some() || other.slant.is_some() || end.distance(far) < 0.01 {
+                return None;
+            }
+            // The other wall's direction away from the corner, seen with this wall's body lying behind the corner.
+            let l = here.distance(back);
+            let (ux, uy) = ((here.x - back.x) / l, (here.y - back.y) / l);
+            let (vx, vy) = ((far.x - end.x) / end.distance(far), (far.y - end.y) / end.distance(far));
+            let (cos, sin) = (vx * ux + vy * uy, -vx * uy + vy * ux);
+            if sin.abs() < 0.17 {
+                return None; // nearly straight on, or folded back
+            }
+            Some(((half * cos - other.thickness / 2.0) / sin).clamp(-6.0 * half, 6.0 * half))
+        };
+        [mitre(false), mitre(true)]
+    }
+
+    /// A straight wall's four corners: along it from before its start to past its end, and across it from its
+    /// exterior face (-1) to its interior (1). A free end runs half a thickness past the line, square; a
+    /// mitred end is cut to meet the other wall; an end marked as not joining stops at the line.
+    /// In order: exterior start, exterior end, interior end, interior start.
+    pub fn wall_corners(&self, wall: &Wall) -> [(f64, f64); 4] {
+        let (half, length) = (wall.thickness / 2.0, wall.length());
+        let mitres = self.wall_mitres(wall);
+        let square = |at_b: bool| match (wall.unjoined.as_deref(), at_b) {
+            (Some("both"), _) | (Some("a"), false) | (Some("b"), true) => 0.0,
+            _ => half,
+        };
+        let start = |across: f64| mitres[0].map_or(-square(false), |k| across * k);
+        let end = |across: f64| length + mitres[1].map_or(square(true), |k| across * k);
+        [(start(-1.0), -1.0), (end(-1.0), -1.0), (end(1.0), 1.0), (start(1.0), 1.0)]
+    }
+
     /// Where void extrusions cut through a straight wall: each as (from, to) along its centre line from its
     /// start, and (bottom, top) above its base.
     pub fn wall_void_cuts(&self, wall: &Wall) -> Vec<(f64, f64, f64, f64)> {

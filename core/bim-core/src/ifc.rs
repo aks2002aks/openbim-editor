@@ -240,17 +240,41 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
                 contained.push(w.add(format!("IFCWALL('{id}',$,{},$,$,{placement},{shape},$,.NOTDEFINED.)", text(&format!("Wall {}", wall_index + 1)))));
                 continue;
             }
-            // Half a thickness longer at each end, so that walls meeting at a corner close it.
-            let profile = w.rectangle(length / 2.0, 0.0, length + t, t);
+            // Its plan outline: half a thickness past a free end, and cut on the mitre where it meets one other wall.
+            // Across the wall, the interior (the right of its direction) is the frame's -y.
+            let corners = project.wall_corners(wall);
+            let mitred = project.wall_mitres(wall).iter().any(Option::is_some);
             // A slanted wall is pushed up at its angle from vertical, toward its interior (its right).
             let lean = wall.slant.unwrap_or(0.0).clamp(-80.0, 80.0).to_radians().tan();
-            let solid = if lean == 0.0 {
-                w.extrude(&profile, wall.height, None)
-            } else {
+            // The top of a wall attached to a roof or a floor above, run by run; one level run for any other.
+            let tops = project.wall_tops(wall, corners[0].0.min(corners[3].0), corners[1].0.max(corners[2].0));
+            let level_top = tops.iter().all(|r| (r.2 - wall.height).abs() < 1e-9 && (r.3 - wall.height).abs() < 1e-9);
+            let solid = if lean != 0.0 {
+                let profile = w.rectangle(length / 2.0, 0.0, length + t, t);
                 let world = w.world.clone();
                 let run = (1.0 + lean * lean).sqrt();
                 let direction = w.direction(&[0.0, -lean / run, 1.0 / run]);
                 w.add(format!("IFCEXTRUDEDAREASOLID({profile},{world},{direction},{})", num(wall.height * run)))
+            } else if !level_top {
+                // Its elevation, with the top it follows, pushed through its thickness.
+                let mut outline = vec![(tops[0].0, 0.0), (tops[tops.len() - 1].1, 0.0)];
+                for r in tops.iter().rev() {
+                    outline.extend([(r.1, r.3), (r.0, r.2)]);
+                }
+                outline.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9);
+                let profile = w.outline(&outline);
+                let at = w.point(&[0.0, t / 2.0, 0.0]);
+                let (through, along) = (w.direction(&[0.0, -1.0, 0.0]), w.direction(&[1.0, 0.0, 0.0]));
+                let position = w.add(format!("IFCAXIS2PLACEMENT3D({at},{through},{along})"));
+                w.extrude(&profile, t, Some(&position))
+            } else if mitred {
+                let outline: Vec<(f64, f64)> = corners.iter().map(|(x, across)| (*x, -across * t / 2.0)).collect();
+                let profile = w.outline(&outline);
+                w.extrude(&profile, wall.height, None)
+            } else {
+                let (x0, x1) = (corners[0].0, corners[1].0);
+                let profile = w.rectangle((x0 + x1) / 2.0, 0.0, x1 - x0, t);
+                w.extrude(&profile, wall.height, None)
             };
             let wall_shape = w.shape(&[solid], "SweptSolid");
             let type_name = project.wall_type(wall).map(|t| text(&t.name)).unwrap_or_else(|| "$".into());

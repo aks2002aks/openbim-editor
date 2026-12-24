@@ -936,7 +936,7 @@ export class PlanView {
   }
 
   private wall(
-    wall: { ax: number; ay: number; bx: number; by: number; thickness: number; curtain?: boolean; ticks?: number[]; arc?: Point[] },
+    wall: { ax: number; ay: number; bx: number; by: number; thickness: number; curtain?: boolean; ticks?: number[]; arc?: Point[]; outline?: Point[] },
     colour: string,
     pattern: string | null,
   ): void {
@@ -979,6 +979,39 @@ export class PlanView {
         ctx.lineTo(x + uy * half, y - ux * half);
       }
       ctx.stroke();
+      return;
+    }
+    if (wall.outline?.length && width >= 3) {
+      // A wall mitred with another: drawn by its corners, so the corner comes to a point at any angle.
+      const trace = () => {
+        ctx.beginPath();
+        wall.outline!.forEach((p, i) => {
+          const [x, y] = this.toScreen(p.x, p.y);
+          if (i) ctx.lineTo(x, y);
+          else ctx.moveTo(x, y);
+        });
+        ctx.closePath();
+      };
+      trace();
+      ctx.fillStyle = colour;
+      ctx.fill();
+      if (!pattern || pattern === 'solid' || width < 7) return;
+      // Cleared inside its outline, then the pattern over the clearing.
+      ctx.save();
+      trace();
+      ctx.clip();
+      ctx.fillStyle = css('--plan-bg');
+      ctx.fill();
+      const fill = this.pattern(pattern, colour);
+      if (fill) {
+        ctx.fillStyle = fill;
+        ctx.fill();
+      }
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = 2.5;
+      ctx.lineJoin = 'miter';
+      ctx.stroke();
+      ctx.restore();
       return;
     }
     const stroke = (style: string | CanvasPattern, w: number) => {

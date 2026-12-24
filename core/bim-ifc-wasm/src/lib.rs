@@ -94,15 +94,15 @@ mod tests {
         // 6 by 4 metres to the walls' centre lines, so 6.2 by 4.2 over their faces; from under the floor to the wall tops.
         assert!((x.1 - x.0 - 6.2).abs() < 0.01 && (y.1 - y.0 - 4.2).abs() < 0.01, "{x:?} {y:?}");
         assert!((z.0 + 0.2).abs() < 0.01 && (z.1 - 3.0).abs() < 0.01, "{z:?}");
-        // The door is cut out of its wall. On the planes of that wall's two faces lie the faces themselves, each
-        // 6.2 by 3 less the 0.9 by 2.1 opening, and the ends of the two walls that meet it, 0.2 by 3 each.
+        // The door is cut out of its wall, and the wall is mitred with the two it meets: its outer face is
+        // 6.2 by 3 and its inner face 5.8 by 3, each less the 0.9 by 2.1 opening.
         let face: f32 = shapes
             .positions
             .chunks_exact(9)
             .filter(|t| [t[1], t[4], t[7]].iter().all(|y| (y - 0.1).abs() < 1e-3) || [t[1], t[4], t[7]].iter().all(|y| (y + 0.1).abs() < 1e-3))
             .map(|t| (((t[3] - t[0]) * (t[8] - t[2]) - (t[5] - t[2]) * (t[6] - t[0])) / 2.0).abs())
             .sum();
-        assert!((face - (2.0 * (6.2 * 3.0 - 0.9 * 2.1) + 2.0 * 0.2 * 3.0)).abs() < 0.01, "{face}");
+        assert!((face - ((6.2 + 5.8) * 3.0 - 2.0 * 0.9 * 2.1)).abs() < 0.01, "{face}");
     }
 
     #[test]
@@ -123,6 +123,62 @@ mod tests {
             .map(|t| (((t[3] - t[0]) * (t[8] - t[2]) - (t[5] - t[2]) * (t[6] - t[0])) / 2.0).abs())
             .sum();
         assert!((face - (6.2 * 3.0 - 1.0)).abs() < 0.01, "{face}");
+    }
+
+    /// What a closed set of triangles holds, and how high it reaches.
+    fn volume_and_top(shapes: &Shapes) -> (f32, f32) {
+        let volume: f32 = shapes
+            .positions
+            .chunks_exact(9)
+            .map(|t| (t[0] * (t[4] * t[8] - t[5] * t[7]) - t[1] * (t[3] * t[8] - t[5] * t[6]) + t[2] * (t[3] * t[7] - t[4] * t[6])) / 6.0)
+            .sum();
+        (volume.abs(), shapes.positions.chunks_exact(3).map(|p| p[2]).fold(f32::MIN, f32::max))
+    }
+
+    fn exported(json: &str) -> Shapes {
+        read_ifc(&bim_core::ifc::to_ifc(&bim_core::parse::parse_project(json).unwrap(), "2026-01-01T00:00:00", 1)).unwrap()
+    }
+
+    #[test]
+    fn mitred_corners_attached_tops_and_any_roof_are_in_the_export() {
+        // Two walls at a corner: mitred, they hold their own volume once, with no overlap at the corner.
+        let corner = exported(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"a","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.2,"height":3},
+            {"id":"b","levelId":"l","ax":4,"ay":0,"bx":4,"by":3,"thickness":0.2,"height":3}]}"#,
+        );
+        let (volume, top) = volume_and_top(&corner);
+        assert!((volume - (4.1 + 3.1) * 0.2 * 3.0).abs() < 0.01 && (top - 3.0).abs() < 1e-4, "{volume} {top}");
+        // A wall attached under the floor above stops at its underside there, and keeps its height beyond.
+        let attached = exported(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3},{"id":"u","name":"F","elevation":3,"height":3}],
+            "walls":[{"id":"w","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.2,"height":3.5,"attach":true}]}"#,
+        );
+        assert!((volume_and_top(&attached).0 - 4.2 * 0.2 * 3.5).abs() < 0.01, "nothing overhead: its own height");
+        // A hip roof on an L: its ridges are 2 m in from the eaves, so at 45 degrees it tops out 2 m over the walls.
+        let roof = exported(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "slabs":[{"id":"r","levelId":"l","kind":"roof","thickness":0.2,"pitch":45,
+            "points":[{"x":0,"y":0},{"x":10,"y":0},{"x":10,"y":4},{"x":4,"y":4},{"x":4,"y":10},{"x":0,"y":10}]}]}"#,
+        );
+        assert_eq!(roof.elements, 1);
+        assert!((volume_and_top(&roof).1 - 5.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_wall_under_a_floor_is_exported_with_the_top_it_follows() {
+        let wall = exported(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3},{"id":"u","name":"F","elevation":3,"height":3}],
+            "walls":[{"id":"w","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.2,"height":3.5,"attach":true}],
+            "slabs":[{"id":"f","levelId":"u","kind":"floor","points":[{"x":0,"y":-2},{"x":2,"y":-2},{"x":2,"y":2},{"x":0,"y":2}],"thickness":0.2,"pitch":0}]}"#,
+        );
+        // Only the wall's triangles: those within its thickness of its line and below the floor above.
+        let only_wall = Shapes {
+            elements: 1,
+            positions: wall.positions.chunks_exact(9).filter(|t| [t[1], t[4], t[7]].iter().all(|y| y.abs() < 0.11)).flatten().copied().collect(),
+        };
+        let (volume, top) = volume_and_top(&only_wall);
+        assert!((volume - 0.2 * (0.1 * 3.5 + 2.0 * 2.8 + 2.1 * 3.5)).abs() < 0.02 && (top - 3.5).abs() < 1e-4, "{volume} {top}");
     }
 
     #[test]

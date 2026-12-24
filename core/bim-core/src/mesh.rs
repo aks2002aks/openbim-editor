@@ -429,47 +429,13 @@ pub fn scene(project: &Project) -> Scene {
         };
         // Where just one other wall ends at this wall's end, at an angle, the two are mitred: each face runs to
         // where it meets the other wall's face, instead of the two walls overlapping in a square.
-        let mitre = |at_b: bool| -> Option<f64> {
-            let (here, back) = if at_b { (Point::new(cbx, cby), Point::new(cax, cay)) } else { (Point::new(cax, cay), Point::new(cbx, cby)) };
-            let mut met = p.walls.iter().filter(|o| o.id != wall.id && o.level_id == wall.level_id).filter_map(|o| {
-                let (oax, oay, obx, oby) = wall_centre(o);
-                let (a, z) = (Point::new(oax, oay), Point::new(obx, oby));
-                let (end, far, joins) = if a.distance(here) < 0.002 {
-                    (a, z, !matches!(o.unjoined.as_deref(), Some("a" | "both")))
-                } else if z.distance(here) < 0.002 {
-                    (z, a, !matches!(o.unjoined.as_deref(), Some("b" | "both")))
-                } else {
-                    return None;
-                };
-                Some((o, end, far, joins))
-            });
-            let (other, end, far, joins) = met.next()?;
-            if met.next().is_some() || !joins || other.bulge.is_some() || other.curtain.is_some() || end.distance(far) < 0.01 {
-                return None;
-            }
-            // The other wall's direction away from the corner, seen with this wall's body lying behind the corner.
-            let l = here.distance(back);
-            let (ux, uy) = ((here.x - back.x) / l, (here.y - back.y) / l);
-            let (vx, vy) = ((far.x - end.x) / end.distance(far), (far.y - end.y) / end.distance(far));
-            let (cos, sin) = (vx * ux + vy * uy, -vx * uy + vy * ux);
-            if sin.abs() < 0.17 {
-                return None; // nearly straight on, or folded back: left as it was
-            }
-            Some(((half * cos - other.thickness / 2.0) / sin).clamp(-6.0 * half, 6.0 * half))
-        };
+        let mitres = p.wall_mitres(wall);
         b.skew = [None, None];
-        if wall.curtain.is_none() && wall.slant.is_none() {
-            if !matches!(wall.unjoined.as_deref(), Some("a" | "both")) {
-                // Seen from the start, the wall is turned about: across it is reversed, and so is along it.
-                if let Some(k) = mitre(false) {
-                    (lead, b.skew[0]) = (0.0, Some((0.0, k)));
-                }
-            }
-            if !matches!(wall.unjoined.as_deref(), Some("b" | "both")) {
-                if let Some(k) = mitre(true) {
-                    (tail, b.skew[1]) = (0.0, Some((length, k)));
-                }
-            }
+        if let Some(k) = mitres[0] {
+            (lead, b.skew[0]) = (0.0, Some((0.0, k)));
+        }
+        if let Some(k) = mitres[1] {
+            (tail, b.skew[1]) = (0.0, Some((length, k)));
         }
         // A wall of a layered type is built layer by layer, each in its own material, from the exterior face in.
         // A painted wall is one body in its paint.
