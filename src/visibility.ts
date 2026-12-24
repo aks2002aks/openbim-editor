@@ -58,10 +58,22 @@ export class ViewSettings {
 
   /** Work out the rules' colours for a project. Returns whether any element's colour changed. */
   applyFilters(project: Project): boolean {
-    const next = filterColours(project, this.filters);
-    const same = next.size === this.filterColours.size && [...next].every(([id, c]) => this.filterColours.get(id) === c);
+    const all = filterColours(project, this.filters);
+    // A rule that hides gives the word 'hide' in place of a colour.
+    const next = new Map([...all].filter(([, c]) => c !== 'hide'));
+    const hidden = new Set([...all].filter(([, c]) => c === 'hide').map(([id]) => id));
+    const same = next.size === this.filterColours.size && [...next].every(([id, c]) => this.filterColours.get(id) === c) && hidden.size === this.filterHidden.size && [...hidden].every((id) => this.filterHidden.has(id));
     this.filterColours = next;
+    this.filterHidden = hidden;
     return !same;
+  }
+
+  /** The elements a rule hides. */
+  filterHidden = new Set<string>();
+
+  /** Whether an element is left out of the views: hidden by itself, or by a rule. */
+  isHidden(id: string): boolean {
+    return this.hiddenIds.has(id) || this.filterHidden.has(id);
   }
 
   /** The colour an element is drawn in, if it has one of its own or a rule gives it one. */

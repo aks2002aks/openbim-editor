@@ -56,6 +56,7 @@ export const editor_dragTo: (a: number, b: number, c: number, d: number, e: numb
 export const editor_duplicate: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_endBatch: (a: number) => void;
 export const editor_flipWall: (a: number, b: number, c: number) => void;
+export const editor_group: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_handleAt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
 export const editor_handles: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_has: (a: number, b: number, c: number, d: number, e: number) => number;
@@ -113,6 +114,7 @@ export const editor_transform: (a: number, b: number, c: number, d: number, e: n
 export const editor_trimWalls: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
 export const editor_typeUses: (a: number, b: number, c: number) => number;
 export const editor_undo: (a: number) => number;
+export const editor_ungroup: (a: number, b: number, c: number, d: number) => void;
 export const editor_wallAt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
 export const library: (a: number) => void;
 export const newProject: (a: number, b: number, c: number) => void;

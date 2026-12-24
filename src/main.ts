@@ -1442,6 +1442,28 @@ const cameras: Record<string, number[]> = (() => {
     return {};
   }
 })();
+// Group and ungroup, on the Modify tab.
+$('do-group').addEventListener('click', () => {
+  try {
+    const count = store.allSelected.length;
+    store.group();
+    status(`${count} elements grouped: a click on one picks them all, and they move together. Alt-click picks one alone.`);
+  } catch (err) {
+    status((err as Error).message, true);
+  }
+});
+$('do-ungroup').addEventListener('click', () => {
+  const broken = store.ungroup();
+  status(broken ? `Group broken up: its elements are picked one by one again.` : 'Nothing selected is in a group.', !broken);
+});
+// Alt held: a click picks the one element, even inside a group.
+for (const type of ['keydown', 'keyup'] as const) window.addEventListener(type, (e) => (store.pickInsideGroups = e.altKey));
+$('play-cameras').addEventListener('click', async () => {
+  const path = Object.values(cameras);
+  if (path.length < 2) return status('Save two or more cameras first (+ Camera): the path goes through them in the order they were saved.', true);
+  status(`Walking through ${path.length} cameras…`);
+  if (await view3d.playPath(path)) status(`Walked through ${path.length} cameras.`);
+});
 $('save-camera').addEventListener('click', () => {
   let n = Object.keys(cameras).length + 1;
   while (cameras[`Camera ${n}`]) n++;
@@ -2667,6 +2689,9 @@ function renderProps(): void {
     $('props-sub').textContent = store.activeLevel.name;
     $('props').replaceChildren(
       note([...kinds].map(([kind, n]) => `${n} ${kind}${n === 1 ? '' : 's'}`).join(', ') + '.'),
+      ...(store.groupOf(all[0].id)?.members.length === all.length && all.every((x) => store.groupOf(all[0].id)!.members.includes(x.id))
+        ? [note(`These are ${store.groupOf(all[0].id)!.name}: a group, picked and moved as one. Ungroup on the Modify tab breaks it up; Alt-click picks one element alone.`)]
+        : []),
       note('Drag one to move them all. The Modify tab copies, rotates, mirrors, arrays or offsets them together. Shift-click adds or removes an element.'),
       // A constraint: three or more walls that run the same way can be kept equally spaced.
       ...(walls.length >= 3 && walls.length === all.length
@@ -2820,6 +2845,8 @@ function renderProps(): void {
         );
       }
     }
+    const inGroup = store.groupOf(store.selection.id);
+    if (inGroup) rows.splice(rows.length - 1, 0, note(`In ${inGroup.name}, a group of ${inGroup.members.length}. Alt-click picks one element alone; Ungroup on the Modify tab breaks it up.`));
     const holder = store.heldBy?.(store.selection.id);
     if (holder) rows.splice(rows.length - 1, 0, note(`Checked out by ${holder}: it cannot be changed in this copy until they give it back.`));
   }

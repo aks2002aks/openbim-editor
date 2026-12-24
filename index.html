@@ -273,6 +273,8 @@
             </div>
             <button class="tool" data-modify="rotate-by" title="Rotate the selection by the angle, clockwise, about its middle"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-3-6.2M20 4v5h-5" /><path d="M12 12l4-3" /></svg><span>Rotate by angle</span></button>
             <button class="tool" data-modify="scale" title="Scale the selection about its middle: lines and boundaries stretch, thicknesses stay"><svg viewBox="0 0 24 24"><path d="M4 20V10h10v10zM14 10l6-6M15 4h5v5" /></svg><span>Scale</span></button>
+            <button class="tool" id="do-group" title="Group: make the selected elements one group, picked and moved together"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1" stroke-dasharray="3 2" /><rect x="7" y="7" width="5" height="5" /><rect x="12" y="12" width="5" height="5" /></svg><span>Group</span></button>
+            <button class="tool" id="do-ungroup" title="Ungroup: break up the group the selected element is in"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" /><rect x="13" y="13" width="7" height="7" /><path d="M14 6l4 4M18 6l-4 4" /></svg><span>Ungroup</span></button>
             <button class="tool" data-tool="mirroraxis" title="Mirror: select elements, then draw the line to mirror them across"><svg viewBox="0 0 24 24"><path d="M12 3v18" stroke-dasharray="3 2" /><path d="M9 7L4 17h5zM15 7l5 10h-5z" /></svg><span>Mirror: draw axis</span></button>
             <label class="inline"><input id="mirror-copy" type="checkbox" checked /> Keep original</label>
             <button class="tool" data-modify="match-type" title="Match type: give the other selected elements the type of the first one selected"><svg viewBox="0 0 24 24"><path d="M4 6h8v5H4zM12 8h4v10M13 18h6" /></svg><span>Match type</span></button>
@@ -476,6 +478,7 @@
               <label title="Show only what is inside a box you size"><input type="checkbox" id="section-box-on" /> Section box</label>
               <label title="Sun and shadows"><input type="checkbox" id="sun-on" /> Sun</label>
               <input type="range" id="sun-hour" min="6" max="18" step="0.5" value="15" aria-label="Hour of the day for the sun" title="Hour of the day" disabled />
+              <button id="play-cameras" title="Walk through the saved cameras in turn" style="width:auto;padding:0 6px">▶ Path</button>
               <button id="save-camera" title="Save this 3D view as a camera to come back to" style="width:auto;padding:0 6px">+ Camera</button>
               <button id="fit" title="Zoom the 3D view to the model"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg></button>
               <span class="spacer"></span>

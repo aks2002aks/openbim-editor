@@ -14,6 +14,8 @@ export interface Filter {
   value: string;
   colour: string;
   on: boolean;
+  /** Hide what fits instead of colouring it. */
+  hide?: boolean;
 }
 
 /** What can be filtered, with the fields worth asking about. Lengths are compared in millimetres. */
@@ -40,7 +42,7 @@ function valueOf(item: Record<string, unknown>, field: string): string | number 
   return typeof raw === 'string' ? raw : undefined;
 }
 
-/** The colour each element takes from the rules that are on; a later rule wins over an earlier one. */
+/** The colour each element takes from the rules that are on, or 'hide' where a rule hides it; a later rule wins over an earlier one. */
 export function filterColours(project: Project, filters: Filter[]): Map<string, string> {
   const out = new Map<string, string>();
   for (const f of filters.filter((f) => f.on && f.value.trim() !== '')) {
@@ -58,7 +60,7 @@ export function filterColours(project: Project, filters: Filter[]): Map<string, 
         : f.op === '<' ? numbers && a < b
         : f.op === '=' ? (numbers ? Math.abs(a - b) < 1e-9 : text === wanted.toLowerCase())
         : numbers ? Math.abs(a - b) >= 1e-9 : text !== wanted.toLowerCase();
-      if (fits && typeof item.id === 'string') out.set(item.id, f.colour);
+      if (fits && typeof item.id === 'string') out.set(item.id, f.hide ? 'hide' : f.colour);
     }
   }
   return out;
@@ -104,8 +106,8 @@ export function openFilters(view: ViewSettings, getProject: () => Project, say: 
     view.filters = filters;
     view.applyFilters(getProject());
     view.changed();
-    const coloured = view.filterColours.size;
-    foot.textContent = `${coloured} element${coloured === 1 ? '' : 's'} coloured by the rules that are on.`;
+    const [coloured, hidden] = [view.filterColours.size, view.filterHidden.size];
+    foot.textContent = `${coloured} element${coloured === 1 ? '' : 's'} coloured and ${hidden} hidden by the rules that are on.`;
   };
   const pick = (options: [string, string][], value: string, onChange: (v: string) => void) => {
     const s = document.createElement('select');
@@ -117,7 +119,7 @@ export function openFilters(view: ViewSettings, getProject: () => Project, say: 
   function draw(): void {
     const note = document.createElement('p');
     note.className = 'note';
-    note.textContent = 'Each rule colours the elements it fits, in the plan and in 3D. Lengths are in millimetres. A later rule wins over an earlier one, and a colour given to a single element in Properties wins over both.';
+    note.textContent = 'Each rule colours the elements it fits, or hides them, in the plan and in 3D. Lengths are in millimetres. A later rule wins over an earlier one, and a colour given to a single element in Properties wins over both.';
     const rows = filters.map((f, i) => {
       const row = document.createElement('div');
       row.className = 'row';
@@ -144,6 +146,18 @@ export function openFilters(view: ViewSettings, getProject: () => Project, say: 
         f.colour = colour.value;
         apply();
       });
+      const hide = document.createElement('label');
+      const hideBox = document.createElement('input');
+      hideBox.type = 'checkbox';
+      hideBox.checked = !!f.hide;
+      hideBox.addEventListener('change', () => {
+        f.hide = hideBox.checked;
+        colour.disabled = hideBox.checked;
+        apply();
+      });
+      hide.append(hideBox, ' hide');
+      hide.title = 'Leave what fits out of the views instead of colouring it';
+      colour.disabled = !!f.hide;
       const remove = document.createElement('button');
       remove.textContent = 'Remove';
       remove.addEventListener('click', () => {
@@ -169,6 +183,7 @@ export function openFilters(view: ViewSettings, getProject: () => Project, say: 
         }),
         value,
         colour,
+        hide,
         remove,
       );
       return row;

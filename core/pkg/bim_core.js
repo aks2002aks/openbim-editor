@@ -834,9 +834,6 @@ export class Editor {
             wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
         }
     }
-    /**
-     * Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
-     */
     beginBatch() {
         wasm.editor_beginBatch(this.__wbg_ptr);
     }
@@ -1134,6 +1131,40 @@ export class Editor {
         const ptr0 = passStringToWasm0(id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
         const len0 = WASM_VECTOR_LEN;
         wasm.editor_flipWall(this.__wbg_ptr, ptr0, len0);
+    }
+    /**
+     * Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
+     * @param {string} selection
+     * @param {string} name
+     * @returns {string}
+     */
+    group(selection, name) {
+        let deferred4_0;
+        let deferred4_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(selection, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            const ptr1 = passStringToWasm0(name, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len1 = WASM_VECTOR_LEN;
+            wasm.editor_group(retptr, this.__wbg_ptr, ptr0, len0, ptr1, len1);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            var ptr3 = r0;
+            var len3 = r1;
+            if (r3) {
+                ptr3 = 0; len3 = 0;
+                throw takeObject(r2);
+            }
+            deferred4_0 = ptr3;
+            deferred4_1 = len3;
+            return getStringFromWasm0(ptr3, len3);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred4_0, deferred4_1, 1);
+        }
     }
     /**
      * Which handle of an element is within `reach` of a point: "a", "b" or a corner's index.
@@ -2271,6 +2302,27 @@ export class Editor {
     undo() {
         const ret = wasm.editor_undo(this.__wbg_ptr);
         return ret !== 0;
+    }
+    /**
+     * @param {string} selection
+     * @returns {number}
+     */
+    ungroup(selection) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(selection, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_ungroup(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            if (r2) {
+                throw takeObject(r1);
+            }
+            return r0 >>> 0;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
     }
     /**
      * The id of the wall under a point.

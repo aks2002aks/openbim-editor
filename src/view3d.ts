@@ -322,7 +322,7 @@ export class View3D {
     const reinforced = new Set(!this.exporting && this.view.rebar ? items.filter((i) => i.role === 'rebar').map((i) => i.id) : []);
     for (const item of items) {
       const status = statuses[item.id];
-      if (!this.exporting && (this.view.view3dHidden.has(sceneCategory(item)) || this.view.hiddenIds.has(item.id) || this.view.inOtherOption(this.store.project, item.id) || status === 'hidden')) continue;
+      if (!this.exporting && (this.view.view3dHidden.has(sceneCategory(item)) || this.view.isHidden(item.id) || this.view.inOtherOption(this.store.project, item.id) || status === 'hidden')) continue;
       // Reinforcement shows only when asked for; then the concrete round it is seen through.
       if (item.role === 'rebar' && (!this.view.rebar || this.exporting)) continue;
       const lit = !this.exporting && this.store.isSelected(item.id);
@@ -425,6 +425,37 @@ export class View3D {
   /** Where the 3D camera is and what it looks at, to save and come back to. */
   cameraState(): number[] {
     return [...this.camera.position.toArray(), ...this.controls.target.toArray()];
+  }
+
+  private playing = 0;
+  /**
+   * Move the 3D camera through saved states in turn, gliding from each to the next over `seconds`.
+   * Resolves when it arrives at the last, or as false if another path was started meanwhile.
+   */
+  playPath(states: number[][], seconds = 2.5): Promise<boolean> {
+    const run = ++this.playing;
+    this.setView('3d');
+    return new Promise((resolve) => {
+      if (states.length < 2) return resolve(false);
+      const started = performance.now();
+      const step = () => {
+        if (run !== this.playing) return resolve(false);
+        const along = Math.min((performance.now() - started) / (seconds * 1000), states.length - 1);
+        const i = Math.min(Math.floor(along), states.length - 2);
+        // Ease in and out of each stretch.
+        const t = along - i;
+        const eased = t * t * (3 - 2 * t);
+        this.applyCamera(states[i].map((v, k) => v + (states[i + 1][k] - v) * eased));
+        if (along >= states.length - 1) return resolve(true);
+        requestAnimationFrame(step);
+      };
+      step();
+    });
+  }
+
+  /** Stop a path that is playing. */
+  stopPath(): void {
+    this.playing++;
   }
 
   /** Put the 3D camera where a saved state had it. */

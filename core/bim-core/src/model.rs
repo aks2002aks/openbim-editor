@@ -816,6 +816,15 @@ fn one() -> u32 {
     1
 }
 
+/// A model group: elements that are picked and moved as one.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct Group {
+    pub id: String,
+    pub name: String,
+    /// The ids of its elements.
+    pub members: Vec<String>,
+}
+
 /// An annotation drawn on an elevation or a section view, in that view's own plane.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct ViewMark {
@@ -889,6 +898,9 @@ pub struct Project {
     /// The design option each element belongs to, by element id.
     #[serde(default, rename = "optionOf", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub option_of: std::collections::BTreeMap<String, String>,
+    /// Model groups: elements picked and moved as one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<Group>,
     /// Sets of walls kept equally spaced: the first and last stay, those between are spread evenly.
     #[serde(default, rename = "equalSpacing", skip_serializing_if = "Vec::is_empty")]
     pub equal_spacing: Vec<Vec<String>>,

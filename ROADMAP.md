@@ -42,7 +42,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Quick-access bar, ribbon tabs | done | Architecture, Annotate, Insert, View, Modify |
 | Keyboard shortcuts | done | tool keys, undo/redo, delete, duplicate; the key for each tool can be chosen |
 | Type system (families and types) | partial | editable wall, floor, door and window types; your own component families built from boxes, with a family editor; no parametric family editor |
-| Type selector for new elements | partial | walls, floors and components, in Properties while the tool is active |
+| Type selector for new elements | done | walls, floors, doors, windows and components, in Properties while the tool is active |
 | Clipboard: copy, cut, paste, paste to another level | done | Ctrl/Cmd+C, X, V; pasting on another level lands in the same place |
 | User Interface toggles (Properties, Project Browser, status bar) | done | View tab |
 | Parametric constraints (locks, equal spacing, aligned-to) | partial | a linear dimension drawn between wall ends can be locked, holding and driving the walls; three or more walls that run the same way can be kept equally spaced, those between following the outer two; no aligned-to constraint, and only walls are driven |
@@ -82,7 +82,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Stair | partial | straight, straight with a landing, L (quarter turn), U (half turn) and spiral round a post, turning left or right; no winders or sketched stairs, and no handrail on a spiral |
 | Railing | partial | straight runs with posts, mid and top rail; handrails on a stair's flights and round its landings; not sketched along a path of their own on stairs |
 | Ramp | partial | straight, solid; no landings |
-| Model text, model line, model group | partial | model lines in plan and 3D; no model text or groups |
+| Model text, model line, model group | partial | model lines in plan and 3D; model groups: elements grouped on the Modify tab are picked and moved as one, Alt-click picking one alone; no model text, and a group cannot be copied as a group or saved to a file |
 | Room, room separator, room tag | done | click inside walls to place a room at their faces, and it follows those walls when they move; room separation lines; sketch as an alternative; name, department, area, tags |
 | Area and area boundary, colour-fill legends | partial | colour fill by name, department or area band, with a legend; an Area plan kind; rooms serve as areas, no separate area boundaries |
 | Openings: by face, shaft, wall, vertical, dormer | partial | shaft openings through floors, ceilings and flat roofs; empty wall openings (door height or with a sill); no face or dormer openings |
@@ -111,8 +111,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 
 | Feature | Status | Notes |
 |---|---|---|
-| Ducts | partial | straight rectangular runs at a height, with fittings (elbow, tee, cross) where runs meet; diffuser and air handling unit families; no transitions or flexible duct |
-| Pipes | partial | straight round runs with a slope, with fittings where runs meet; plumbing fixtures are components; no valves or pressure loss |
+| Ducts | partial | straight rectangular runs at a height, with fittings (elbow, tee, cross) where runs meet; diffuser, damper, fan and air handling unit families; no transitions or flexible duct |
+| Pipes | partial | straight round runs with a slope, with fittings where runs meet; plumbing fixtures, valve and pump families as components; no pressure loss |
 | Cable trays, conduits, electrical equipment, devices, lighting | partial | straight cable trays and conduits with fittings where they meet; panelboard, socket, switch and light families; circuits through Systems |
 | Systems, circuits, panel schedules, sizing and analysis | partial | named systems with elements assigned in Properties; where runs form a network the design flow is shared among the terminals and each run is sized for what it feeds; circuit load, current, breaker and cable; a Fittings schedule; no pressure loss |
 | Fabrication parts (LOD 400) | partial | a Fabrication parts schedule cuts each duct, pipe, tray and conduit run into stock lengths with its cut piece and joints; fittings are in their own schedule; the parts are a list, not separate elements |
@@ -129,7 +129,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Link or import CAD (DWG, DXF, DGN), SKP, 3DM, OBJ, STEP | partial | text DXF line work (lines, polylines, circles, arcs) as a plan underlay; no blocks, text or hatches; DWG and DGN are proprietary formats |
 | Import PDF and images as underlays | done | a picture (PNG, JPEG, SVG) or a page of a PDF under the plan at a set width; PDF pages are drawn by the Rust `hayro` crate in its own WebAssembly module, fetched when first used; not saved with the project |
 | Point clouds | partial | a scan as a text file of points (.xyz, .pts, .txt, .csv or text .ply, read in Rust) is shown in 3D in its own colours or by height, with a slice a metre up under the plan; thinned evenly above 1.5 million points; no binary formats (.e57, .las, .rcp), no snapping to points, not saved with the project |
-| Load family, load as group | partial | load and save family files (.family.json); no groups |
+| Load family, load as group | partial | load and save family files (.family.json); groups are made in the project, not loaded from files |
 
 ## Annotate tab
 
@@ -155,14 +155,14 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Section | partial | a line in plan gives a cut, flat view of the model with its cut faces filled, which can be placed on a sheet; text, dimensions and spot elevations can be drawn on it, catching on the model's and the cut's corners; one fill for every material |
 | Callout, drafting view, legend | partial | callouts framed on a plan and shown enlarged on a sheet; a legend view of materials, line types and colour fill; no drafting views |
 | Reflected ceiling plan, structural plan, area plan | partial | plan kinds (floor, reflected ceiling, structural, services) as category presets of the one plan window; not separate saved views |
-| Camera and walkthrough | partial | a walkthrough view at eye height, walked with the keyboard; saved cameras (per browser); no recorded paths |
+| Camera and walkthrough | partial | a walkthrough view at eye height, walked with the keyboard; saved cameras (per browser), and a path that glides through them in turn; the path is not exported as a video |
 | Schedules / quantities | partial | fixed columns per category with a column chooser, totals, CSV export; sort and filter; a row selects its element; rows follow the phase and design option shown; sizes, names and marks can be typed over in the cells; values that come from a type or are measured are not editable |
 | Sheet list, note block | done | sheet list; general notes as a note block on sheets |
 | Sheets, title blocks, print to PDF | partial | sheets stored in the project with several views (plans, callouts, 3D views, elevations, sections, schedules, legends, notes), shared evenly or dragged into place; fixed title block |
 | Viewports, sheet list, revisions on sheets | done | sheet list, revisions with a table on every sheet; views dragged and sized on the sheet, or placed by typed position |
 | Visibility/Graphics by category, per view kind | done | plan and 3D; remembered per browser |
 | Hide in view, reveal hidden | done | until the session ends |
-| Graphic overrides per element, view templates, filters | partial | a colour per element in the views (per session); view templates saved in the browser; view filters that colour elements by rule (kind, field, test, value) in plan and 3D; filters colour only, they do not hide or change line style |
+| Graphic overrides per element, view templates, filters | partial | a colour per element in the views (per session); view templates saved in the browser; view filters that colour or hide elements by rule (kind, field, test, value) in plan and 3D; no line styles by rule |
 | View range, crop region, scale, detail level | partial | plan cut plane height; coarse, medium and fine detail (wall layers at fine); crop to the model or to a callout; no view depth, no per-view scale on screen |
 | Section box | done | six sliders cut into the 3D model from each side |
 | Rendering, sun and shadows | partial | sun shadows for a latitude, date and hour; no ray-traced rendering |
@@ -188,7 +188,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Conceptual mass, mass floors, model by face | partial | an extrusion as a mass, with its mass floors and gross floor area; floors and walls made from the mass on every level it passes; no free-form masses, roofs or curtain systems by face |
-| Toposolid / toposurface, building pad, property line | partial | toposurface from points with heights (plan with contour lines, 3D, IFC), building pad, property line; the pad does not cut the ground; no grading or subregions |
+| Toposolid / toposurface, building pad, property line | partial | toposurface from points with heights (plan with contour lines, 3D, IFC), building pad that cuts the ground in 3D, property line; no grading or subregions, and the IFC export's ground is uncut |
 | Site and parking components | partial | tree, car and parking space families; no site-specific tools |
 
 ## Collaborate, Analyze, Manage, Add-ins

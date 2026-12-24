@@ -281,6 +281,14 @@ impl Editor {
         self.inner.project.room_boundary_at(level, Point::new(x, y)).unwrap_or_default().iter().flat_map(|p| [p.x, p.y]).collect()
     }
     /// Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
+    #[wasm_bindgen(js_name = group)]
+    pub fn group(&mut self, selection: &str, name: &str) -> Result<String, JsError> {
+        self.inner.group(&sels(selection)?, name).map_err(refused)
+    }
+    #[wasm_bindgen(js_name = ungroup)]
+    pub fn ungroup(&mut self, selection: &str) -> Result<usize, JsError> {
+        Ok(self.inner.ungroup(&sels(selection)?))
+    }
     #[wasm_bindgen(js_name = beginBatch)]
     pub fn begin_batch(&mut self) {
         self.inner.begin_batch();

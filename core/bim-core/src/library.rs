@@ -133,6 +133,10 @@ pub const FAMILIES: &[Family] = &[
     fam("panel", "Panelboard", "Electrical equipment", 0.6, 0.15, 1.8, "steel"),
     fam("socket", "Socket outlet", "Electrical fixtures", 0.09, 0.03, 0.35, "plaster"),
     fam("switch", "Light switch", "Lighting devices", 0.09, 0.03, 1.2, "plaster"),
+    fam("valve", "Valve", "Pipe accessories", 0.25, 0.12, 2.5, "steel"),
+    fam("pump", "Pump", "Mechanical equipment", 0.6, 0.4, 0.5, "steel"),
+    fam("damper", "Damper", "Duct accessories", 0.4, 0.2, 2.5, "aluminium"),
+    fam("fan", "Extract fan", "Mechanical equipment", 0.5, 0.5, 2.6, "steel"),
     // Site.
     fam("tree", "Tree", "Planting", 3.0, 3.0, 5.0, "softwood"),
     fam("car", "Car", "Site", 1.8, 4.4, 1.5, "steel"),

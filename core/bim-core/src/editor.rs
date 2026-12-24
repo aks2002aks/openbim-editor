@@ -438,6 +438,36 @@ impl Editor {
         Ok(id)
     }
 
+    /// Make a group of these elements: two or more. One already in a group leaves it for this one.
+    /// Returns the group's id.
+    pub fn group(&mut self, sels: &[Sel], name: &str) -> Result<String, String> {
+        let members: Vec<String> = sels.iter().filter(|s| self.project.has(s)).map(|s| s.id.clone()).collect();
+        if members.len() < 2 {
+            return Err("Select two or more elements to group.".into());
+        }
+        let id = self.new_id("group");
+        self.checkpoint();
+        for group in self.project.groups.iter_mut() {
+            group.members.retain(|m| !members.contains(m));
+        }
+        self.project.groups.retain(|g| g.members.len() >= 2);
+        let name = if name.trim().is_empty() { format!("Group {}", self.project.groups.len() + 1) } else { name.trim().to_string() };
+        self.project.groups.push(crate::model::Group { id: id.clone(), name, members });
+        Ok(id)
+    }
+
+    /// Break up every group any of these elements is in. Returns how many were broken up.
+    pub fn ungroup(&mut self, sels: &[Sel]) -> usize {
+        let before = self.project.groups.len();
+        self.checkpoint();
+        self.project.groups.retain(|g| !g.members.iter().any(|m| sels.iter().any(|s| &s.id == m)));
+        let broken = before - self.project.groups.len();
+        if broken == 0 {
+            self.discard();
+        }
+        broken
+    }
+
     /// Begin a batch: every command until `end_batch` is one undo step, as a script's or a graph's run is.
     pub fn begin_batch(&mut self) {
         if !self.batching {
@@ -1426,6 +1456,10 @@ impl Editor {
             self.project.phasing.remove(&sel.id);
         }
         self.project.pinned.retain(|id| !sels.iter().any(|s| &s.id == id));
+        for group in self.project.groups.iter_mut() {
+            group.members.retain(|id| !sels.iter().any(|s| &s.id == id));
+        }
+        self.project.groups.retain(|g| g.members.len() >= 2);
         for sel in sels {
             self.project.option_of.remove(&sel.id);
             self.project.workset_of.remove(&sel.id);
@@ -2646,5 +2680,26 @@ mod tests {
         e.begin_batch();
         e.end_batch();
         assert!(!e.undo(), "an empty batch leaves no step");
+    }
+
+    #[test]
+    fn elements_are_grouped_until_ungrouped_or_deleted() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let walls: Vec<Sel> = (0..4).map(|i| Sel::new(Kind::Wall, &e.add_wall(&level, Point::new(0.0, f64::from(i)), Point::new(4.0, f64::from(i)), None))).collect();
+        assert!(e.group(&walls[..1], "").is_err());
+        e.group(&walls[..3], "Core").unwrap();
+        // One of them joins a new group: it leaves the first, which still has two.
+        e.group(&walls[2..], "").unwrap();
+        assert_eq!(e.project.groups.iter().map(|g| (g.name.as_str(), g.members.len())).collect::<Vec<_>>(), [("Core", 2), ("Group 2", 2)]);
+        // A group left with one element by a deletion is no group.
+        e.delete(&walls[3..]);
+        assert_eq!(e.project.groups.len(), 1);
+        // Pinning an element leaves it in its group.
+        e.set_pinned(&walls[..1], true);
+        assert_eq!(e.project.groups[0].members.len(), 2);
+        assert_eq!(e.ungroup(&walls[..1]), 1);
+        assert!(e.project.groups.is_empty());
+        assert_eq!(e.ungroup(&walls[..1]), 0);
     }
 }

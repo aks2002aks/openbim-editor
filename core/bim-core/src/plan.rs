@@ -74,7 +74,7 @@ fn to_segment(p: Point, a: Point, b: Point) -> f64 {
 }
 
 /// The ground's height above its level at a plan point, if the point is over the toposurface.
-fn topo_height(t: &crate::model::Topo, p: Point) -> Option<f64> {
+pub fn topo_height(t: &crate::model::Topo, p: Point) -> Option<f64> {
     crate::geometry::delaunay(&t.points).iter().find_map(|k| {
         let (a, b, c) = (t.points[k[0]], t.points[k[1]], t.points[k[2]]);
         let d = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);

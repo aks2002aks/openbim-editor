@@ -306,7 +306,7 @@ export class PlanView {
   private hit(p: Point, cycle: boolean): Selection {
     const found = this.store.hit(p, PICK_PX / this.scale, this.scale, cycle);
     // What the view is not showing cannot be picked in it.
-    if (!found || this.view.hiddenIds.has(found.id) || this.view.inOtherOption(this.store.project, found.id)) return null;
+    if (!found || this.view.isHidden(found.id) || this.view.inOtherOption(this.store.project, found.id)) return null;
     if (this.view.planHidden.has(selectionCategory(this.store.project, found))) return null;
     if (this.view.phase && this.store.phaseStatuses(this.view.phase)[found.id] === 'hidden') return null;
     return found;
@@ -675,7 +675,7 @@ export class PlanView {
       if (item.t === 'opening' && (sills.get(item.id) ?? 0) >= this.view.cutHeight) continue;
       if (this.view.planHidden.has(planCategory(item))) continue;
       const id = 'id' in item ? item.id : null;
-      if (id && (this.view.hiddenIds.has(id) || this.view.inOtherOption(this.store.project, id))) continue;
+      if (id && (this.view.isHidden(id) || this.view.inOtherOption(this.store.project, id))) continue;
       const status = id ? statuses[id] : undefined;
       if (status === 'hidden') continue;
       ctx.filter = status === 'existing' ? 'opacity(0.4) grayscale(1)' : status === 'demolished' ? 'opacity(0.75) sepia(1) saturate(8) hue-rotate(-50deg)' : 'none';

@@ -586,8 +586,25 @@ pub fn scene(project: &Project) -> Scene {
     for t in &p.topos {
         let Some(level) = p.level(&t.level_id) else { continue };
         let start = b.mark();
-        let at = |i: usize| [t.points[i].x, level.elevation + t.heights.get(i).copied().unwrap_or(0.0), t.points[i].y];
-        for [i, j, k] in delaunay(&t.points) {
+        // A building pad cuts the ground: its corners are worked into the surface at the ground's own height
+        // there, and what then lies inside it is left out.
+        let pads: Vec<&Vec<Point>> = p.slabs.iter().filter(|s| s.kind == "pad" && s.points.len() >= 3).map(|s| &s.points).collect();
+        let mut points = t.points.clone();
+        let mut heights: Vec<f64> = (0..t.points.len()).map(|i| t.heights.get(i).copied().unwrap_or(0.0)).collect();
+        for corner in pads.iter().flat_map(|pad| pad.iter()) {
+            if points.iter().all(|q| q.distance(*corner) > 0.01) {
+                if let Some(h) = crate::plan::topo_height(t, *corner) {
+                    points.push(*corner);
+                    heights.push(h);
+                }
+            }
+        }
+        let at = |i: usize| [points[i].x, level.elevation + heights[i], points[i].y];
+        for [i, j, k] in delaunay(&points) {
+            let middle = Point::new((points[i].x + points[j].x + points[k].x) / 3.0, (points[i].y + points[j].y + points[k].y) / 3.0);
+            if pads.iter().any(|pad| in_polygon(middle, pad)) {
+                continue;
+            }
             // Seen from above and from below.
             b.tri(at(i), at(k), at(j));
             b.tri(at(i), at(j), at(k));
@@ -1033,6 +1050,28 @@ mod tests {
         let extra: Vec<&Item> = with.items.iter().filter(|i| i.role == "mullion").collect();
         assert_eq!(with.items.len(), plain.items.len() + extra.len());
         assert_eq!(extra.iter().map(|i| (i.id.as_str(), i.count / 36)).collect::<Vec<_>>(), [("m", 7), ("m", 4), ("c", 5), ("w", 2)]);
+    }
+
+    #[test]
+    fn a_building_pad_cuts_the_ground() {
+        let ground = |pad: &str| {
+            build(&format!(
+                r#"{{{LEVEL},"topos":[{{"id":"t","levelId":"l","points":[{{"x":0,"y":0}},{{"x":20,"y":0}},{{"x":20,"y":20}},{{"x":0,"y":20}}],"heights":[0,0,2,2]}}]{pad}}}"#
+            ))
+        };
+        // The ground's area in plan, from its triangles seen from above.
+        let area = |s: &Scene| {
+            let item = s.items.iter().find(|i| i.role == "topo").unwrap();
+            s.positions[item.start * 3..(item.start + item.count) * 3]
+                .chunks_exact(9)
+                .map(|t| f64::from(((t[3] - t[0]) * (t[8] - t[2]) - (t[5] - t[2]) * (t[6] - t[0])).abs()) / 2.0)
+                .sum::<f64>()
+                / 2.0
+        };
+        assert!((area(&ground("")) - 400.0).abs() < 1e-3);
+        // A pad 6 by 4 takes its 24 square metres out of the ground.
+        let cut = ground(r#","slabs":[{"id":"p","levelId":"l","kind":"pad","points":[{"x":5,"y":5},{"x":11,"y":5},{"x":11,"y":9},{"x":5,"y":9}],"thickness":0.3,"pitch":0}]"#);
+        assert!((area(&cut) - 376.0).abs() < 1e-3, "{}", area(&cut));
     }
 
     #[test]

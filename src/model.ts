@@ -495,6 +495,8 @@ export interface Project {
   /** Design options, and the option each element is in, by element id. */
   options?: Phase[];
   optionOf?: Record<string, string>;
+  /** Model groups: elements picked and moved as one. */
+  groups?: { id: string; name: string; members: string[] }[];
   /** Sets of walls kept equally spaced, by id. */
   equalSpacing?: string[][];
   /** Worksets: named parts of the model that people check out to work on. */
@@ -733,7 +735,34 @@ export class Store {
       this.others.push(this.selection);
       this.selection = selection;
     }
+    // Picking one element of a group picks the group: the one clicked is what Properties shows.
+    if (!add && selection && !this.pickInsideGroups) {
+      const group = (this.project.groups ?? []).find((g) => g.members.includes(selection.id));
+      const rest = (group?.members ?? []).filter((id) => id !== selection.id).map((id) => this.find(id)).filter((s): s is Picked => !!s);
+      this.others = rest;
+    }
     this.notify();
+  }
+
+  /** When set, a click picks the single element even if it is in a group. */
+  pickInsideGroups = false;
+
+  /** The group an element is in, if any. */
+  groupOf(id: string): { id: string; name: string; members: string[] } | undefined {
+    return (this.project.groups ?? []).find((g) => g.members.includes(id));
+  }
+
+  /** Make a group of everything selected. Throws with the reason if it cannot be. */
+  group(name = ''): void {
+    this.editor.group(this.picked, name);
+    this.changed();
+  }
+
+  /** Break up the groups the selected elements are in. Returns how many. */
+  ungroup(): number {
+    const broken = this.editor.ungroup(this.picked);
+    if (broken) this.changed();
+    return broken;
   }
 
   /** Select several elements at once; the first is the one Properties shows. */

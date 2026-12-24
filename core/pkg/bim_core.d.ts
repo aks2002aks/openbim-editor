@@ -72,9 +72,6 @@ export class Editor {
      * Copies round a centre; returns the copies, as JSON.
      */
     arrayRadial(selection: string, cx: number, cy: number, count: number, degrees: number): string;
-    /**
-     * Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
-     */
     beginBatch(): void;
     /**
      * The extent of a level's elements as `[minX, minY, maxX, maxY]`.
@@ -116,6 +113,10 @@ export class Editor {
     duplicate(selection: string, dx: number, dy: number): string;
     endBatch(): void;
     flipWall(id: string): void;
+    /**
+     * Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
+     */
+    group(selection: string, name: string): string;
     /**
      * Which handle of an element is within `reach` of a point: "a", "b" or a corner's index.
      */
@@ -269,6 +270,7 @@ export class Editor {
     trimWalls(first: string, fx: number, fy: number, second: string, sx: number, sy: number): void;
     typeUses(id: string): number;
     undo(): boolean;
+    ungroup(selection: string): number;
     /**
      * The id of the wall under a point.
      */
@@ -427,6 +429,7 @@ export interface InitOutput {
     readonly editor_duplicate: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_endBatch: (a: number) => void;
     readonly editor_flipWall: (a: number, b: number, c: number) => void;
+    readonly editor_group: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_handleAt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
     readonly editor_handles: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_has: (a: number, b: number, c: number, d: number, e: number) => number;
@@ -484,6 +487,7 @@ export interface InitOutput {
     readonly editor_trimWalls: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
     readonly editor_typeUses: (a: number, b: number, c: number) => number;
     readonly editor_undo: (a: number) => number;
+    readonly editor_ungroup: (a: number, b: number, c: number, d: number) => void;
     readonly editor_wallAt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly library: (a: number) => void;
     readonly newProject: (a: number, b: number, c: number) => void;
