@@ -6,7 +6,7 @@
 //! wind counter-clockwise seen from outside.
 
 use crate::geometry::{component_parts, roof_triangles, stair_steps, wall_centre};
-use crate::model::{Kind, Point, Project, Sel};
+use crate::model::{Kind, Point, Project, Sel, Wall};
 use serde::Serialize;
 
 /// One element's triangles, and what the view needs to draw and pick them.
@@ -191,6 +191,22 @@ pub fn scene(project: &Project) -> Scene {
         let mut frame = Frame::along(Point::new(cax, cay), Point::new(cbx, cby), level.elevation + wall.base_offset.unwrap_or(0.0));
         frame.slant = wall.slant.unwrap_or(0.0).clamp(-80.0, 80.0).to_radians().tan();
         let half = wall.thickness / 2.0;
+        if let Some(grid) = wall.curtain {
+            // A curtain wall: a sheet of glass, and mullions on its grid lines.
+            let start = b.mark();
+            b.boxed(&frame, 0.0, length, 0.0, wall.height, -0.012, 0.012);
+            b.item(start, Kind::Wall, &wall.id, &wall.level_id, "glass", false);
+            let start = b.mark();
+            let m = grid.mullion / 2.0;
+            for x in Wall::grid_lines(length, grid.u) {
+                b.boxed(&frame, x - m, x + m, 0.0, wall.height, -half, half);
+            }
+            for y in Wall::grid_lines(wall.height, grid.v) {
+                b.boxed(&frame, 0.0, length, (y - m).max(0.0), (y + m).min(wall.height), -half, half);
+            }
+            b.item(start, Kind::Wall, &wall.id, &wall.level_id, "mullion", false);
+            continue;
+        }
         let mut openings: Vec<_> = p.openings.iter().filter(|o| o.wall_id == wall.id).collect();
         openings.sort_by(|x, y| x.offset.total_cmp(&y.offset));
 
@@ -488,6 +504,18 @@ mod tests {
         let floor = &s.positions[..s.items[0].count * 3];
         assert!(faces_outward(floor));
         assert_eq!(s.items[3].role, "roof");
+    }
+
+    #[test]
+    fn a_curtain_wall_is_glass_and_a_grid_of_mullions() {
+        let s = build(&format!(
+            r#"{{{LEVEL},"walls":[{{"id":"w","levelId":"l","ax":0,"ay":0,"bx":3,"by":0,"thickness":0.1,"height":3,
+                "curtain":{{"u":1.5,"v":1.5,"mullion":0.05}}}}]}}"#
+        ));
+        let roles: Vec<(&str, usize)> = s.items.iter().map(|i| (i.role, i.count)).collect();
+        // One pane; verticals at 0, 1.5 and 3 and horizontals at 0, 1.5 and 3.
+        assert_eq!(roles, [("glass", 36), ("mullion", 6 * 36)]);
+        assert!(s.items.iter().all(|i| i.id == "w" && i.color.is_none()));
     }
 
     #[test]

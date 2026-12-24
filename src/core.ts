@@ -27,6 +27,7 @@ export const library: {
   structuralUsages: string[];
   locationLines: string[];
   families: { id: string; name: string; category: string; width: number; depth: number; height: number; materialId: string }[];
+  openingTypes: { id: string; kind: 'door' | 'window'; name: string; width: number; height: number; sill: number; leaves: number; style: string }[];
 } = JSON.parse(wasm.library());
 
 /**
@@ -92,8 +93,8 @@ export interface SceneItem {
 export type PlanItem =
   | { t: 'area'; id: string; kind: 'floor' | 'room' | 'roof' | 'ceiling' | 'extrusion' | 'void'; points: Point[] }
   | { t: 'wallBelow'; ax: number; ay: number; bx: number; by: number; thickness: number }
-  | { t: 'wall'; id: string; ax: number; ay: number; bx: number; by: number; thickness: number; pattern: string }
-  | { t: 'opening'; id: string; kind: 'door' | 'window'; x: number; y: number; angle: number; width: number; thickness: number }
+  | { t: 'wall'; id: string; ax: number; ay: number; bx: number; by: number; thickness: number; pattern: string; curtain: boolean; ticks: number[] }
+  | { t: 'opening'; id: string; kind: 'door' | 'window'; x: number; y: number; angle: number; width: number; thickness: number; leaves: number; style: string; hingeRight: boolean; flipped: boolean }
   | { t: 'stair'; id: string; ax: number; ay: number; bx: number; by: number; width: number; treads: number }
   | { t: 'ramp'; id: string; ax: number; ay: number; bx: number; by: number; width: number }
   | { t: 'railing'; id: string; ax: number; ay: number; bx: number; by: number }
@@ -102,7 +103,7 @@ export type PlanItem =
   | { t: 'member'; id: string; role: 'beam' | 'duct' | 'pipe'; ax: number; ay: number; bx: number; by: number; width: number }
   | { t: 'footing'; id: string; x: number; y: number; width: number; depth: number }
   | { t: 'section'; id: string; ax: number; ay: number; bx: number; by: number; name: string }
-  | { t: 'roomLabel'; name: string; area: number; x: number; y: number }
+  | { t: 'roomLabel'; id: string; name: string; area: number; x: number; y: number }
   | { t: 'grid'; id: string; ax: number; ay: number; bx: number; by: number; label: string }
   | { t: 'dimension'; id: string; ax: number; ay: number; bx: number; by: number; px: number; py: number; qx: number; qy: number; millimetres: number }
   | { t: 'text'; id: string; x: number; y: number; text: string; size: number }

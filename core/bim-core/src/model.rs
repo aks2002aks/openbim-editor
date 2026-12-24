@@ -123,6 +123,28 @@ pub struct Wall {
     /// Degrees from vertical: a slanted wall leans toward its interior side when positive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slant: Option<f64>,
+    /// Set on a curtain wall: glass in a grid of mullions instead of a solid body.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curtain: Option<Curtain>,
+}
+
+/// A curtain wall's grid.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
+pub struct Curtain {
+    /// Spacing of the vertical mullions along the wall.
+    pub u: f64,
+    /// Spacing of the horizontal mullions up the wall.
+    pub v: f64,
+    /// A mullion's width on the face of the wall.
+    pub mullion: f64,
+}
+
+impl Wall {
+    /// Where grid lines fall over a span, both ends included.
+    pub fn grid_lines(span: f64, spacing: f64) -> Vec<f64> {
+        let n = if spacing > 0.05 { (span / spacing).round().max(1.0) as u32 } else { 1 };
+        (0..=n).map(|i| span * f64::from(i) / f64::from(n)).collect()
+    }
 }
 
 impl Wall {
@@ -151,6 +173,15 @@ pub struct Opening {
     pub height: f64,
     /// Height of its bottom edge above the floor.
     pub sill: f64,
+    /// The id of one of the library's door or window types.
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub type_id: Option<String>,
+    /// Doors: which jamb the hinge is on, seen from the side the door opens to. "left" unless "right".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hinge: Option<String>,
+    /// Doors: opens to the wall's exterior side instead of its interior.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flipped: Option<bool>,
 }
 
 /// A floor, roof or ceiling, drawn as a boundary on a level.
@@ -470,6 +501,29 @@ impl AssemblyType {
     }
 }
 
+/// A stage of the project's life: existing work, new construction, and so on, in order.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct Phase {
+    pub id: String,
+    pub name: String,
+}
+
+/// When an element is built and, if ever, taken down. Absent means the first phase and never.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+pub struct Phasing {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub demolished: Option<String>,
+}
+
+pub fn default_phases() -> Vec<Phase> {
+    vec![
+        Phase { id: "existing".into(), name: "Existing".into() },
+        Phase { id: "new".into(), name: "New construction".into() },
+    ]
+}
+
 fn one() -> u32 {
     1
 }
@@ -515,6 +569,12 @@ pub struct Project {
     pub extrusions: Vec<Extrusion>,
     #[serde(default)]
     pub sections: Vec<Section>,
+    /// The project's phases, earliest first.
+    #[serde(default = "default_phases")]
+    pub phases: Vec<Phase>,
+    /// Phasing by element id, for the elements that are not simply "first phase, never demolished".
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub phasing: std::collections::BTreeMap<String, Phasing>,
     /// The project's own materials and wall and floor types, seeded from the library.
     #[serde(default)]
     pub materials: Vec<Material>,

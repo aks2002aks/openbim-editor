@@ -8,6 +8,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Selection, Store } from './model';
+import { sceneCategory, ViewSettings } from './visibility';
 
 /** The 3D view's camera: perspective, or a flat view from above or from one side. */
 export type ViewName = '3d' | 'top' | 'south' | 'north' | 'east' | 'west' | `section:${string}`;
@@ -78,6 +79,7 @@ export class View3D {
   private floorMaterial = new THREE.MeshStandardMaterial({ color: 0x8d949e, roughness: 0.95 });
   private ceilingMaterial = new THREE.MeshStandardMaterial({ color: 0xe9e6df, roughness: 1 });
   private structureMaterial = new THREE.MeshStandardMaterial({ color: 0xb9bdc4, roughness: 0.85 });
+  private mullionMaterial = new THREE.MeshStandardMaterial({ color: 0x4d5560, roughness: 0.5, metalness: 0.4 });
   /** Ducts and pipes. */
   private serviceMaterial = new THREE.MeshStandardMaterial({ color: 0x6f9cc4, roughness: 0.6, metalness: 0.2 });
   /** A void: space to keep clear, shown as a red ghost. */
@@ -103,7 +105,9 @@ export class View3D {
   constructor(
     private canvas: HTMLCanvasElement,
     private store: Store,
+    private view: ViewSettings,
   ) {
+    view.subscribe(() => (this.dirty = true));
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.scene.background = new THREE.Color(0xf3f5f8);
@@ -164,16 +168,23 @@ export class View3D {
       roof: this.roofMaterial,
       ceiling: this.ceilingMaterial,
       structure: this.structureMaterial,
+      mullion: this.mullionMaterial,
       service: this.serviceMaterial,
       void: this.voidMaterial,
     };
+    // The view's categories, hidden elements and phase apply on screen, never to an export.
+    const statuses = !this.exporting && this.view.phase ? this.store.phaseStatuses(this.view.phase) : {};
     for (const item of items) {
+      const status = statuses[item.id];
+      if (!this.exporting && (this.view.view3dHidden.has(sceneCategory(item)) || this.view.hiddenIds.has(item.id) || status === 'hidden')) continue;
       const lit = !this.exporting && this.store.isSelected(item.id);
       // Walls of the other levels stand back, so the active level reads clearly.
       const faded = !this.exporting && item.kind === 'wall' && item.levelId !== activeLevelId;
       const material = lit
         ? this.selectedMaterial
-        : faded
+        : status === 'demolished'
+          ? this.voidMaterial
+          : faded || status === 'existing'
           ? this.fadedMaterial
           : item.color !== undefined
             ? this.shade({ color: item.color, transparency: item.transparency ?? 0 })

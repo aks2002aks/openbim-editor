@@ -2,7 +2,7 @@
 //! progress. Every change to a project goes through a command here, and each
 //! command is one step of undo.
 
-use crate::library::family;
+use crate::library::{family, opening_type};
 use crate::model::*;
 use crate::parse::new_project;
 
@@ -327,24 +327,28 @@ impl Editor {
             top_level: None,
             top_offset: None,
             slant: None,
+            curtain: None,
         });
         id
     }
 
     /// Place a door or window in a wall, centred `offset` metres from its start.
-    pub fn add_opening(&mut self, wall_id: &str, kind: &str, offset: f64) -> Option<String> {
+    pub fn add_opening(&mut self, wall_id: &str, kind: &str, offset: f64, type_id: Option<&str>) -> Option<String> {
         let wall = self.project.wall(wall_id)?.clone();
-        let (width, height, sill) = if kind == "door" { (0.9, 2.1, 0.0) } else { (1.2, 1.2, 0.9) };
+        let ty = opening_type(kind, type_id);
         let id = self.new_id(kind);
         self.checkpoint();
         self.project.openings.push(Opening {
             id: id.clone(),
             wall_id: wall_id.into(),
             kind: kind.into(),
-            offset: clamp_offset(&wall, offset, width),
-            width,
-            height: f64::min(height, (wall.height - sill).max(0.1)),
-            sill,
+            offset: clamp_offset(&wall, offset, ty.width),
+            width: ty.width,
+            height: f64::min(ty.height, (wall.height - ty.sill).max(0.1)),
+            sill: ty.sill,
+            type_id: Some(ty.id.into()),
+            hinge: None,
+            flipped: None,
         });
         Some(id)
     }
@@ -475,6 +479,58 @@ impl Editor {
             url: None,
         });
         Some(id)
+    }
+
+    /// Add a curtain wall: glass in a grid of mullions.
+    pub fn add_curtain_wall(&mut self, level: &str, a: Point, b: Point) -> String {
+        let id = self.add_wall(level, a, b, None);
+        if let Some(w) = self.project.walls.iter_mut().find(|w| w.id == id) {
+            w.thickness = 0.1;
+            w.curtain = Some(Curtain { u: 1.5, v: 1.5, mullion: 0.05 });
+        }
+        id
+    }
+
+    /// Say when elements are built ("created") or taken down ("demolished"). `phase` None clears it.
+    pub fn set_phase(&mut self, sels: &[Sel], field: &str, phase: Option<&str>) {
+        if phase.is_some_and(|id| !self.project.phases.iter().any(|p| p.id == id)) {
+            return;
+        }
+        self.checkpoint();
+        let present: Vec<&Sel> = sels.iter().filter(|s| self.project.has(s)).collect();
+        for sel in present {
+            let mut entry = self.project.phasing.remove(&sel.id).unwrap_or_default();
+            let value = phase.map(str::to_string);
+            if field == "demolished" { entry.demolished = value } else { entry.created = value }
+            // Only what differs from "first phase, never demolished" is kept.
+            if entry != Phasing::default() {
+                self.project.phasing.insert(sel.id.clone(), entry);
+            }
+        }
+    }
+
+    /// Replace the list of phases. Elements keep their phasing where their phase is still there.
+    pub fn put_phases(&mut self, json: &str) -> Result<(), String> {
+        let phases: Vec<Phase> = serde_json::from_str(json).map_err(|e| format!("Those phases are not valid: {e}"))?;
+        if phases.is_empty() {
+            return Err("A project needs at least one phase.".into());
+        }
+        if phases.iter().any(|p| p.name.trim().is_empty()) {
+            return Err("A phase needs a name.".into());
+        }
+        self.checkpoint();
+        let known = |id: &Option<String>| id.as_ref().is_none_or(|id| phases.iter().any(|p| &p.id == id));
+        for entry in self.project.phasing.values_mut() {
+            if !known(&entry.created) {
+                entry.created = None;
+            }
+            if !known(&entry.demolished) {
+                entry.demolished = None;
+            }
+        }
+        self.project.phasing.retain(|_, e| *e != Phasing::default());
+        self.project.phases = phases;
+        Ok(())
     }
 
     /// Add a beam, duct or pipe. A beam hangs from the top of the level; ducts and pipes run below it.
@@ -664,6 +720,9 @@ impl Editor {
             if sel.kind == Kind::Wall {
                 self.project.openings.retain(|o| o.wall_id != sel.id);
             }
+        }
+        for sel in sels {
+            self.project.phasing.remove(&sel.id);
         }
         let p = &self.project;
         let alive: Vec<bool> = p.tags.iter().map(|t| p.anchor(&t.target).is_some()).collect();
@@ -1100,7 +1159,7 @@ mod tests {
         let level = e.project.levels[0].id.clone();
         let c = [p(0.0, 0.0), p(4.0, 0.0), p(4.0, 3.0), p(0.0, 3.0)];
         let walls: Vec<String> = (0..4).map(|i| e.add_wall(&level, c[i], c[(i + 1) % 4], None)).collect();
-        e.add_opening(&walls[0], "door", 1.0);
+        e.add_opening(&walls[0], "door", 1.0, None);
         (e, level, walls)
     }
 
@@ -1205,7 +1264,7 @@ mod tests {
     #[test]
     fn splitting_a_wall_shares_out_its_doors() {
         let (mut e, _, walls) = room();
-        e.add_opening(&walls[0], "window", 3.0);
+        e.add_opening(&walls[0], "window", 3.0, None);
         let second = e.split_wall(&walls[0], 2.0).unwrap();
         assert_eq!(e.project.wall(&walls[0]).unwrap().bx, 2.0);
         assert_eq!(e.project.wall(&second).unwrap().ax, 2.0);
@@ -1328,6 +1387,51 @@ mod tests {
         assert_eq!((e.project.columns[0].y, e.project.columns[1].y), (2.0, 2.0));
         e.drag_begin(Sel::new(Kind::Column, "x"), Part::Body, p(0.0, 0.0), vec![], &level);
         assert!(!e.drag_end(), "a press with no move is not a change");
+    }
+
+    #[test]
+    fn a_door_takes_its_types_size_and_a_curtain_wall_hosts_none() {
+        let (mut e, level, walls) = room();
+        let id = e.add_opening(&walls[2], "door", 2.0, Some("door-double-1500")).unwrap();
+        let door = e.project.openings.iter().find(|o| o.id == id).unwrap();
+        assert_eq!((door.width, door.height, door.type_id.as_deref()), (1.5, 2.1, Some("door-double-1500")));
+        let window = e.add_opening(&walls[1], "window", 1.5, Some("no such type")).unwrap();
+        let window = e.project.openings.iter().find(|o| o.id == window).unwrap();
+        assert_eq!(window.type_id.as_deref(), Some("window-1200"), "an unknown type falls back to the first of its kind");
+        let glass = e.add_curtain_wall(&level, p(0.0, 6.0), p(6.0, 6.0));
+        assert!(e.project.wall(&glass).unwrap().curtain.is_some());
+        assert!(e.project.host(&level, p(3.0, 6.0), 0.9, 0.4).is_none());
+        let draw = e.project.plan(&level);
+        assert!(draw.iter().any(|d| matches!(d, crate::plan::Draw::Wall { curtain: true, ticks, .. } if ticks == &[0.0, 1.5, 3.0, 4.5, 6.0])));
+        assert!(draw.iter().any(|d| matches!(d, crate::plan::Draw::Opening { leaves: 2, style, .. } if style == "swing")));
+    }
+
+    #[test]
+    fn phases_say_what_is_new_existing_demolished_or_not_yet_there() {
+        let (mut e, _, walls) = room();
+        let wall = |i: usize| Sel::new(Kind::Wall, &walls[i]);
+        let door = Sel::new(Kind::Opening, e.project.openings[0].id.clone());
+        e.set_phase(&[wall(1)], "created", Some("new"));
+        e.set_phase(&[wall(2)], "demolished", Some("new"));
+        e.set_phase(&[wall(0)], "demolished", Some("existing"));
+        let status = |e: &Editor, s: &Sel, phase: &str| e.project.phase_status(s, phase);
+        assert_eq!(status(&e, &wall(3), "existing"), "new", "nothing said: built in the first phase");
+        assert_eq!(status(&e, &wall(3), "new"), "existing");
+        assert_eq!((status(&e, &wall(1), "existing"), status(&e, &wall(1), "new")), ("hidden", "new"));
+        assert_eq!((status(&e, &wall(2), "existing"), status(&e, &wall(2), "new")), ("new", "demolished"));
+        assert_eq!((status(&e, &wall(0), "existing"), status(&e, &wall(0), "new")), ("demolished", "hidden"));
+        assert_eq!(status(&e, &door, "new"), "hidden", "a door goes with its wall");
+        e.set_phase(&[wall(1)], "created", None);
+        assert!(!e.project.phasing.contains_key(&walls[1]), "back to the default leaves nothing stored");
+        e.set_phase(&[wall(3)], "created", Some("no such phase"));
+        assert!(!e.project.phasing.contains_key(&walls[3]));
+        // Removing a phase clears what pointed at it; deleting an element forgets its phasing.
+        e.put_phases(r#"[{"id":"existing","name":"Existing"}]"#).unwrap();
+        assert!(!e.project.phasing.contains_key(&walls[2]));
+        assert!(e.project.phasing.contains_key(&walls[0]));
+        e.delete(&[wall(0)]);
+        assert!(e.project.phasing.is_empty());
+        assert!(e.put_phases("[]").is_err());
     }
 
     #[test]

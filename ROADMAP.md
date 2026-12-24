@@ -47,7 +47,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | User Interface toggles (Properties, Project Browser, status bar) | done | View tab |
 | Parametric constraints (locks, equal spacing, aligned-to) | todo | |
 | Bidirectional associativity across views | partial | plan, 3D, schedules and properties share one model; dimensions are not associative |
-| Phasing and design options | todo | |
+| Phasing | partial | named phases, created and demolished per element, a phase to view by (existing greyed, demolition red, future hidden); schedules and exports ignore it |
+| Design options | todo | |
 | Worksets / multi-user worksharing | todo | needs a server |
 | Units and project settings | todo | millimetres only |
 | Selection: multi-select, window select | done | shift-click and a selection box; group move, copy, rotate, mirror, delete |
@@ -68,7 +69,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Wall joins and clean-up | partial | walls overlap at corners; joined ends follow when dragged |
 | Curved and elliptical walls, sweeps and reveals, embedded walls | todo | |
 | Door, Window | done | hosted, cut openings, slide along the wall |
-| Door and window types, swing direction, flip | todo | one size each, editable |
+| Door and window types, swing direction, flip | partial | twelve built-in types (single, double, sliding, casement, fixed); hinge side and flip; no user-made types |
 | Component | partial | ten built-in families (furniture, casework, plumbing fixtures, equipment) with size, material and identity fields; no family files or editor |
 | In-place extrusion (solid and void) | partial | boundary, start and end, material; a void is shown and excluded from IFC but does not cut other elements; no work planes |
 | Column (architectural) | done | rectangular |
@@ -77,7 +78,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Ceiling | done | boundary and height |
 | Floor | done | boundary by corners or rectangle, layered types; no slope or openings |
 | Sketch aids: rectangle, polygon, circle | partial | for floors, roofs, ceilings, rooms and extrusions; no arcs or splines |
-| Curtain wall, curtain grid, mullion | todo | |
+| Curtain wall, curtain grid, mullion | partial | glass with an even grid of mullions; no panel types, no doors in it, no per-line grid editing |
 | Stair | partial | straight single flight; no landing, U or L shapes |
 | Railing | partial | straight runs with posts, mid and top rail; not hosted on stairs |
 | Ramp | partial | straight, solid; no landings |
@@ -159,7 +160,9 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Sheet list, note block | todo | |
 | Sheets, title blocks, print to PDF | partial | one floor-plan sheet per level at a standard scale, A4 to A1; fixed title block, one view per sheet |
 | Viewports, sheet list, revisions on sheets | todo | |
-| Visibility/graphics overrides, view templates, filters | todo | |
+| Visibility/Graphics by category, per view kind | done | plan and 3D; remembered per browser |
+| Hide in view, reveal hidden | done | until the session ends |
+| Graphic overrides per element, view templates, filters | todo | |
 | View range, crop region, scale, detail level | todo | |
 | Section box | todo | |
 | Rendering, sun and shadows | todo | |

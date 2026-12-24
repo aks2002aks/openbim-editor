@@ -182,6 +182,27 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             // The wall's frame: x along it from its start, y to its left, z up.
             let frame = w.axis(cax, -cay, wall.base_offset.unwrap_or(0.0), (wall.bx - wall.ax) / length, -(wall.by - wall.ay) / length);
             let wall_placement = w.placement(Some(&storey_placement), &frame);
+            if let Some(grid) = wall.curtain {
+                // A curtain wall: one sheet of glass and its mullions, as one element.
+                let pane = w.rectangle(length / 2.0, 0.0, length, 0.024);
+                let mut solids = vec![w.extrude(&pane, wall.height, None)];
+                for x in crate::model::Wall::grid_lines(length, grid.u) {
+                    let post = w.rectangle(x, 0.0, grid.mullion, t);
+                    solids.push(w.extrude(&post, wall.height, None));
+                }
+                for z in crate::model::Wall::grid_lines(wall.height, grid.v) {
+                    let rail = w.rectangle(length / 2.0, 0.0, length, t);
+                    let at = w.axis(0.0, 0.0, (z - grid.mullion / 2.0).clamp(0.0, wall.height - grid.mullion), 1.0, 0.0);
+                    solids.push(w.extrude(&rail, grid.mullion, Some(&at)));
+                }
+                let shape = w.shape(&solids, "SweptSolid");
+                let id = w.guid();
+                contained.push(w.add(format!(
+                    "IFCCURTAINWALL('{id}',$,{},$,$,{wall_placement},{shape},$,.NOTDEFINED.)",
+                    text(&format!("Wall {}", wall_index + 1))
+                )));
+                continue;
+            }
             // Half a thickness longer at each end, so that walls meeting at a corner close it.
             let profile = w.rectangle(length / 2.0, 0.0, length + t, t);
             // A slanted wall is pushed up at its angle from vertical, toward its interior (its right).

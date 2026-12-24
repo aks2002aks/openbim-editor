@@ -76,6 +76,9 @@ impl Project {
         match sel.kind {
             Kind::Wall => {
                 let w = self.wall(&sel.id)?;
+                if w.curtain.is_some() && w.material_id.is_none() {
+                    return self.material("glass");
+                }
                 match &w.material_id {
                     Some(id) => self.material(id),
                     None => self.wall_type(w).and_then(|t| t.layers.first()).and_then(|l| self.material(&l.material_id)),
@@ -104,6 +107,28 @@ impl Project {
             Kind::Footing => self.footings.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
             Kind::Extrusion => self.extrusions.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
             _ => None,
+        }
+    }
+
+    /// How an element stands at a phase: "new" (built in it), "existing"
+    /// (built earlier), "demolished" (taken down in it) or "hidden" (not yet
+    /// built, or already gone). A door or window with no phasing of its own follows its wall.
+    pub fn phase_status(&self, sel: &Sel, view_phase: &str) -> &'static str {
+        let index = |id: &str| self.phases.iter().position(|p| p.id == id);
+        let Some(view) = index(view_phase) else { return "new" };
+        let own = self.phasing.get(&sel.id);
+        let host = (sel.kind == crate::model::Kind::Opening && own.is_none())
+            .then(|| self.openings.iter().find(|o| o.id == sel.id).and_then(|o| self.phasing.get(&o.wall_id)))
+            .flatten();
+        let phasing = own.or(host);
+        let created = phasing.and_then(|p| p.created.as_deref()).and_then(index).unwrap_or(0);
+        let demolished = phasing.and_then(|p| p.demolished.as_deref()).and_then(index);
+        match demolished {
+            _ if created > view => "hidden",
+            Some(d) if d < view => "hidden",
+            Some(d) if d == view => "demolished",
+            _ if created == view => "new",
+            _ => "existing",
         }
     }
 

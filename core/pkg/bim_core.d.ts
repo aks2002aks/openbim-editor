@@ -10,6 +10,7 @@ export class Editor {
     [Symbol.dispose](): void;
     addColumn(level: string, x: number, y: number): string;
     addComponent(level: string, family: string, x: number, y: number): string | undefined;
+    addCurtainWall(level: string, ax: number, ay: number, bx: number, by: number): string;
     addDimension(level: string, ax: number, ay: number, bx: number, by: number): string;
     addExtrusion(level: string, boundary: Float64Array): string;
     addFooting(level: string, x: number, y: number): string;
@@ -19,7 +20,7 @@ export class Editor {
      * `role` is "beam", "duct" or "pipe".
      */
     addMember(level: string, role: string, ax: number, ay: number, bx: number, by: number): string;
-    addOpening(wall_id: string, kind: string, offset: number): string | undefined;
+    addOpening(wall_id: string, kind: string, offset: number, type_id?: string | null): string | undefined;
     addRailing(level: string, ax: number, ay: number, bx: number, by: number): string;
     addRamp(level: string, ax: number, ay: number, bx: number, by: number): string;
     addRoom(level: string, boundary: Float64Array): string;
@@ -130,6 +131,11 @@ export class Editor {
      */
     paste(level: string): string;
     /**
+     * How every element stands at a phase, as JSON `{ id: "existing" | "demolished" | "hidden" }`.
+     * Elements that are simply new in it are left out.
+     */
+    phaseStatuses(phase: string): string;
+    /**
      * Everything to paint for a level, in order, as JSON.
      */
     plan(level: string): string;
@@ -139,6 +145,10 @@ export class Editor {
     put(kind_word: string, id: string, json: string): void;
     putLevel(id: string, json: string): void;
     putMaterial(json: string): void;
+    /**
+     * Replace the project's phases, given as JSON `[{ id, name }, …]`, earliest first.
+     */
+    putPhases(json: string): void;
     putType(json: string): void;
     redo(): boolean;
     /**
@@ -150,6 +160,10 @@ export class Editor {
      */
     scene(): Scene;
     setName(name: string): void;
+    /**
+     * Say when the selected elements are built ("created") or taken down ("demolished"). No phase clears it.
+     */
+    setPhase(selection: string, field: string, phase?: string | null): void;
     /**
      * Snap a point, as `[x, y]`. See `Project::snap`.
      */
@@ -267,13 +281,14 @@ export interface InitOutput {
     readonly coreVersion: (a: number) => void;
     readonly editor_addColumn: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_addComponent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly editor_addCurtainWall: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_addDimension: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_addExtrusion: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_addFooting: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_addGrid: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_addLevel: (a: number, b: number) => void;
     readonly editor_addMember: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
-    readonly editor_addOpening: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+    readonly editor_addOpening: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
     readonly editor_addRailing: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_addRamp: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_addRoom: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
@@ -314,15 +329,18 @@ export interface InitOutput {
     readonly editor_offset: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly editor_paint: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_paste: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_phaseStatuses: (a: number, b: number, c: number, d: number) => void;
     readonly editor_plan: (a: number, b: number, c: number, d: number) => void;
     readonly editor_put: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_putLevel: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_putMaterial: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_putPhases: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putType: (a: number, b: number, c: number, d: number) => void;
     readonly editor_redo: (a: number) => number;
     readonly editor_reset: (a: number) => void;
     readonly editor_scene: (a: number) => number;
     readonly editor_setName: (a: number, b: number, c: number) => void;
+    readonly editor_setPhase: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_snap: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => void;
     readonly editor_splitWall: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly editor_splitWallAt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;

@@ -90,7 +90,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                 rows.push(vec![
                     wall_label(p, w).into(),
                     level(&w.level_id).into(),
-                    ty.map_or("", |t| t.name.as_str()).into(),
+                    if w.curtain.is_some() { "Curtain wall" } else { ty.map_or("", |t| t.name.as_str()) }.into(),
                     ty.map_or("", |t| t.function.as_str()).into(),
                     w.structural.as_deref().unwrap_or("Non-bearing").into(),
                     mm(w.length()).into(),
@@ -103,7 +103,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
         }
         "Doors" | "Windows" => {
             let (kind, word) = if name == "Doors" { ("door", "Door") } else { ("window", "Window") };
-            columns = vec!["Name", "Level", "Host wall", "Width (mm)", "Height (mm)", "Sill height (mm)"];
+            columns = vec!["Name", "Level", "Host wall", "Type", "Width (mm)", "Height (mm)", "Sill height (mm)"];
             summed = vec![];
             for o in p.openings.iter().filter(|o| o.kind == kind) {
                 let wall = p.walls.iter().find(|w| w.id == o.wall_id);
@@ -122,6 +122,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                     label.into(),
                     wall.map_or(String::new(), |w| level(&w.level_id)).into(),
                     wall.map_or(String::new(), |w| wall_label(p, w)).into(),
+                    crate::library::opening_type(&o.kind, o.type_id.as_deref()).name.into(),
                     mm(o.width).into(),
                     mm(o.height).into(),
                     mm(o.sill).into(),
@@ -353,7 +354,7 @@ mod tests {
         let s = build_schedule(&sample(), "Doors");
         assert_eq!(s.rows, vec![vec![
             Cell::Text("Door 1".into()), Cell::Text("Ground".into()), Cell::Text("Wall 1".into()),
-            Cell::Number(900.0), Cell::Number(2100.0), Cell::Number(0.0),
+            Cell::Text("Single flush 900 × 2100".into()), Cell::Number(900.0), Cell::Number(2100.0), Cell::Number(0.0),
         ]]);
         assert!(build_schedule(&sample(), "Windows").rows.is_empty());
     }

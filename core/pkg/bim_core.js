@@ -74,6 +74,32 @@ export class Editor {
      * @param {number} by
      * @returns {string}
      */
+    addCurtainWall(level, ax, ay, bx, by) {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(level, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_addCurtainWall(retptr, this.__wbg_ptr, ptr0, len0, ax, ay, bx, by);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            deferred2_0 = r0;
+            deferred2_1 = r1;
+            return getStringFromWasm0(r0, r1);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
+     * @param {string} level
+     * @param {number} ax
+     * @param {number} ay
+     * @param {number} bx
+     * @param {number} by
+     * @returns {string}
+     */
     addDimension(level, ax, ay, bx, by) {
         let deferred2_0;
         let deferred2_1;
@@ -217,24 +243,27 @@ export class Editor {
      * @param {string} wall_id
      * @param {string} kind
      * @param {number} offset
+     * @param {string | null} [type_id]
      * @returns {string | undefined}
      */
-    addOpening(wall_id, kind, offset) {
+    addOpening(wall_id, kind, offset, type_id) {
         try {
             const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
             const ptr0 = passStringToWasm0(wall_id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
             const len0 = WASM_VECTOR_LEN;
             const ptr1 = passStringToWasm0(kind, wasm.__wbindgen_export, wasm.__wbindgen_export2);
             const len1 = WASM_VECTOR_LEN;
-            wasm.editor_addOpening(retptr, this.__wbg_ptr, ptr0, len0, ptr1, len1, offset);
+            var ptr2 = isLikeNone(type_id) ? 0 : passStringToWasm0(type_id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            var len2 = WASM_VECTOR_LEN;
+            wasm.editor_addOpening(retptr, this.__wbg_ptr, ptr0, len0, ptr1, len1, offset, ptr2, len2);
             var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
             var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-            let v3;
+            let v4;
             if (r0 !== 0) {
-                v3 = getStringFromWasm0(r0, r1).slice();
+                v4 = getStringFromWasm0(r0, r1).slice();
                 wasm.__wbindgen_export3(r0, r1 * 1, 1);
             }
-            return v3;
+            return v4;
         } finally {
             wasm.__wbindgen_add_to_stack_pointer(16);
         }
@@ -1136,6 +1165,30 @@ export class Editor {
         }
     }
     /**
+     * How every element stands at a phase, as JSON `{ id: "existing" | "demolished" | "hidden" }`.
+     * Elements that are simply new in it are left out.
+     * @param {string} phase
+     * @returns {string}
+     */
+    phaseStatuses(phase) {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(phase, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_phaseStatuses(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            deferred2_0 = r0;
+            deferred2_1 = r1;
+            return getStringFromWasm0(r0, r1);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
      * Everything to paint for a level, in order, as JSON.
      * @param {string} level
      * @returns {string}
@@ -1223,6 +1276,25 @@ export class Editor {
         }
     }
     /**
+     * Replace the project's phases, given as JSON `[{ id, name }, …]`, earliest first.
+     * @param {string} json
+     */
+    putPhases(json) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(json, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_putPhases(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeObject(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * @param {string} json
      */
     putType(json) {
@@ -1268,6 +1340,31 @@ export class Editor {
         const ptr0 = passStringToWasm0(name, wasm.__wbindgen_export, wasm.__wbindgen_export2);
         const len0 = WASM_VECTOR_LEN;
         wasm.editor_setName(this.__wbg_ptr, ptr0, len0);
+    }
+    /**
+     * Say when the selected elements are built ("created") or taken down ("demolished"). No phase clears it.
+     * @param {string} selection
+     * @param {string} field
+     * @param {string | null} [phase]
+     */
+    setPhase(selection, field, phase) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(selection, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            const ptr1 = passStringToWasm0(field, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len1 = WASM_VECTOR_LEN;
+            var ptr2 = isLikeNone(phase) ? 0 : passStringToWasm0(phase, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            var len2 = WASM_VECTOR_LEN;
+            wasm.editor_setPhase(retptr, this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeObject(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
     }
     /**
      * Snap a point, as `[x, y]`. See `Project::snap`.

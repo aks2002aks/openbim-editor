@@ -53,6 +53,14 @@ export interface Wall {
   topOffset?: number;
   /** Degrees from vertical: a slanted wall leans toward its interior side when positive. */
   slant?: number;
+  /** Set on a curtain wall: the spacing of its vertical (u) and horizontal (v) mullions, and their width. */
+  curtain?: { u: number; v: number; mullion: number };
+}
+
+/** A stage of the project's life, such as existing work or new construction. */
+export interface Phase {
+  id: string;
+  name: string;
 }
 
 export type OpeningKind = 'door' | 'window';
@@ -68,6 +76,12 @@ export interface Opening {
   height: number;
   /** Height of its bottom edge above the floor. */
   sill: number;
+  /** The id of one of OPENING_TYPES. */
+  type?: string;
+  /** Doors: which jamb the hinge is on. Left unless 'right'. */
+  hinge?: 'left' | 'right';
+  /** Doors: opens to the wall's exterior side instead of its interior. */
+  flipped?: boolean;
 }
 
 /** The width a new door or window has, for the preview under the pointer. */
@@ -285,6 +299,10 @@ export interface Project {
   footings: Footing[];
   extrusions: Extrusion[];
   sections: Section[];
+  /** The project's phases, earliest first. */
+  phases: Phase[];
+  /** Phasing by element id, for the elements that are not simply "first phase, never demolished". */
+  phasing?: Record<string, { created?: string; demolished?: string }>;
   /** The project's own materials and wall and floor types, seeded from the library. */
   materials: Material[];
   types: AssemblyType[];
@@ -386,6 +404,9 @@ export class Store {
   family = FAMILIES[0].id;
   wallTypeId: string | undefined;
   floorTypeId: string | undefined;
+  /** The types the Door and Window tools place. */
+  doorTypeId: string | undefined;
+  windowTypeId: string | undefined;
 
   private editor = new core.Editor(`${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`);
   private listeners = new Set<() => void>();
@@ -648,6 +669,24 @@ export class Store {
     this.changed();
   }
 
+  /** Say when everything selected is built ('created') or taken down ('demolished'). Null clears it. */
+  setPhase(field: 'created' | 'demolished', phaseId: string | null): void {
+    if (!this.selection) return;
+    this.editor.setPhase(this.picked, field, phaseId ?? undefined);
+    this.changed();
+  }
+
+  /** Replace the project's phases, earliest first. Throws with the reason if they are not valid. */
+  putPhases(phases: Phase[]): void {
+    this.editor.putPhases(JSON.stringify(phases));
+    this.changed();
+  }
+
+  /** How elements stand at a phase, by id. Those that are simply new in it are left out. */
+  phaseStatuses(phaseId: string): Record<string, 'existing' | 'demolished' | 'hidden'> {
+    return JSON.parse(this.editor.phaseStatuses(phaseId));
+  }
+
   /** Add a material, or replace the one with its id. */
   putMaterial(material: Material): void {
     this.editor.putMaterial(JSON.stringify(material));
@@ -679,9 +718,15 @@ export class Store {
     this.changed();
   }
 
+  /** Add a curtain wall: glass in a grid of mullions. */
+  addCurtainWall(ax: number, ay: number, bx: number, by: number): void {
+    this.editor.addCurtainWall(this.activeLevelId, ax, ay, bx, by);
+    this.changed();
+  }
+
   /** Place a door or window in a wall, centred `offset` metres from its start. */
   addOpening(wallId: string, kind: OpeningKind, offset: number): void {
-    this.editor.addOpening(wallId, kind, offset);
+    this.editor.addOpening(wallId, kind, offset, kind === 'door' ? this.doorTypeId : this.windowTypeId);
     this.changed();
   }
 

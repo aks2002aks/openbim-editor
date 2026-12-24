@@ -9,7 +9,8 @@ import {
   typeThickness,
   WALL_FUNCTIONS,
 } from './library';
-import { newId, Store } from './model';
+import { newId, Phase, Store } from './model';
+import { CATEGORIES, CATEGORIES_3D, ViewSettings } from './visibility';
 
 type Say = (message: string, isError?: boolean) => void;
 
@@ -341,6 +342,104 @@ export function openAssemblyEditor(store: Store, say: Say, startAt?: string): vo
       el('div', { class: 'row' }, insert),
     );
     foot.textContent = `Total thickness ${Math.round(typeThickness(type) * 10000) / 10} mm. Used by ${inUse} ${type.kind}${inUse === 1 ? '' : 's'}, which take this thickness.`;
+  }
+  render();
+}
+
+/** Visibility/Graphics: which categories the plan and the 3D view show. */
+export function openVisibility(view: ViewSettings): void {
+  const { body, foot } = dialog('Visibility/Graphics', false);
+  body.classList.add('stack');
+  const table = el('table');
+  table.createTHead().append(el('tr', {}, ...['Category', 'Plan', '3D'].map((h) => el('th', { textContent: h }))));
+  const rows = table.createTBody();
+  const box = (hidden: Set<string>, id: string, label: string) => {
+    const input = el('input', { type: 'checkbox', checked: !hidden.has(id) });
+    input.setAttribute('aria-label', label);
+    input.addEventListener('change', () => {
+      if (input.checked) hidden.delete(id);
+      else hidden.add(id);
+      view.changed();
+      count();
+    });
+    return input;
+  };
+  for (const [id, name] of CATEGORIES) {
+    rows.append(
+      el(
+        'tr',
+        {},
+        el('td', { textContent: name }),
+        el('td', {}, box(view.planHidden, id, `${name} in plan`)),
+        el('td', {}, CATEGORIES_3D.has(id) ? box(view.view3dHidden, id, `${name} in 3D`) : ''),
+      ),
+    );
+  }
+  const all = el('button', { textContent: 'Show all' });
+  all.addEventListener('click', () => {
+    view.planHidden.clear();
+    view.view3dHidden.clear();
+    view.changed();
+    for (const input of table.querySelectorAll('input')) input.checked = true;
+    count();
+  });
+  body.append(
+    el('p', { class: 'note', textContent: 'Unticked categories are not drawn and cannot be picked in that view. They stay in the model, the schedules and the exports.' }),
+    el('div', { class: 'table' }, table),
+    el('div', { class: 'row' }, all),
+  );
+  function count(): void {
+    const off = view.planHidden.size + view.view3dHidden.size;
+    foot.textContent = off ? `${off} categor${off === 1 ? 'y is' : 'ies are'} turned off.` : 'Everything is shown.';
+  }
+  count();
+}
+
+/** Phases: the stages of the project's life, in order. */
+export function openPhases(store: Store, say: Say): void {
+  const { body, foot } = dialog('Phases', false);
+  body.classList.add('stack');
+  const put = (phases: Phase[]) => {
+    try {
+      store.putPhases(phases);
+    } catch (err) {
+      say((err as Error).message, true);
+    }
+    render();
+  };
+  function render(): void {
+    const phases = store.project.phases;
+    const table = el('table');
+    table.createTHead().append(el('tr', {}, ...['', 'Name', ''].map((h) => el('th', { textContent: h }))));
+    const rows = table.createTBody();
+    phases.forEach((phase, i) => {
+      const name = el('input', { value: phase.name });
+      name.setAttribute('aria-label', `Name of phase ${i + 1}`);
+      name.addEventListener('change', () => put(phases.map((p) => (p.id === phase.id ? { ...p, name: name.value.trim() } : p))));
+      const move = (by: number, title: string, glyph: string) => {
+        const b = el('button', { textContent: glyph, title, disabled: i + by < 0 || i + by >= phases.length });
+        b.addEventListener('click', () => {
+          const next = [...phases];
+          [next[i], next[i + by]] = [next[i + by], next[i]];
+          put(next);
+        });
+        return b;
+      };
+      const del = el('button', { textContent: '✕', title: 'Delete this phase', disabled: phases.length === 1 });
+      del.addEventListener('click', () => put(phases.filter((p) => p.id !== phase.id)));
+      rows.append(
+        el('tr', {}, el('td', { textContent: String(i + 1) }), el('td', {}, name), el('td', { class: 'row' }, move(-1, 'Earlier', '↑'), move(1, 'Later', '↓'), del)),
+      );
+    });
+    const add = el('button', { textContent: 'Add phase' });
+    add.addEventListener('click', () => put([...phases, { id: newId('phase'), name: `Phase ${phases.length + 1}` }]));
+    body.replaceChildren(
+      el('p', { class: 'note', textContent: 'Phases run from the earliest to the latest. Each element is created in a phase and may be demolished in a later one; set that in Properties, and pick the phase a view looks at from the plan window.' }),
+      el('div', { class: 'table' }, table),
+      el('div', { class: 'row' }, add),
+    );
+    const phased = Object.keys(store.project.phasing ?? {}).length;
+    foot.textContent = `${phased} element${phased === 1 ? ' has' : 's have'} phasing other than "created in the first phase".`;
   }
   render();
 }

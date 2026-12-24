@@ -5,11 +5,12 @@
  */
 
 import { type Host, type PlanItem, regularPolygon } from './core';
-import { FAMILIES } from './library';
-import { OPENING_WIDTH, OpeningKind, Part, Point, Selection, SlabKind, Store } from './model';
+import { FAMILIES, OPENING_TYPES } from './library';
+import { OpeningKind, Part, Point, Selection, SlabKind, Store } from './model';
+import { planCategory, selectionCategory, ViewSettings } from './visibility';
 
 /** Tools that draw from one point to another. */
-type LineTool = 'wall' | 'stair' | 'grid' | 'dimension' | 'railing' | 'ramp' | 'beam' | 'duct' | 'pipe' | 'section';
+type LineTool = 'wall' | 'curtain' | 'stair' | 'grid' | 'dimension' | 'railing' | 'ramp' | 'beam' | 'duct' | 'pipe' | 'section';
 /** Tools that act on walls already drawn. */
 type WallTool = 'split' | 'trim' | 'align';
 /** Tools that draw a closed boundary. */
@@ -19,7 +20,7 @@ export type Tool =
   | 'column' | 'footing' | 'text' | 'tag' | 'component' | 'paint';
 
 const isLine = (tool: Tool): tool is LineTool =>
-  ['wall', 'stair', 'grid', 'dimension', 'railing', 'ramp', 'beam', 'duct', 'pipe', 'section'].includes(tool);
+  ['wall', 'curtain', 'stair', 'grid', 'dimension', 'railing', 'ramp', 'beam', 'duct', 'pipe', 'section'].includes(tool);
 const isWallTool = (tool: Tool): tool is WallTool => tool === 'split' || tool === 'trim' || tool === 'align';
 const isOpening = (tool: Tool): tool is OpeningKind => tool === 'door' || tool === 'window';
 const isArea = (tool: Tool): tool is AreaTool =>
@@ -87,8 +88,10 @@ export class PlanView {
   constructor(
     private canvas: HTMLCanvasElement,
     private store: Store,
+    private view: ViewSettings,
   ) {
     this.ctx = canvas.getContext('2d')!;
+    view.subscribe(() => this.draw());
     new ResizeObserver(() => this.draw()).observe(canvas);
     canvas.addEventListener('pointerdown', (e) => this.down(e));
     canvas.addEventListener('pointermove', (e) => this.move(e));
@@ -257,7 +260,19 @@ export class PlanView {
   }
 
   private hit(p: Point, cycle: boolean): Selection {
-    return this.store.hit(p, PICK_PX / this.scale, this.scale, cycle);
+    const found = this.store.hit(p, PICK_PX / this.scale, this.scale, cycle);
+    // What the view is not showing cannot be picked in it.
+    if (!found || this.view.hiddenIds.has(found.id)) return null;
+    if (this.view.planHidden.has(selectionCategory(this.store.project, found))) return null;
+    if (this.view.phase && this.store.phaseStatuses(this.view.phase)[found.id] === 'hidden') return null;
+    return found;
+  }
+
+  /** The door or window type the tool is placing. */
+  private openingType(kind: OpeningKind) {
+    const wanted = kind === 'door' ? this.store.doorTypeId : this.store.windowTypeId;
+    const ofKind = OPENING_TYPES.filter((t) => t.kind === kind);
+    return ofKind.find((t) => t.id === wanted) ?? ofKind[0];
   }
 
   // ---- input ------------------------------------------------------------
@@ -268,8 +283,9 @@ export class PlanView {
     const tool = this.tool;
     this.typed = '';
     if (Math.hypot(end.x - s.x, end.y - s.y) < 0.01) return;
-    this.start = tool === 'wall' || tool === 'railing' ? end : null;
+    this.start = tool === 'wall' || tool === 'curtain' || tool === 'railing' ? end : null;
     if (tool === 'wall') this.store.addWall(s.x, s.y, end.x, end.y);
+    else if (tool === 'curtain') this.store.addCurtainWall(s.x, s.y, end.x, end.y);
     else if (tool === 'railing') this.store.addRailing(s.x, s.y, end.x, end.y);
     else if (tool === 'ramp') this.store.addRamp(s.x, s.y, end.x, end.y);
     else if (tool === 'stair') this.store.addStair(s.x, s.y, end.x, end.y);
@@ -541,7 +557,18 @@ export class PlanView {
     // Nothing is shown as selected on a sheet.
     const selected = new Set(this.paper ? [] : this.store.allSelected.map((x) => x.id));
     if (this.first) selected.add(this.first.wallId);
-    for (const item of this.store.plan()) this.paint(item, 'id' in item && selected.has(item.id));
+    // On a sheet everything prints as built; on screen the view's phase greys what is existing and reddens what is coming down.
+    const statuses = this.view.phase ? this.store.phaseStatuses(this.view.phase) : {};
+    for (const item of this.store.plan()) {
+      if (this.view.planHidden.has(planCategory(item))) continue;
+      const id = 'id' in item ? item.id : null;
+      if (id && this.view.hiddenIds.has(id)) continue;
+      const status = id ? statuses[id] : undefined;
+      if (status === 'hidden') continue;
+      ctx.filter = status === 'existing' ? 'opacity(0.4) grayscale(1)' : status === 'demolished' ? 'opacity(0.75) sepia(1) saturate(8) hue-rotate(-50deg)' : 'none';
+      this.paint(item, !!id && selected.has(id));
+    }
+    ctx.filter = 'none';
 
     if (this.paper) return;
     if (this.marquee) {
@@ -688,7 +715,7 @@ export class PlanView {
 
   /** A wall in plan. With a `pattern`, a wall wide enough on screen shows its material's cut pattern. */
   private wall(
-    wall: { ax: number; ay: number; bx: number; by: number; thickness: number },
+    wall: { ax: number; ay: number; bx: number; by: number; thickness: number; curtain?: boolean; ticks?: number[] },
     colour: string,
     pattern: string | null,
   ): void {
@@ -696,6 +723,27 @@ export class PlanView {
     const [ax, ay] = this.toScreen(wall.ax, wall.ay);
     const [bx, by] = this.toScreen(wall.bx, wall.by);
     const width = Math.max(2, wall.thickness * this.scale);
+    if (wall.curtain) {
+      // A curtain wall: a fine line of glass, with a tick across it at each mullion.
+      const len = Math.hypot(bx - ax, by - ay) || 1;
+      const ux = (bx - ax) / len;
+      const uy = (by - ay) / len;
+      const half = Math.max(4, width / 2 + 2);
+      ctx.strokeStyle = colour;
+      ctx.lineCap = 'butt';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      for (const t of wall.ticks ?? []) {
+        const x = ax + ux * t * this.scale;
+        const y = ay + uy * t * this.scale;
+        ctx.moveTo(x - uy * half, y + ux * half);
+        ctx.lineTo(x + uy * half, y - ux * half);
+      }
+      ctx.stroke();
+      return;
+    }
     const stroke = (style: string | CanvasPattern, w: number) => {
       ctx.strokeStyle = style;
       ctx.lineWidth = w;
@@ -1061,9 +1109,13 @@ export class PlanView {
     ctx.textBaseline = 'alphabetic';
   }
 
-  /** A door (leaf and swing) or a window (glass lines), drawn in its wall's frame. */
+  /**
+   * A door or window in its wall's frame. A swing door shows its leaf open and
+   * the arc it sweeps (two of each for a double door); a sliding one its two
+   * panels side by side; a fixed door is a plain opening. Windows show their glass.
+   */
   private opening(
-    o: { kind: OpeningKind; x: number; y: number; angle: number; width: number; thickness: number },
+    o: { kind: OpeningKind; x: number; y: number; angle: number; width: number; thickness: number; leaves: number; style: string; hingeRight: boolean; flipped: boolean },
     lit: boolean,
     ghost: boolean,
   ): void {
@@ -1074,6 +1126,8 @@ export class PlanView {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(o.angle);
+    // The hinge on the other jamb, or the swing to the other side, is the same drawing mirrored.
+    ctx.scale(o.hingeRight ? -1 : 1, o.flipped ? -1 : 1);
     ctx.globalAlpha = ghost ? 0.75 : 1;
     ctx.fillStyle = css('--plan-bg');
     ctx.fillRect(-w / 2, -t / 2 - 1, w, t + 2);
@@ -1086,16 +1140,33 @@ export class PlanView {
     ctx.lineTo(-w / 2, t / 2);
     ctx.moveTo(w / 2, -t / 2);
     ctx.lineTo(w / 2, t / 2);
-    if (o.kind === 'door') {
-      // Leaf open at 90° from the hinge, and its swing.
+    if (o.style === 'sliding') {
+      // Two panels, one behind the other, overlapping in the middle.
+      ctx.moveTo(-w / 2, -t / 6);
+      ctx.lineTo(w * 0.05, -t / 6);
+      ctx.moveTo(-w * 0.05, t / 6);
+      ctx.lineTo(w / 2, t / 6);
+    } else if (o.kind === 'door' && o.style === 'swing') {
+      // Each leaf open at 90° from its hinge, and its swing.
+      const leaf = w / o.leaves;
       ctx.moveTo(-w / 2, t / 2);
-      ctx.lineTo(-w / 2, t / 2 + w);
-      ctx.moveTo(w / 2, t / 2);
-      ctx.arc(-w / 2, t / 2, w, 0, Math.PI / 2);
-    } else {
+      ctx.lineTo(-w / 2, t / 2 + leaf);
+      ctx.moveTo(-w / 2 + leaf, t / 2);
+      ctx.arc(-w / 2, t / 2, leaf, 0, Math.PI / 2);
+      if (o.leaves === 2) {
+        ctx.moveTo(w / 2, t / 2);
+        ctx.lineTo(w / 2, t / 2 + leaf);
+        ctx.arc(w / 2, t / 2, leaf, Math.PI / 2, Math.PI);
+      }
+    } else if (o.kind === 'window') {
       for (const y of [-t / 2, 0, t / 2]) {
         ctx.moveTo(-w / 2, y);
         ctx.lineTo(w / 2, y);
+      }
+      if (o.leaves === 2) {
+        // The meeting stile of a pair of casements.
+        ctx.moveTo(0, -t / 2);
+        ctx.lineTo(0, t / 2);
       }
     }
     ctx.stroke();
@@ -1108,7 +1179,10 @@ export class PlanView {
     const tool = this.tool;
     if (tool === 'select') return;
     if (isOpening(tool)) {
-      if (this.ghost) this.opening({ ...this.ghost, kind: tool, width: OPENING_WIDTH[tool] }, true, true);
+      if (this.ghost) {
+        const type = this.openingType(tool);
+        this.opening({ ...this.ghost, kind: tool, width: type.width, leaves: type.leaves, style: type.style, hingeRight: false, flipped: false }, true, true);
+      }
       return;
     }
     if (tool === 'column') return this.column(this.cursor.x, this.cursor.y, 0.3, 0.3, true);

@@ -3,7 +3,7 @@
 
 use crate::editor::{clamp_offset, Part};
 use crate::geometry::{polygon_area, stair_steps, wall_centre};
-use crate::library::family;
+use crate::library::{family, opening_type};
 use crate::model::{Kind, Point, Project, Sel, Wall};
 use serde::Serialize;
 
@@ -16,9 +16,11 @@ pub enum Draw {
     /// A wall of the level below, shown faintly for reference.
     WallBelow { ax: f64, ay: f64, bx: f64, by: f64, thickness: f64 },
     /// A wall along the centre of its body, with its material's cut pattern.
-    Wall { id: String, ax: f64, ay: f64, bx: f64, by: f64, thickness: f64, pattern: String },
+    /// For a curtain wall, `ticks` are where its mullions cross, in metres from its start.
+    Wall { id: String, ax: f64, ay: f64, bx: f64, by: f64, thickness: f64, pattern: String, curtain: bool, ticks: Vec<f64> },
     /// A door or window: its centre, its wall's direction in radians and thickness.
-    Opening { id: String, kind: String, x: f64, y: f64, angle: f64, width: f64, thickness: f64 },
+    /// `leaves` (1 or 2) and `style` ("swing", "sliding", "fixed") come from its type.
+    Opening { id: String, kind: String, x: f64, y: f64, angle: f64, width: f64, thickness: f64, leaves: u8, style: String, hinge_right: bool, flipped: bool },
     Stair { id: String, ax: f64, ay: f64, bx: f64, by: f64, width: f64, treads: u32 },
     Ramp { id: String, ax: f64, ay: f64, bx: f64, by: f64, width: f64 },
     Railing { id: String, ax: f64, ay: f64, bx: f64, by: f64 },
@@ -31,7 +33,7 @@ pub enum Draw {
     Section { id: String, ax: f64, ay: f64, bx: f64, by: f64, name: String },
     Column { id: String, x: f64, y: f64, width: f64, depth: f64 },
     /// A room's name and area, at its middle.
-    RoomLabel { name: String, area: f64, x: f64, y: f64 },
+    RoomLabel { id: String, name: String, area: f64, x: f64, y: f64 },
     Grid { id: String, ax: f64, ay: f64, bx: f64, by: f64, label: String },
     /// A dimension: the two points measured, the two ends of its own line, and its length in millimetres.
     Dimension { id: String, ax: f64, ay: f64, bx: f64, by: f64, px: f64, py: f64, qx: f64, qy: f64, millimetres: f64 },
@@ -118,12 +120,15 @@ impl Project {
         for w in &walls {
             let (a, b) = body(w);
             let pattern = self.element_material(&Sel::new(Kind::Wall, &w.id)).map_or("solid", |m| m.cut_pattern.as_str());
-            out.push(Draw::Wall { id: w.id.clone(), ax: a.x, ay: a.y, bx: b.x, by: b.y, thickness: w.thickness, pattern: pattern.into() });
+            let ticks = w.curtain.map_or(vec![], |c| Wall::grid_lines(w.length(), c.u));
+            let pattern = if w.curtain.is_some() { "none" } else { pattern };
+            out.push(Draw::Wall { id: w.id.clone(), ax: a.x, ay: a.y, bx: b.x, by: b.y, thickness: w.thickness, pattern: pattern.into(), curtain: w.curtain.is_some(), ticks });
         }
         for o in &self.openings {
             let Some(w) = walls.iter().find(|w| w.id == o.wall_id) else { continue };
             let (a, b) = body(w);
             let t = o.offset / if w.length() > 0.0 { w.length() } else { 1.0 };
+            let ty = opening_type(&o.kind, o.type_id.as_deref());
             out.push(Draw::Opening {
                 id: o.id.clone(),
                 kind: o.kind.clone(),
@@ -132,6 +137,10 @@ impl Project {
                 angle: (b.y - a.y).atan2(b.x - a.x),
                 width: o.width,
                 thickness: w.thickness,
+                leaves: ty.leaves,
+                style: ty.style.into(),
+                hinge_right: o.hinge.as_deref() == Some("right"),
+                flipped: o.flipped.unwrap_or(false),
             });
         }
         for s in self.stairs.iter().filter(|s| here(&s.level_id)) {
@@ -159,7 +168,7 @@ impl Project {
         out.extend(self.slabs.iter().filter(|s| here(&s.level_id) && s.kind != "floor").map(|s| area(&s.id, &s.kind, &s.points)));
         for r in self.rooms.iter().filter(|r| here(&r.level_id)) {
             if let Some(mid) = self.anchor(&Sel::new(Kind::Room, &r.id)) {
-                out.push(Draw::RoomLabel { name: r.name.clone(), area: polygon_area(&r.points), x: mid.x, y: mid.y });
+                out.push(Draw::RoomLabel { id: r.id.clone(), name: r.name.clone(), area: polygon_area(&r.points), x: mid.x, y: mid.y });
             }
         }
         for g in &self.grids {
@@ -201,7 +210,8 @@ impl Project {
     /// The wall a door or window of `width` dropped at `p` would sit in, and where along it.
     pub fn host(&self, level: &str, p: Point, width: f64, reach: f64) -> Option<Host> {
         let mut best: Option<(Host, f64)> = None;
-        for w in self.walls.iter().filter(|w| w.level_id == level && w.length() >= 0.05) {
+        // A curtain wall hosts no doors or windows.
+        for w in self.walls.iter().filter(|w| w.level_id == level && w.length() >= 0.05 && w.curtain.is_none()) {
             let (a, b) = body(w);
             let length = w.length();
             let (ux, uy) = ((b.x - a.x) / length, (b.y - a.y) / length);

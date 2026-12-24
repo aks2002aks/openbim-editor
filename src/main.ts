@@ -30,8 +30,9 @@ import {
   wallLength,
   wallType,
 } from './model';
-import { openAssemblyEditor, openMaterialBrowser } from './dialogs';
-import { FAMILIES, LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
+import { openAssemblyEditor, openMaterialBrowser, openPhases, openVisibility } from './dialogs';
+import { FAMILIES, LOCATION_LINES, OPENING_TYPES, STRUCTURAL_USAGES, typeThickness } from './library';
+import { ViewSettings } from './visibility';
 import { PlanView, Tool } from './plan';
 import { buildSchedule, coreVersion, scheduleCsv, SCHEDULES, toIfc } from './core';
 import { View3D, ViewName, VisualStyle } from './view3d';
@@ -40,8 +41,10 @@ const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) 
 const mm = (metres: number): number => Math.round(metres * 1000);
 
 const store = new Store();
-const plan = new PlanView($<HTMLCanvasElement>('plan'), store);
-const view3d = new View3D($<HTMLCanvasElement>('view3d'), store);
+/** What the views show: categories, hidden elements, phase. */
+const view = new ViewSettings();
+const plan = new PlanView($<HTMLCanvasElement>('plan'), store, view);
+const view3d = new View3D($<HTMLCanvasElement>('view3d'), store, view);
 
 const HINTS: Record<Tool, string> = {
   select: 'Modify: click to select. Drag an element to move it, or drag a handle to stretch it; walls that meet stay joined. Alt turns snapping off. Delete removes it.',
@@ -64,6 +67,7 @@ const HINTS: Record<Tool, string> = {
   trim: 'Trim/Extend to corner: click the part of one wall to keep, then the part of the other.',
   align: 'Align: click the wall to align to, then a parallel wall to move onto its line.',
   component: 'Component: choose a family in Properties, then click to place it. Rotate it from the Modify tab.',
+  curtain: 'Curtain wall: click along its path; each click adds a run. Set its grid in Properties. Esc stops.',
   beam: 'Beam: click its two ends. It hangs from the top of the level; set its size and height in Properties.',
   duct: 'Duct: click its two ends. It runs below the top of the level; set its size and height in Properties.',
   pipe: 'Pipe: click its two ends. Give it a rise in Properties to slope it.',
@@ -241,6 +245,42 @@ sidesInput.addEventListener('change', () => {
   plan.polygonSides = sides;
 });
 $('open-materials').addEventListener('click', () => openMaterialBrowser(store, status));
+$('open-phases').addEventListener('click', () => openPhases(store, status));
+$('open-visibility').addEventListener('click', () => openVisibility(view));
+$('hide-selected').addEventListener('click', () => {
+  const all = store.allSelected;
+  if (!all.length) return status('Select what to hide first.', true);
+  for (const s of all) view.hiddenIds.add(s.id);
+  store.select(null);
+  view.changed();
+  status(`${all.length} element${all.length === 1 ? '' : 's'} hidden in the views. Reveal all brings ${all.length === 1 ? 'it' : 'them'} back.`);
+});
+$('reveal-all').addEventListener('click', () => {
+  const count = view.hiddenIds.size;
+  view.hiddenIds.clear();
+  view.changed();
+  status(count ? `${count} hidden element${count === 1 ? '' : 's'} shown again.` : 'Nothing was hidden.');
+});
+const phaseSelect = $<HTMLSelectElement>('view-phase');
+phaseSelect.addEventListener('change', () => {
+  view.phase = phaseSelect.value;
+  view.changed();
+  status(view.phase ? 'Existing work is greyed, demolition is red, and what is not built yet is hidden.' : 'Showing every phase together.');
+});
+
+/** The phase list of the plan window: every phase together, or the model as of one phase. */
+function renderPhaseList(): void {
+  const wanted: [string, string][] = [['', 'Phases: all'], ...store.project.phases.map((p) => [p.id, `Phase: ${p.name}`] as [string, string])];
+  if (wanted.map((w) => w.join('=')).join('|') !== [...phaseSelect.options].map((o) => `${o.value}=${o.text}`).join('|')) {
+    phaseSelect.replaceChildren(...wanted.map(([value, text]) => new Option(text, value)));
+  }
+  // A phase that was deleted stops being the one the views look at.
+  if (!wanted.some(([value]) => value === view.phase)) {
+    view.phase = '';
+    view.changed();
+  }
+  phaseSelect.value = view.phase;
+}
 $('open-types').addEventListener('click', () => openAssemblyEditor(store, status));
 for (const [id, cls] of [['ui-props', 'hide-props'], ['ui-browser', 'hide-browser'], ['ui-status', 'hide-status']]) {
   $<HTMLInputElement>(id).addEventListener('change', (e) =>
@@ -893,6 +933,26 @@ function wallProps(wall: Wall): HTMLElement[] {
   // The core keeps the wall's doors and windows inside it after any change.
   const edit = (change: (w: Wall) => void) => store.change({ kind: 'wall', id }, change);
   const p = store.project;
+  if (wall.curtain) {
+    const grid = wall.curtain;
+    const set = (key: 'u' | 'v' | 'mullion') => (v: number) => edit((w) => (w.curtain = { ...grid, [key]: v }));
+    return [
+      mmField('Vertical grid spacing', grid.u, 200, set('u')),
+      mmField('Horizontal grid spacing', grid.v, 200, set('v')),
+      mmField('Mullion width', grid.mullion, 10, set('mullion')),
+      mmField('Mullion depth', wall.thickness, 20, (v) => edit((w) => (w.thickness = v))),
+      mmField('Length', wallLength(wall), 10, (v) =>
+        edit((w) => {
+          const k = v / wallLength(w);
+          w.bx = w.ax + (w.bx - w.ax) * k;
+          w.by = w.ay + (w.by - w.ay) * k;
+        }),
+      ),
+      mmField('Height', wall.height, 100, (v) => edit((w) => (w.height = v))),
+      note('A curtain wall: glass in a grid of mullions, spaced evenly at about these distances. It hosts no doors or windows yet.'),
+      deleteButton('Delete curtain wall'),
+    ];
+  }
   const type = wallType(p, wall);
   const flip = document.createElement('button');
   flip.textContent = 'Flip';
@@ -953,13 +1013,37 @@ function openingProps(opening: Opening): HTMLElement[] {
   const id = opening.id;
   // The core keeps it inside its wall.
   const edit = (change: (o: Opening) => void) => store.change({ kind: 'opening', id }, change);
-  return [
+  const types = OPENING_TYPES.filter((t) => t.kind === opening.kind);
+  const rows: HTMLElement[] = [
+    selectField('Type', types.map((t) => [t.id, t.name]), opening.type ?? types[0].id, (v) =>
+      edit((o) => {
+        // A type brings its own size and sill.
+        const t = types.find((x) => x.id === v)!;
+        Object.assign(o, { type: v, width: t.width, height: t.height, sill: t.sill });
+      }),
+    ),
     mmField('Width', opening.width, 100, (v) => edit((o) => (o.width = v))),
     mmField('Height', opening.height, 100, (v) => edit((o) => (o.height = v))),
     mmField('Sill height', opening.sill, 0, (v) => edit((o) => (o.sill = v))),
     mmField('From wall start', opening.offset, 0, (v) => edit((o) => (o.offset = v))),
-    deleteButton(`Delete ${opening.kind}`),
   ];
+  const buttons = document.createElement('div');
+  buttons.className = 'propbuttons';
+  if (opening.kind === 'door') {
+    rows.push(
+      selectField('Hinge side', [['left', 'Left'], ['right', 'Right']], opening.hinge ?? 'left', (v) =>
+        edit((o) => (o.hinge = v as 'left' | 'right')),
+      ),
+    );
+    const flip = document.createElement('button');
+    flip.textContent = 'Flip swing';
+    flip.title = 'Open to the other side of the wall';
+    flip.addEventListener('click', () => edit((o) => (o.flipped = !o.flipped)));
+    buttons.append(flip);
+  }
+  buttons.append(deleteButton(`Delete ${opening.kind}`));
+  rows.push(buttons);
+  return rows;
 }
 
 function textField(label: string, value: string, apply: (value: string) => void): HTMLElement {
@@ -1231,8 +1315,19 @@ function renderProps(): void {
                           : ramp
                             ? rampProps(ramp)
                             : levelProps(store.activeLevel);
-  // Anything that can be painted offers its material, above its Delete button.
+  // Anything that is built says when: the phase it is created in and, if ever, demolished in.
   const sel = store.selection;
+  if (sel && !['grid', 'section', 'dimension', 'text', 'tag', 'room'].includes(sel.kind) && store.project.phases.length > 1) {
+    const phasing = store.project.phasing?.[sel.id] ?? {};
+    const phases = store.project.phases.map((p) => [p.id, p.name] as [string, string]);
+    rows.splice(
+      rows.length - 1,
+      0,
+      selectField('Phase created', phases, phasing.created ?? phases[0][0], (v) => store.setPhase('created', v === phases[0][0] ? null : v)),
+      selectField('Phase demolished', [['', 'None'], ...phases], phasing.demolished ?? '', (v) => store.setPhase('demolished', v || null)),
+    );
+  }
+  // Anything that can be painted offers its material, above its Delete button.
   if (sel && ['slab', 'column', 'stair', 'ramp', 'railing', 'component', 'member', 'footing', 'extrusion'].includes(sel.kind)) {
     const item = findElement(store.project, sel) as { materialId?: string } | undefined;
     rows.splice(rows.length - 1, 0, materialRow(sel, item?.materialId, 'Default'));
@@ -1289,6 +1384,23 @@ function toolProps(): { title: string; icon: keyof typeof KIND_ICONS; rows: HTML
         }),
         note(`${mm(typeThickness(type))} mm thick, in ${type.layers.length} layer${type.layers.length === 1 ? '' : 's'}.`),
         linkButton('Edit type…', () => openAssemblyEditor(store, status, type.id)),
+      ],
+    };
+  }
+  if (plan.tool === 'door' || plan.tool === 'window') {
+    const kind = plan.tool;
+    const types = OPENING_TYPES.filter((t) => t.kind === kind);
+    const chosen = types.find((t) => t.id === (kind === 'door' ? store.doorTypeId : store.windowTypeId)) ?? types[0];
+    return {
+      title: kind === 'door' ? 'New doors' : 'New windows',
+      icon: kind,
+      rows: [
+        selectField('Type', types.map((t) => [t.id, t.name]), chosen.id, (v) => {
+          if (kind === 'door') store.doorTypeId = v;
+          else store.windowTypeId = v;
+          renderProps();
+        }),
+        note(`${mm(chosen.width)} × ${mm(chosen.height)} mm${chosen.sill ? `, sill at ${mm(chosen.sill)} mm` : ''}.`),
       ],
     };
   }
@@ -1474,6 +1586,7 @@ function render(): void {
   renderProps();
   renderCounts();
   renderViewList();
+  renderPhaseList();
   for (const b of modifyButtons) b.disabled = !store.selection;
 }
 
@@ -1486,5 +1599,5 @@ view3d.fit();
 
 // For debugging from the browser console in development.
 if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
-  Object.assign(window, { bim: { store, plan, view3d, openRvt, toIfc, parseProject } });
+  Object.assign(window, { bim: { store, plan, view3d, view, openRvt, toIfc, parseProject } });
 }

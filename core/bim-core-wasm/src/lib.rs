@@ -171,8 +171,12 @@ impl Editor {
         self.inner.add_wall(level, Point::new(ax, ay), Point::new(bx, by), type_id.as_deref())
     }
     #[wasm_bindgen(js_name = addOpening)]
-    pub fn add_opening(&mut self, wall_id: &str, kind: &str, offset: f64) -> Option<String> {
-        self.inner.add_opening(wall_id, kind, offset)
+    pub fn add_opening(&mut self, wall_id: &str, kind: &str, offset: f64, type_id: Option<String>) -> Option<String> {
+        self.inner.add_opening(wall_id, kind, offset, type_id.as_deref())
+    }
+    #[wasm_bindgen(js_name = addCurtainWall)]
+    pub fn add_curtain_wall(&mut self, level: &str, ax: f64, ay: f64, bx: f64, by: f64) -> String {
+        self.inner.add_curtain_wall(level, Point::new(ax, ay), Point::new(bx, by))
     }
     /// `boundary` is `[x, y, x, y, …]`.
     #[wasm_bindgen(js_name = addSlab)]
@@ -280,6 +284,36 @@ impl Editor {
     #[wasm_bindgen(js_name = typeUses)]
     pub fn type_uses(&self, id: &str) -> u32 {
         self.inner.type_uses(id) as u32
+    }
+
+    /// Replace the project's phases, given as JSON `[{ id, name }, …]`, earliest first.
+    #[wasm_bindgen(js_name = putPhases)]
+    pub fn put_phases(&mut self, json: &str) -> Result<(), JsError> {
+        self.inner.put_phases(json).map_err(refused)
+    }
+    /// Say when the selected elements are built ("created") or taken down ("demolished"). No phase clears it.
+    #[wasm_bindgen(js_name = setPhase)]
+    pub fn set_phase(&mut self, selection: &str, field: &str, phase: Option<String>) -> Result<(), JsError> {
+        self.inner.set_phase(&sels(selection)?, field, phase.as_deref());
+        Ok(())
+    }
+    /// How every element stands at a phase, as JSON `{ id: "existing" | "demolished" | "hidden" }`.
+    /// Elements that are simply new in it are left out.
+    #[wasm_bindgen(js_name = phaseStatuses)]
+    pub fn phase_statuses(&self, phase: &str) -> String {
+        let p = &self.inner.project;
+        let mut out = serde_json::Map::new();
+        let levels: Vec<Option<String>> = p.levels.iter().map(|l| Some(l.id.clone())).collect();
+        let mut all: Vec<Sel> = levels.iter().flat_map(|l| p.everything(l.as_deref().unwrap_or(""))).collect();
+        all.sort_by(|a, b| a.id.cmp(&b.id));
+        all.dedup_by(|a, b| a.id == b.id);
+        for s in all {
+            let status = p.phase_status(&s, phase);
+            if status != "new" {
+                out.insert(s.id, serde_json::Value::String(status.into()));
+            }
+        }
+        serde_json::Value::Object(out).to_string()
     }
 
     // Commands on a selection, given as JSON `[{ kind, id }, …]`.
