@@ -987,6 +987,8 @@ impl Editor {
         let fits = match key {
             "system" => value.as_str().is_some_and(|id| self.project.systems.iter().any(|s| s.id == id)),
             "load" | "watts" => value.as_f64().is_some_and(|n| n >= 0.0),
+            // Paint on one face of a wall: a material of the project.
+            "paintExterior" | "paintInterior" => value.as_str().is_some_and(|id| self.project.material(id).is_some()),
             // A component's own values for its family's parameters: names with numbers.
             "params" => value.as_object().is_some_and(|o| o.len() <= 50 && o.values().all(|v| v.as_f64().is_some_and(f64::is_finite))),
             // Drafting that belongs to one kept view only: that view's id.

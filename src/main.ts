@@ -3386,7 +3386,7 @@ function renderProps(): void {
     const sel = store.selection;
     const data = store.project.data?.[sel.id] ?? {};
     const item = findElement(store.project, sel) as { role?: string; family?: string } | undefined;
-    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params', value: unknown) => {
+    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params' | 'paintExterior' | 'paintInterior', value: unknown) => {
       try {
         store.setData(key, value);
       } catch (err) {
@@ -3472,6 +3472,12 @@ function renderProps(): void {
       );
     }
     if (sel.kind === 'wall' && !(item as { curtain?: unknown }).curtain) {
+      // Paint on one face only, the rest of the wall staying as it is.
+      const paints: [string, string][] = [['', 'None'], ...store.project.materials.map((m) => [m.id, m.name] as [string, string])];
+      extra.push(
+        selectField('Paint on its exterior face', paints, data.paintExterior ?? '', (v) => set('paintExterior', v || null)),
+        selectField('Paint on its interior face', paints, data.paintInterior ?? '', (v) => set('paintInterior', v || null)),
+      );
       // A sweep: a band along the exterior face, such as a cornice near the top or a skirting at the foot.
       const sweep = data.sweep;
       extra.push(

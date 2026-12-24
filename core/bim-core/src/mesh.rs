@@ -483,7 +483,7 @@ pub fn scene(project: &Project) -> Scene {
         // A wall of a layered type is built layer by layer, each in its own material, from the exterior face in.
         // A painted wall is one body in its paint.
         let layers = p.assembly("wall", wall.type_id.as_deref()).filter(|t| t.layers.len() > 1 && wall.material_id.is_none());
-        let bands: Vec<((f64, f64), Option<&crate::model::Material>)> = match layers {
+        let mut bands: Vec<((f64, f64), Option<&crate::model::Material>)> = match layers {
             Some(ty) => {
                 let total: f64 = ty.layers.iter().map(|l| l.thickness).sum::<f64>().max(1e-9);
                 let mut from = 0.0;
@@ -499,6 +499,18 @@ pub fn scene(project: &Project) -> Scene {
             None if pointed => vec![((-1.0, 0.0), None), ((0.0, 1.0), None)],
             None => vec![((-1.0, 1.0), None)],
         };
+        // Paint on one face only: a skin a few millimetres deep on that side, in the paint's material.
+        let paint = |key: &str| p.data.get(&wall.id).and_then(|d| d.get(key)).and_then(|v| v.as_str()).and_then(|id| p.material(id));
+        let skin = (2.0 * 0.004 / wall.thickness.max(0.01)).min(0.2);
+        if let Some(m) = paint("paintExterior") {
+            bands[0].0 .0 = -1.0 + skin;
+            bands.insert(0, ((-1.0, -1.0 + skin), Some(m)));
+        }
+        if let Some(m) = paint("paintInterior") {
+            let last = bands.len() - 1;
+            bands[last].0 .1 = 1.0 - skin;
+            bands.push(((1.0 - skin, 1.0), Some(m)));
+        }
         let mut fills = vec![];
         for (n, (band, material)) in bands.iter().enumerate() {
             let start = b.mark();
@@ -1322,6 +1334,18 @@ mod tests {
         assert!((span(&of("r")[0], 1).1 - (1.0 + 1.0 + 1.5)).abs() < 0.02, "{:?}", span(&of("r")[0], 1));
         // A channel is three plates, a tube four.
         assert_eq!((of("c")[0].len() / 108, of("t")[0].len() / 108), (3, 4));
+    }
+
+    #[test]
+    fn paint_on_one_face_of_a_wall_is_a_skin_on_that_side() {
+        let s = build(&format!(r#"{{{LEVEL},"walls":[{{"id":"w","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.2,"height":3}}],"data":{{"w":{{"paintExterior":"paint-blue"}}}}}}"#));
+        let parts: Vec<&Item> = s.items.iter().filter(|i| i.id == "w").collect();
+        assert_eq!(parts.len(), 2, "the skin and the wall behind it");
+        let blue = parts.iter().find(|i| i.color.is_some_and(|c| c == 4880578)).expect("a part in the paint's colour");
+        // The skin is on the exterior side (up the plan, toward -z), 4 mm deep.
+        let z: Vec<f32> = s.positions[blue.start as usize * 3..(blue.start + blue.count) as usize * 3].chunks_exact(3).map(|v| v[2]).collect();
+        let (lo, hi) = z.iter().fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+        assert!((lo + 0.1).abs() < 1e-5 && (hi + 0.096).abs() < 1e-5, "{lo} {hi}");
     }
 
     #[test]
