@@ -217,6 +217,127 @@ pub fn roof_breaks(tris: &[f64], a: Point, b: Point) -> Vec<f64> {
     out
 }
 
+/// A block of a stair: a step or a landing, in its flight's own frame (x up
+/// the flight from `origin`, z across it), from the floor up to `top`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StairBlock {
+    pub origin: Point,
+    /// The flight's direction in plan, in radians.
+    pub angle: f64,
+    pub x0: f64,
+    pub x1: f64,
+    pub z0: f64,
+    pub z1: f64,
+    pub top: f64,
+}
+
+impl StairBlock {
+    /// Its four corners in plan.
+    pub fn corners(&self) -> Vec<Point> {
+        let (c, s) = (self.angle.cos(), self.angle.sin());
+        let at = |x: f64, z: f64| Point { x: self.origin.x + x * c - z * s, y: self.origin.y + x * s + z * c };
+        vec![at(self.x0, self.z0), at(self.x1, self.z0), at(self.x1, self.z1), at(self.x0, self.z1)]
+    }
+}
+
+/// A handrail's run: along a flight from `x0` at height `y0` to `x1` at `y1`, `z` to one side.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StairRail {
+    pub origin: Point,
+    pub angle: f64,
+    pub x0: f64,
+    pub x1: f64,
+    pub y0: f64,
+    pub y1: f64,
+    pub z: f64,
+}
+
+/// A stair as blocks and handrail runs. `rise` is the height it climbs.
+pub fn stair_shape(stair: &crate::model::Stair, rise: f64) -> (Vec<StairBlock>, Vec<StairRail>) {
+    let (a, b) = (Point { x: stair.ax, y: stair.ay }, Point { x: stair.bx, y: stair.by });
+    let length = a.distance(b);
+    if length < 0.01 {
+        return (vec![], vec![]);
+    }
+    let n = stair_steps(length, rise).count as usize;
+    let r = rise / n as f64;
+    let w = stair.width;
+    let angle = (b.y - a.y).atan2(b.x - a.x);
+    let half = w / 2.0;
+    let shape = stair.shape.as_deref().unwrap_or("straight");
+    let sign = if stair.turn.as_deref() == Some("left") { -1.0 } else { 1.0 };
+    let in_first = |x: f64, z: f64| Point { x: a.x + x * angle.cos() - z * angle.sin(), y: a.y + x * angle.sin() + z * angle.cos() };
+    let mut blocks = vec![];
+    // The flights, for the handrails: frame, from x at a height to x at a height.
+    let mut flights: Vec<(Point, f64, f64, f64, f64, f64)> = vec![];
+    let step = |origin: Point, angle: f64, x0: f64, x1: f64, k: usize| StairBlock { origin, angle, x0, x1, z0: -half, z1: half, top: (k + 1) as f64 * r };
+    match shape {
+        "landing" if n >= 4 => {
+            // One line of travel, with a landing as deep as the stair is wide in place of the middle step.
+            let at = n / 2 - 1;
+            let deep = w.min(length / 3.0);
+            let going = (length - deep) / (n - 1) as f64;
+            let mut x = 0.0;
+            for k in 0..n {
+                let run = if k == at { deep } else { going };
+                blocks.push(step(a, angle, x, x + run, k));
+                x += run;
+            }
+            let before = at as f64 * going;
+            flights.push((a, angle, 0.0, before, 0.0, at as f64 * r));
+            flights.push((a, angle, before + deep, length, (at + 1) as f64 * r, rise));
+        }
+        "l" | "u" if n >= 4 => {
+            // The first flight runs from a to b; the landing is past b; the second flight leaves it turned.
+            let first = n / 2 - 1; // steps before the landing
+            let going = length / first as f64;
+            for k in 0..first {
+                blocks.push(step(a, angle, k as f64 * going, (k + 1) as f64 * going, k));
+            }
+            flights.push((a, angle, 0.0, length, 0.0, first as f64 * r));
+            let landing_top = (first + 1) as f64 * r;
+            let rest = n - first - 1;
+            if shape == "l" {
+                blocks.push(StairBlock { origin: a, angle, x0: length, x1: length + w, z0: -half, z1: half, top: landing_top });
+                let origin = in_first(length + half, 0.0);
+                let turned = angle + sign * std::f64::consts::FRAC_PI_2;
+                for j in 0..rest {
+                    blocks.push(step(origin, turned, half + j as f64 * going, half + (j + 1) as f64 * going, first + 1 + j));
+                }
+                flights.push((origin, turned, half, half + rest as f64 * going, landing_top, rise));
+            } else {
+                let gap = 0.1;
+                let (z0, z1) = if sign > 0.0 { (-half, half + gap + w) } else { (-half - gap - w, half) };
+                blocks.push(StairBlock { origin: a, angle, x0: length, x1: length + w, z0, z1, top: landing_top });
+                let origin = in_first(length, sign * (w + gap));
+                let back = angle + std::f64::consts::PI;
+                for j in 0..rest {
+                    blocks.push(step(origin, back, j as f64 * going, (j + 1) as f64 * going, first + 1 + j));
+                }
+                flights.push((origin, back, 0.0, rest as f64 * going, landing_top, rise));
+            }
+        }
+        _ => {
+            let going = length / n as f64;
+            for k in 0..n {
+                blocks.push(step(a, angle, k as f64 * going, (k + 1) as f64 * going, k));
+            }
+            flights.push((a, angle, 0.0, length, 0.0, rise));
+        }
+    }
+    let sides: &[f64] = match stair.railings.as_deref() {
+        Some("left") => &[-1.0],
+        Some("right") => &[1.0],
+        Some("both") => &[-1.0, 1.0],
+        _ => &[],
+    };
+    let rails = flights
+        .iter()
+        .flat_map(|&(origin, angle, x0, x1, y0, y1)| sides.iter().map(move |side| StairRail { origin, angle, x0, x1, y0, y1, z: side * (half - 0.04) }))
+        .collect();
+    (blocks, rails)
+}
+
 /// The sloped surfaces of a pitched roof over a boundary, as triangles: nine
 /// numbers each, three corners of (plan x, height above the eaves, plan y).
 /// A rectangle gets a hip roof with a ridge along its longer side; any other
@@ -446,6 +567,26 @@ mod tests {
         let area: f64 = tris.iter().map(|t| polygon_area(&[pts[t[0]], pts[t[1]], pts[t[2]]])).sum();
         assert!((area - 16.0).abs() < 1e-9);
         assert!(delaunay(&pts[..2]).is_empty());
+    }
+
+    #[test]
+    fn stairs_with_landings_and_turns_still_climb_the_whole_rise() {
+        let stair = |shape: Option<&str>| crate::model::Stair {
+            id: "s".into(), level_id: "l".into(), ax: 0.0, ay: 0.0, bx: 3.0, by: 0.0, width: 1.0,
+            shape: shape.map(str::to_string), turn: None, railings: Some("both".into()), material_id: None,
+        };
+        for shape in [None, Some("landing"), Some("l"), Some("u")] {
+            let (blocks, rails) = stair_shape(&stair(shape), 3.0);
+            assert_eq!(blocks.len(), 18, "{shape:?}: one block a riser");
+            let top = blocks.iter().map(|b| b.top).fold(0.0, f64::max);
+            assert!((top - 3.0).abs() < 1e-9, "{shape:?}");
+            assert_eq!(rails.len(), if shape.is_none() { 2 } else { 4 }, "{shape:?}: a rail each side of each flight");
+        }
+        // An L stair's second flight runs square to the first; a U stair's comes back beside it.
+        let far = |shape| stair_shape(&stair(Some(shape)), 3.0).0.iter().flat_map(|b| b.corners()).fold((f64::MIN, f64::MIN), |m, p| (m.0.max(p.x), m.1.max(p.y)));
+        let (l, u) = (far("l"), far("u"));
+        assert!(l.1 > 3.0 && (l.0 - 4.0).abs() < 1e-9, "{l:?}");
+        assert!((u.1 - 1.6).abs() < 1e-9 && (u.0 - 4.0).abs() < 1e-9, "{u:?}");
     }
 
     #[test]

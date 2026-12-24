@@ -1158,26 +1158,42 @@ export class PlanView {
   }
 
   /** A stair: its outline, a line per tread, and an arrow pointing up the flight. */
-  private stair(s: { ax: number; ay: number; bx: number; by: number; width: number; treads: number }, lit: boolean): void {
+  private stair(s: { ax: number; ay: number; bx: number; by: number; width: number; treads: Point[][] | number }, lit: boolean): void {
     const { ctx } = this;
     const [ax, ay] = this.toScreen(s.ax, s.ay);
     const [bx, by] = this.toScreen(s.bx, s.by);
     const length = Math.hypot(bx - ax, by - ay);
     const half = (s.width * this.scale) / 2;
-    ctx.save();
-    ctx.translate(ax, ay);
-    ctx.rotate(Math.atan2(by - ay, bx - ax));
-    ctx.fillStyle = css('--plan-bg');
-    ctx.fillRect(0, -half, length, half * 2);
     ctx.strokeStyle = css(lit ? '--accent' : '--wall');
     ctx.lineWidth = lit ? 1.75 : 1;
     ctx.lineCap = 'butt';
+    if (Array.isArray(s.treads)) {
+      // Every step and landing, as the core laid them out.
+      ctx.fillStyle = css('--plan-bg');
+      ctx.beginPath();
+      for (const tread of s.treads) {
+        tread.forEach((p, i) => {
+          const [x, y] = this.toScreen(p.x, p.y);
+          if (i) ctx.lineTo(x, y);
+          else ctx.moveTo(x, y);
+        });
+        ctx.closePath();
+      }
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(Math.atan2(by - ay, bx - ax));
     ctx.beginPath();
-    ctx.rect(0, -half, length, half * 2);
-    for (let i = 1; i < s.treads; i++) {
-      const x = (length * i) / s.treads;
-      ctx.moveTo(x, -half);
-      ctx.lineTo(x, half);
+    if (!Array.isArray(s.treads)) {
+      // The tool's preview: a straight flight.
+      ctx.rect(0, -half, length, half * 2);
+      for (let i = 1; i < s.treads; i++) {
+        const x = (length * i) / s.treads;
+        ctx.moveTo(x, -half);
+        ctx.lineTo(x, half);
+      }
     }
     // Arrow up the flight.
     ctx.moveTo(4, 0);

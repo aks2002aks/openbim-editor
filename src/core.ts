@@ -96,7 +96,7 @@ export type PlanItem =
   | { t: 'wallBelow'; ax: number; ay: number; bx: number; by: number; thickness: number }
   | { t: 'wall'; id: string; ax: number; ay: number; bx: number; by: number; thickness: number; pattern: string; curtain: boolean; ticks: number[] }
   | { t: 'opening'; id: string; kind: 'door' | 'window'; x: number; y: number; angle: number; width: number; thickness: number; leaves: number; style: string; hingeRight: boolean; flipped: boolean }
-  | { t: 'stair'; id: string; ax: number; ay: number; bx: number; by: number; width: number; treads: number }
+  | { t: 'stair'; id: string; ax: number; ay: number; bx: number; by: number; width: number; treads: Point[][] }
   | { t: 'ramp'; id: string; ax: number; ay: number; bx: number; by: number; width: number }
   | { t: 'railing'; id: string; ax: number; ay: number; bx: number; by: number }
   | { t: 'component'; id: string; x: number; y: number; rotation: number; width: number; depth: number; label: string }

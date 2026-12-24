@@ -247,6 +247,16 @@ pub struct Stair {
     pub bx: f64,
     pub by: f64,
     pub width: f64,
+    /// "landing" (straight, with a landing half way), "l" (a quarter turn) or "u" (a half turn); otherwise one straight flight.
+    /// The line from a to b is the first flight; a turning stair's second flight follows from the landing at b.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<String>,
+    /// Which way an L or U stair turns: "left", otherwise right.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<String>,
+    /// Handrails on its flights: "left", "right" or "both".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub railings: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material_id: Option<String>,
 }

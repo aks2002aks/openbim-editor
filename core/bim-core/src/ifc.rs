@@ -4,7 +4,7 @@
 //! becomes IFC (x, -y): the building reads the same way round seen from above.
 //! Lengths are metres.
 
-use crate::geometry::{component_parts, stair_steps, wall_centre};
+use crate::geometry::{component_parts, wall_centre};
 use crate::library::family;
 use crate::model::{Point, Project};
 
@@ -366,21 +366,26 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             if length < 0.01 {
                 continue;
             }
-            let steps = stair_steps(length, level.height);
-            // The flight's frame: x up the flight from its foot. Each step is a block up to its tread.
-            let frame = w.axis(stair.ax, -stair.ay, 0.0, (stair.bx - stair.ax) / length, -(stair.by - stair.ay) / length);
+            // Each step and landing is a block from the floor up to its tread.
+            let frame = w.axis(0.0, 0.0, 0.0, 1.0, 0.0);
             let stair_placement = w.placement(Some(&storey_placement), &frame);
             let mut blocks: Vec<String> = Vec::new();
-            for k in 0..steps.count {
-                let k = f64::from(k);
-                let profile = w.rectangle((k + 0.5) * steps.going, 0.0, steps.going, stair.width);
-                blocks.push(w.extrude(&profile, (k + 1.0) * steps.riser, None));
+            for k in crate::geometry::stair_shape(stair, level.height).0 {
+                let corners: Vec<(f64, f64)> = k.corners().iter().map(|p| (p.x, -p.y)).collect();
+                let profile = w.outline(&corners);
+                blocks.push(w.extrude(&profile, k.top, None));
             }
             let stair_shape = w.shape(&blocks, "SweptSolid");
             let id = w.guid();
             contained.push(w.add(format!(
-                "IFCSTAIR('{id}',$,{},$,$,{stair_placement},{stair_shape},$,.STRAIGHT_RUN_STAIR.)",
-                text(&format!("Stair {}", i + 1))
+                "IFCSTAIR('{id}',$,{},$,$,{stair_placement},{stair_shape},$,{})",
+                text(&format!("Stair {}", i + 1)),
+                match stair.shape.as_deref() {
+                    Some("landing") => ".TWO_STRAIGHT_RUN_STAIR.",
+                    Some("l") => ".QUARTER_TURN_STAIR.",
+                    Some("u") => ".HALF_TURN_STAIR.",
+                    _ => ".STRAIGHT_RUN_STAIR.",
+                }
             )));
         }
 

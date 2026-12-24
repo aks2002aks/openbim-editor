@@ -5,7 +5,7 @@
 //! line of facts beside it saying whose it is and how to shade it. Triangles
 //! wind counter-clockwise seen from outside.
 
-use crate::geometry::{component_parts, delaunay, offset_polygon, roof_faces, stair_steps, wall_centre};
+use crate::geometry::{component_parts, delaunay, offset_polygon, roof_faces, stair_shape, wall_centre};
 use crate::model::{Kind, Point, Project, Sel, Wall};
 use serde::Serialize;
 
@@ -393,13 +393,27 @@ pub fn scene(project: &Project) -> Scene {
         if a.distance(z) < 0.01 {
             continue;
         }
-        let steps = stair_steps(a.distance(z), level.height);
-        let frame = Frame::along(a, z, level.elevation);
+        let (blocks, rails) = stair_shape(stair, level.height);
         let start = b.mark();
-        for i in 0..steps.count {
-            let i = f64::from(i);
-            // Each step is a block from the floor up to its tread.
-            b.boxed(&frame, i * steps.going, (i + 1.0) * steps.going, 0.0, (i + 1.0) * steps.riser, -stair.width / 2.0, stair.width / 2.0);
+        for k in &blocks {
+            // Each step or landing is a block from the floor up to its tread.
+            b.boxed(&Frame::new(k.origin, level.elevation, k.angle), k.x0, k.x1, 0.0, k.top, k.z0, k.z1);
+        }
+        for rail in &rails {
+            // A handrail 900 above the line of the treads, on posts.
+            let run = rail.x1 - rail.x0;
+            if run < 0.05 {
+                continue;
+            }
+            let mut f = Frame::new(rail.origin, 0.0, rail.angle);
+            f.slope = (rail.y1 - rail.y0) / run;
+            f.base = level.elevation + rail.y0 - rail.x0 * f.slope;
+            b.boxed(&f, rail.x0, rail.x1, 0.85, 0.9, rail.z - 0.025, rail.z + 0.025);
+            let posts = (run.ceil() as u32).max(1);
+            for i in 0..=posts {
+                let x = rail.x0 + (run - 0.04) * f64::from(i) / f64::from(posts);
+                b.boxed(&f, x, x + 0.04, 0.0, 0.85, rail.z - 0.02, rail.z + 0.02);
+            }
         }
         b.item(start, Kind::Stair, &stair.id, &stair.level_id, "structure", true);
     }

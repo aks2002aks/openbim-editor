@@ -1463,7 +1463,33 @@ function stairProps(stair: Stair): HTMLElement[] {
         t.by = t.ay + (t.by - t.ay) * k;
       }),
     ),
-    note(`${count} risers of ${mm(riser)} mm, goings of ${mm(going)} mm. It climbs this level's wall height.`),
+    selectField('Shape', [['', 'Straight'], ['landing', 'Straight with a landing'], ['l', 'L: quarter turn'], ['u', 'U: half turn']], stair.shape ?? '', (v) =>
+      edit((t) => {
+        if (v) t.shape = v as Stair['shape'];
+        else delete t.shape;
+      }),
+    ),
+    ...(stair.shape === 'l' || stair.shape === 'u'
+      ? [
+          selectField('Turns', [['', 'Right'], ['left', 'Left']], stair.turn ?? '', (v) =>
+            edit((t) => {
+              if (v) t.turn = 'left';
+              else delete t.turn;
+            }),
+          ),
+        ]
+      : []),
+    selectField('Railings', [['', 'None'], ['left', 'Left side'], ['right', 'Right side'], ['both', 'Both sides']], stair.railings ?? '', (v) =>
+      edit((t) => {
+        if (v) t.railings = v as Stair['railings'];
+        else delete t.railings;
+      }),
+    ),
+    note(
+      stair.shape === 'l' || stair.shape === 'u'
+        ? `${count} risers of ${mm(riser)} mm. The line drawn is the first flight; the landing and the second flight follow from its top. It climbs this level's wall height.`
+        : `${count} risers of ${mm(riser)} mm, goings of about ${mm(going)} mm. It climbs this level's wall height.`,
+    ),
     deleteButton('Delete stair'),
   ];
 }

@@ -2,7 +2,7 @@
 //! is under the pointer, and where a door would go. The canvas only paints.
 
 use crate::editor::{clamp_offset, Part};
-use crate::geometry::{polygon_area, stair_steps, wall_centre};
+use crate::geometry::{polygon_area, wall_centre};
 use crate::geometry::in_polygon;
 use crate::library::family;
 use crate::model::{Detail, Kind, Point, Project, Sel, Wall};
@@ -26,7 +26,8 @@ pub enum Draw {
     /// A door or window: its centre, its wall's direction in radians and thickness.
     /// `leaves` (1 or 2) and `style` ("swing", "sliding", "fixed") come from its type.
     Opening { id: String, kind: String, x: f64, y: f64, angle: f64, width: f64, thickness: f64, leaves: u8, style: String, hinge_right: bool, flipped: bool },
-    Stair { id: String, ax: f64, ay: f64, bx: f64, by: f64, width: f64, treads: u32 },
+    /// A stair: the outline of each step and landing, and the first flight's line for the arrow.
+    Stair { id: String, ax: f64, ay: f64, bx: f64, by: f64, width: f64, treads: Vec<Vec<Point>> },
     Ramp { id: String, ax: f64, ay: f64, bx: f64, by: f64, width: f64 },
     Railing { id: String, ax: f64, ay: f64, bx: f64, by: f64 },
     Component { id: String, x: f64, y: f64, rotation: f64, width: f64, depth: f64, label: String },
@@ -162,7 +163,7 @@ impl Project {
             });
         }
         for s in self.stairs.iter().filter(|s| here(&s.level_id)) {
-            let treads = stair_steps((s.bx - s.ax).hypot(s.by - s.ay), level.height).count;
+            let treads = crate::geometry::stair_shape(s, level.height).0.iter().map(|b| b.corners()).collect();
             out.push(Draw::Stair { id: s.id.clone(), ax: s.ax, ay: s.ay, bx: s.bx, by: s.by, width: s.width, treads });
         }
         for r in self.ramps.iter().filter(|r| here(&r.level_id)) {
@@ -319,7 +320,8 @@ impl Project {
             return Some(Sel::new(Kind::Wall, &w.id));
         }
         for s in self.stairs.iter().filter(|s| here(&s.level_id)) {
-            if to_segment(p, Point::new(s.ax, s.ay), Point::new(s.bx, s.by)) <= (s.width / 2.0).max(near) {
+            let on_tread = || self.level(level).is_some_and(|l| crate::geometry::stair_shape(s, l.height).0.iter().any(|b| in_polygon(p, &b.corners())));
+            if to_segment(p, Point::new(s.ax, s.ay), Point::new(s.bx, s.by)) <= (s.width / 2.0).max(near) || on_tread() {
                 return Some(Sel::new(Kind::Stair, &s.id));
             }
         }

@@ -132,6 +132,12 @@ export interface Stair {
   bx: number;
   by: number;
   width: number;
+  /** 'landing' (straight with a landing), 'l' (quarter turn) or 'u' (half turn); otherwise one straight flight. */
+  shape?: 'landing' | 'l' | 'u';
+  /** Which way an L or U stair turns: 'left', otherwise right. */
+  turn?: 'left';
+  /** Handrails on its flights. */
+  railings?: 'left' | 'right' | 'both';
   materialId?: string;
 }
 
