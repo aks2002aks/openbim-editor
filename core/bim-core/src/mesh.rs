@@ -1237,6 +1237,13 @@ pub fn scene(project: &Project) -> Scene {
             Some(_) => b.blend(&e.points, &e.top_points(), low, high),
             None => b.prism(&e.points, low, high),
         }
+        // A solid drawn on a tilted work plane is turned with it, about the first edge of its outline.
+        if e.tilt.is_some() && !e.void && e.mass != Some(true) {
+            for v in b.scene.positions[start * 3..].chunks_exact_mut(3) {
+                let t = e.tilt_point([f64::from(v[0]), f64::from(v[1]) - low, f64::from(v[2])]);
+                (v[0], v[1], v[2]) = (t[0] as f32, (low + t[1]) as f32, t[2] as f32);
+            }
+        }
         let role = if e.void { "void" } else if e.mass == Some(true) { "mass" } else { "structure" };
         b.item(start, Kind::Extrusion, &e.id, &e.level_id, role, role == "structure");
     }
@@ -1497,6 +1504,21 @@ mod tests {
         assert!((span(&of("r")[0], 1).1 - (1.0 + 1.0 + 1.5)).abs() < 0.02, "{:?}", span(&of("r")[0], 1));
         // A channel is three plates, a tube four.
         assert_eq!((of("c")[0].len() / 108, of("t")[0].len() / 108), (3, 4));
+    }
+
+    #[test]
+    fn a_solid_on_a_tilted_work_plane_is_turned_about_its_first_edge() {
+        let solid = |more: &str| build(&format!(r#"{{{LEVEL},"extrusions":[{{"id":"x","levelId":"l","points":[{{"x":0,"y":0}},{{"x":4,"y":0}},{{"x":4,"y":2}},{{"x":0,"y":2}}],"start":0,"end":0.2,"void":false{more}}}]}}"#));
+        let volume = |s: &Scene| {
+            s.positions.chunks_exact(9).map(|t| f64::from(t[0] * (t[4] * t[8] - t[5] * t[7]) - t[1] * (t[3] * t[8] - t[5] * t[6]) + t[2] * (t[3] * t[7] - t[4] * t[6])) / 6.0).sum::<f64>().abs()
+        };
+        let (flat, tilted) = (solid(""), solid(r#","tilt":30"#));
+        // The same solid, turned: its far edge is lifted by its 2 m at 30 degrees, its hinge stays where it was.
+        assert!((volume(&flat) - volume(&tilted)).abs() < 1e-4);
+        let base = flat.positions.chunks_exact(3).map(|v| v[1]).fold(f32::MAX, f32::min);
+        let highest = tilted.positions.chunks_exact(3).map(|v| v[1]).fold(f32::MIN, f32::max);
+        assert!((f64::from(highest - base) - (2.0 * 0.5 + 0.2 * 30f64.to_radians().cos())).abs() < 1e-4, "{}", highest - base);
+        assert!(tilted.positions.chunks_exact(3).any(|v| v[0].abs() < 1e-6 && (v[1] - base).abs() < 1e-6 && v[2].abs() < 1e-6));
     }
 
     #[test]

@@ -421,6 +421,8 @@ export interface Extrusion {
   mass?: boolean;
   /** A blend: the top is the outline at this size beside the base, about its middle. */
   taper?: number;
+  /** Its work plane tilted: degrees up from level, hinged on the outline's first edge. */
+  tilt?: number;
 }
 
 /** A section line: the model is cut along it and seen looking to the left of its direction. */

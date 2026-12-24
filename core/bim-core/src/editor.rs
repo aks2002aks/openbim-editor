@@ -1454,7 +1454,7 @@ impl Editor {
     pub fn add_extrusion(&mut self, level: &str, points: Vec<Point>) -> String {
         let id = self.new_id("extrusion");
         self.checkpoint();
-        self.project.extrusions.push(Extrusion { id: id.clone(), level_id: level.into(), points, start: 0.0, end: 1.0, void: false, mass: None, taper: None, material_id: None });
+        self.project.extrusions.push(Extrusion { id: id.clone(), level_id: level.into(), points, start: 0.0, end: 1.0, void: false, mass: None, taper: None, tilt: None, material_id: None });
         id
     }
 

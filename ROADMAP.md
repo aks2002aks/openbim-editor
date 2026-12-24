@@ -71,7 +71,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Door, Window | done | hosted, cut openings, slide along the wall |
 | Door and window types, swing direction, flip | done | project-owned types (name, size, sill, leaves, swing/sliding/fixed) with a type editor; hinge side and flip |
 | Component | done | twenty-four built-in families plus your own, with size, material and identity fields |
-| In-place extrusion (solid and void) | partial | boundary, start and end, material; a blend to a smaller or larger top, in 3D and the IFC export; a void cuts the walls and slabs it passes, in 3D and IFC; a rectangle swept along a model line through its corners (3D and the render only); everything is drawn on a level, with no work planes at other angles |
+| In-place extrusion (solid and void) | done | boundary, start and end, material; a blend to a smaller or larger top, in 3D and the IFC export; a void cuts the walls and slabs it passes, in 3D and IFC; a rectangle swept along a model line through its corners (3D and the render only); a solid's work plane can be tilted about the first edge of its outline, in 3D and the IFC export (voids and masses stay level) |
 | Column (architectural) | done | rectangular |
 | Roof by footprint | done | flat; hip on any outline with hips, valleys and ridges; gable ends chosen edge by edge on any outline; overhang; in 3D and the IFC export |
 | Roof by extrusion, by face; fascia, gutter, soffit | partial | a section pushed along a rectangle (shed, butterfly, barrel vault, or your own points); fascia boards, gutters and a soffit under the overhang (3D only); a flat roof from the top of a mass; no roof on a sloping face |
@@ -86,7 +86,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Room, room separator, room tag | done | click inside walls to place a room at their faces, and it follows those walls when they move; room separation lines; sketch as an alternative; name, department, area, tags |
 | Area and area boundary, colour-fill legends | done | colour fill by name, department or area band, with a legend; areas with a boundary of their own, shown in Area plans only and listed in an Areas schedule |
 | Openings: by face, shaft, wall, vertical, dormer | done | shaft openings through floors, ceilings, flat roofs and the sloping faces of pitched roofs (a skylight or chimney opening), in 3D and the IFC export; empty wall openings (door height or with a sill); a flat-roofed dormer over an opening in a pitched roof (walls standing on the roof, a flat roof on them and a window to the front), in 3D and the render; it is not in the IFC export, and has no gabled form |
-| Reference planes, work planes | partial | named reference planes as guide lines in plan; points snap onto them and onto grid lines; a wall can be kept on a reference plane and follows it; no work planes for drawing off the level |
+| Reference planes, work planes | done | named reference planes as guide lines in plan; points snap onto them and onto grid lines; a wall can be kept on a reference plane and follows it; an in-place solid can be drawn on a work plane tilted about its first edge, and sweeps and extrusions lifted off the level; walls, floors and the other elements are always drawn on a level |
 
 ## Structure tab
 

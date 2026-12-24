@@ -623,11 +623,37 @@ pub struct Extrusion {
     /// the sides running straight between the two.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taper: Option<f64>,
+    /// Its work plane tilted: degrees its sketch is turned up from level, hinged on its outline's first edge,
+    /// the rest of the outline rising. The solid is pushed square to that plane.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tilt: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material_id: Option<String>,
 }
 
 impl Extrusion {
+    /// Where a point of the solid is once its work plane is tilted: given as (plan x, height above the
+    /// solid's foot, plan y), and returned the same way. Unchanged when the plane is level.
+    pub fn tilt_point(&self, p: [f64; 3]) -> [f64; 3] {
+        let Some(angle) = self.tilt.filter(|t| t.abs() > 1e-6 && self.points.len() >= 3) else { return p };
+        let (a, b) = (self.points[0], self.points[1]);
+        let len = a.distance(b);
+        if len < 1e-6 {
+            return p;
+        }
+        // Turned about the first edge, the way that lifts the middle of the outline.
+        let k = [(b.x - a.x) / len, 0.0, (b.y - a.y) / len];
+        let n = self.points.len() as f64;
+        let middle = [self.points.iter().map(|q| q.x).sum::<f64>() / n - a.x, self.points.iter().map(|q| q.y).sum::<f64>() / n - a.y];
+        let way = if k[2] * middle[0] - k[0] * middle[1] >= 0.0 { 1.0 } else { -1.0 };
+        let (sin, cos) = (way * angle.clamp(-89.0, 89.0)).to_radians().sin_cos();
+        let v = [p[0] - a.x, p[1], p[2] - a.y];
+        let cross = [k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]];
+        let along = k[0] * v[0] + k[1] * v[1] + k[2] * v[2];
+        let turned = [0, 1, 2].map(|i| v[i] * cos + cross[i] * sin + k[i] * along * (1.0 - cos));
+        [a.x + turned[0], turned[1], a.y + turned[2]]
+    }
+
     /// Its outline at the top: the base's own, or for a blend the base made smaller or larger about its middle.
     pub fn top_points(&self) -> Vec<Point> {
         self.points_at(1.0)

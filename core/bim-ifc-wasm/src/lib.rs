@@ -280,6 +280,21 @@ mod tests {
     }
 
     #[test]
+    fn a_solid_on_a_tilted_work_plane_is_exported_tilted() {
+        let source = bim_core::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"g","name":"G","elevation":0,"height":3}],
+            "extrusions":[{"id":"x","levelId":"g","points":[{"x":0,"y":0},{"x":4,"y":0},{"x":4,"y":2},{"x":0,"y":2}],"start":0,"end":0.2,"void":false,"tilt":30}]}"#,
+        )
+        .unwrap();
+        let elements = read_elements(&bim_core::ifc::to_ifc(&source, "2026-01-01T00:00:00", 1)).unwrap();
+        let solid = elements.iter().find(|e| e.kind == "IFCBUILDINGELEMENTPROXY").expect("the solid is read back");
+        // Its far edge is lifted by its 2 m at 30 degrees, and its top stands square to the plane above that.
+        let top = solid.points.iter().map(|p| p[2]).fold(f64::MIN, f64::max);
+        assert!((top - (1.0 + 0.2 * 30f64.to_radians().cos())).abs() < 1e-6, "{top}");
+        assert!(solid.points.iter().map(|p| p[2]).fold(f64::MAX, f64::min).abs() < 1e-6);
+    }
+
+    #[test]
     fn a_curved_wall_comes_back_curved() {
         let source = bim_core::parse::parse_project(
             r#"{"version":1,"name":"t","levels":[{"id":"g","name":"G","elevation":0,"height":3}],

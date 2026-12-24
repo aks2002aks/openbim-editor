@@ -685,7 +685,7 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             let profile = w.outline(&corners);
             let frame = w.axis(0.0, 0.0, e.start.min(e.end), 1.0, 0.0);
             let extrusion_placement = w.placement(Some(&storey_placement), &frame);
-            let extrusion_shape = if e.taper.is_some() {
+            let extrusion_shape = if e.taper.is_some() || e.tilt.is_some() {
                 // A blend is written face by face: its base, its top and the sides between them.
                 let (top, height) = (e.top_points(), (e.end - e.start).abs());
                 let n = e.points.len();
@@ -694,6 +694,11 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
                     let j = (i + 1) % n;
                     vec![[e.points[i].x, -e.points[i].y, 0.0], [e.points[j].x, -e.points[j].y, 0.0], [top[j].x, -top[j].y, height], [top[i].x, -top[i].y, height]]
                 }));
+                // On a tilted work plane every corner is turned with it.
+                for c in loops.iter_mut().flatten() {
+                    let t = e.tilt_point([c[0], c[2], -c[1]]);
+                    *c = [t[0], -t[2], t[1]];
+                }
                 let faces: Vec<String> = loops
                     .iter()
                     .map(|corners| {
