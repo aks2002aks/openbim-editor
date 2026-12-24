@@ -2129,6 +2129,74 @@ export function openStructure(store: Store): void {
       el('tr', {}, el('td', { class: 'text', textContent: store.label({ kind: 'column', id: c.id }) ?? 'Column' }), el('td', { textContent: `${Math.round(c.width * 1000)} × ${Math.round(c.depth * 1000)}` }), el('td', { textContent: (load + self).toFixed(1) }), el('td', { textContent: (((load + self) * 1000) / (c.width * c.depth) / 1e6).toFixed(2) })),
     );
   }
+  // Frames: the beams that lie in one line on plan, with the columns under that line, as a frame in that upright plane.
+  const frames = el('table');
+  frames.createTHead().append(el('tr', {}, ...['Member', 'Length (m)', 'Moment at its start (kNm)', 'Greatest in the span (kNm)', 'Moment at its end (kNm)', 'Axial (kN)', 'Shear (kN)'].map((h, i) => el('th', { textContent: h, class: i ? '' : 'text' }))));
+  {
+    const beamsOf = p.members.filter((x) => x.role === 'beam' && Math.hypot(x.bx - x.ax, x.by - x.ay) > 0.1);
+    const taken = new Set<string>();
+    let number = 0;
+    for (const first of beamsOf) {
+      if (taken.has(first.id)) continue;
+      const len = Math.hypot(first.bx - first.ax, first.by - first.ay);
+      const [ux, uy] = [(first.bx - first.ax) / len, (first.by - first.ay) / len];
+      const along = (x: number, y: number) => (x - first.ax) * ux + (y - first.ay) * uy;
+      const off = (x: number, y: number) => Math.abs(-(x - first.ax) * uy + (y - first.ay) * ux);
+      const inLine = beamsOf.filter((m) => !taken.has(m.id) && off(m.ax, m.ay) < 0.05 && off(m.bx, m.by) < 0.05);
+      inLine.forEach((m) => taken.add(m.id));
+      const posts = p.columns.filter((c) => off(c.x, c.y) < 0.3);
+      if (!posts.length) continue;
+      const elevation = (levelId: string) => p.levels.find((l) => l.id === levelId)?.elevation ?? 0;
+      // Nodes in the frame's plane: how far along the line, and how high.
+      const nodes: { s: number; z: number; fix: [boolean, boolean, boolean] }[] = [];
+      const node = (at: number, z: number, reachS = 0.3, reachZ = 0.6) => {
+        const found = nodes.findIndex((n) => Math.abs(n.s - at) < reachS && Math.abs(n.z - z) < reachZ);
+        return found >= 0 ? found : nodes.push({ s: at, z, fix: [false, false, false] }) - 1;
+      };
+      const parts: FrameMember[] = [];
+      const names: string[] = [];
+      for (const c of posts) {
+        const [base, at] = [elevation(c.levelId), along(c.x, c.y)];
+        const [a, b] = [node(at, base, 0.3, 0.05), node(at, base + c.height, 0.3, 0.05)];
+        parts.push({ a, b, e: modulus(material(c.materialId, 'concrete')?.density ?? 2400), area: c.width * c.depth, inertia: (c.width * c.depth ** 3) / 12, load: 0 });
+        names.push(store.label({ kind: 'column', id: c.id }) ?? 'Column');
+      }
+      // A column's foot is built in, unless another column stands under it.
+      parts.forEach((m) => {
+        if (!parts.some((o) => o.b === m.a)) nodes[m.a].fix = [true, true, true];
+      });
+      const tops = nodes.map((n, i) => ({ ...n, i }));
+      for (const m of inLine) {
+        const z = elevation(m.levelId) + (m.offset ?? 0);
+        const [s0, s1] = [along(m.ax, m.ay), along(m.bx, m.by)].sort((x, y) => x - y);
+        // It is cut where it passes over a column, so that the column holds it there.
+        const stops = [s0, ...tops.filter((n) => n.s > s0 + 0.3 && n.s < s1 - 0.3 && Math.abs(n.z - z) < 0.6).map((n) => n.s).sort((x, y) => x - y), s1];
+        const mat = material(m.materialId, 'concrete');
+        const density = mat?.density ?? 2400;
+        const load = ((density * m.width * m.depth * 9.81) / 1000 + Number(p.data?.[m.id]?.load ?? 0)) * 1000;
+        for (let i = 0; i + 1 < stops.length; i++) {
+          const [a, b] = [node(stops[i], z), node(stops[i + 1], z)];
+          if (a === b) continue;
+          parts.push({ a, b, e: modulus(density), area: m.width * m.depth, inertia: (m.width * m.depth ** 3) / 12, load });
+          names.push(`${store.label({ kind: 'member', id: m.id }) ?? 'Beam'}${stops.length > 2 ? `, span ${i + 1}` : ''}`);
+        }
+      }
+      // A beam end that no column holds rests on something else: held in place, free to turn.
+      nodes.forEach((n, i) => {
+        if (parts.filter((m) => m.a === i || m.b === i).length === 1 && !n.fix[2]) n.fix = [true, true, false];
+      });
+      const solved = solveFrame(nodes.map((n) => ({ x: n.s, y: n.z, fix: n.fix })), parts);
+      if (!solved) continue;
+      number++;
+      const body2 = frames.createTBody();
+      body2.append(el('tr', { class: 'group' }, el('td', { class: 'text', textContent: `Frame ${number}: ${inLine.length} beam${inLine.length === 1 ? '' : 's'} and ${posts.length} column${posts.length === 1 ? '' : 's'}; its joints move ${(solved.sway * 1000).toFixed(1)} mm sideways and ${(solved.sag * 1000).toFixed(1)} mm down at most` })));
+      (body2.rows[0].cells[0] as HTMLTableCellElement).colSpan = 7;
+      solved.members.forEach((r, i) => {
+        const kn = (v: number) => (v / 1000).toFixed(1);
+        body2.append(el('tr', {}, el('td', { class: 'text', textContent: names[i] }), el('td', { textContent: r.length.toFixed(2) }), el('td', { textContent: kn(r.start) }), el('td', { textContent: parts[i].load ? kn(r.span) : '' }), el('td', { textContent: kn(r.end) }), el('td', { textContent: kn(r.axial) }), el('td', { textContent: kn(r.shear) })));
+      });
+    }
+  }
   // Reinforcement: main bars along the element, links around it.
   const bars = el('table');
   bars.createTHead().append(el('tr', {}, ...['Element', 'Main bars', 'Bar length (m)', 'Links', 'Steel (kg)'].map((h, i) => el('th', { textContent: h, class: i ? '' : 'text' }))));
@@ -2175,9 +2243,10 @@ export function openStructure(store: Store): void {
   }
   const section = (title: string, table: HTMLTableElement, empty: string) => [el('h4', { textContent: title }), el('div', { class: 'table' }, table.tBodies[0]?.rows.length ? table : el('div', { class: 'empty', textContent: empty }))];
   body.append(
-    el('p', { class: 'note', textContent: 'A first check, not a design: each beam is taken as simply supported between its ends under its own weight and the line load set in Properties; each column carries its own weight and its axial load. Set loads and reinforcement in Properties.' }),
+    el('p', { class: 'note', textContent: 'A first check, not a design. Under Frames, beams that lie in one line with columns under them are solved together as a frame in that upright plane (stiffness method, feet built in, gravity loads only; moments are positive where the member sags). Under Beams, each beam is taken as simply supported between its ends under its own weight and the line load set in Properties; each column carries its own weight and its axial load. Set loads and reinforcement in Properties.' }),
     ...section('Beams', beams, 'No beams in the model.'),
     ...section('Columns', columns, 'No columns in the model.'),
+    ...section('Frames: beams and columns in one line, working together', frames, 'No beam meets a column in its own line, so there is no frame to analyse.'),
     ...section('Reinforcement', bars, 'No reinforcement set. Select a column, beam or wall foundation and give it bars in Properties.'),
   );
   foot.textContent = `${failing ? `${failing} beam${failing === 1 ? ' deflects' : 's deflect'} more than span/250. ` : ''}${steel ? `${steel.toFixed(0)} kg of reinforcement.` : ''}`;
@@ -2426,4 +2495,97 @@ export function openShopDrawings(store: Store, wallId: string, text: (metres: nu
     say(`Saved ${panels.length} shop drawing${panels.length === 1 ? '' : 's'} as SVG.`);
   });
   foot.prepend(save);
+}
+
+/** A member of a plane frame: its two nodes, its stiffness, and a load spread along it, downward, in N/m. */
+export interface FrameMember {
+  a: number;
+  b: number;
+  e: number;
+  area: number;
+  inertia: number;
+  load: number;
+}
+
+/**
+ * Solve a plane frame by the stiffness method. Each node has a place (x along, y up) and which of its
+ * movements are held (along, up, turning). Loads act downward along members. Returns for each member its
+ * length, the bending moment at its start and end and the greatest in its span (positive where it sags,
+ * in Nm), its axial force (positive in compression) and its greatest shear, with the frame's greatest
+ * sideways and downward movement; or null if the frame is not held well enough to stand.
+ */
+export function solveFrame(
+  nodes: { x: number; y: number; fix: [boolean, boolean, boolean] }[],
+  members: FrameMember[],
+): { members: { length: number; start: number; span: number; end: number; axial: number; shear: number }[]; sway: number; sag: number } | null {
+  const n = nodes.length * 3;
+  const K = Array.from({ length: n }, () => new Float64Array(n));
+  const F = new Float64Array(n);
+  const local = members.map((m) => {
+    const [dx, dy] = [nodes[m.b].x - nodes[m.a].x, nodes[m.b].y - nodes[m.a].y];
+    const L = Math.hypot(dx, dy);
+    const [c, s] = [dx / L, dy / L];
+    const [ea, ei] = [(m.e * m.area) / L, m.e * m.inertia];
+    const k = [
+      [ea, 0, 0, -ea, 0, 0],
+      [0, (12 * ei) / L ** 3, (6 * ei) / L ** 2, 0, (-12 * ei) / L ** 3, (6 * ei) / L ** 2],
+      [0, (6 * ei) / L ** 2, (4 * ei) / L, 0, (-6 * ei) / L ** 2, (2 * ei) / L],
+      [-ea, 0, 0, ea, 0, 0],
+      [0, (-12 * ei) / L ** 3, (-6 * ei) / L ** 2, 0, (12 * ei) / L ** 3, (-6 * ei) / L ** 2],
+      [0, (6 * ei) / L ** 2, (2 * ei) / L, 0, (-6 * ei) / L ** 2, (4 * ei) / L],
+    ];
+    // From the frame's axes to the member's own: along it, and square to it.
+    const T = [
+      [c, s, 0, 0, 0, 0],
+      [-s, c, 0, 0, 0, 0],
+      [0, 0, 1, 0, 0, 0],
+      [0, 0, 0, c, s, 0],
+      [0, 0, 0, -s, c, 0],
+      [0, 0, 0, 0, 0, 1],
+    ];
+    // The load is downward: its part square to the member bends it, its part along it presses it.
+    const [across, down] = [-m.load * c, -m.load * s];
+    const held = [(-down * L) / 2, (-across * L) / 2, (-across * L * L) / 12, (-down * L) / 2, (-across * L) / 2, (across * L * L) / 12];
+    const dof = [m.a * 3, m.a * 3 + 1, m.a * 3 + 2, m.b * 3, m.b * 3 + 1, m.b * 3 + 2];
+    for (let i = 0; i < 6; i++) {
+      for (let j = 0; j < 6; j++) {
+        let v = 0;
+        for (let a = 0; a < 6; a++) for (let b = 0; b < 6; b++) v += T[a][i] * k[a][b] * T[b][j];
+        K[dof[i]][dof[j]] += v;
+      }
+      let f = 0;
+      for (let a = 0; a < 6; a++) f += T[a][i] * held[a];
+      F[dof[i]] -= f;
+    }
+    return { L, k, T, held, dof, across };
+  });
+  // Movements that are held are taken out; the rest are solved for.
+  const free = [...Array(n).keys()].filter((i) => !nodes[Math.floor(i / 3)].fix[i % 3]);
+  const A = free.map((i) => [...free.map((j) => K[i][j]), F[i]]);
+  for (let col = 0; col < free.length; col++) {
+    let pivot = col;
+    for (let r = col + 1; r < free.length; r++) if (Math.abs(A[r][col]) > Math.abs(A[pivot][col])) pivot = r;
+    if (Math.abs(A[pivot][col]) < 1e-6) return null;
+    [A[col], A[pivot]] = [A[pivot], A[col]];
+    for (let r = col + 1; r < free.length; r++) {
+      const f = A[r][col] / A[col][col];
+      if (f) for (let j = col; j <= free.length; j++) A[r][j] -= f * A[col][j];
+    }
+  }
+  const d = new Float64Array(n);
+  for (let r = free.length - 1; r >= 0; r--) {
+    let v = A[r][free.length];
+    for (let j = r + 1; j < free.length; j++) v -= A[r][j] * d[free[j]];
+    d[free[r]] = v / A[r][r];
+  }
+  const out = local.map((m) => {
+    const own = m.T.map((row) => row.reduce((t, v, j) => t + v * d[m.dof[j]], 0));
+    const f = m.k.map((row, i) => row.reduce((t, v, j) => t + v * own[j], 0) + m.held[i]);
+    // Sagging moment along it: from its start, with the shear there and the load square to it.
+    const at = (x: number) => -f[2] + f[1] * x + (m.across * x * x) / 2;
+    const peak = m.across ? Math.min(m.L, Math.max(0, -f[1] / m.across)) : 0;
+    return { length: m.L, start: at(0), span: at(peak), end: at(m.L), axial: f[0], shear: Math.max(Math.abs(f[1]), Math.abs(f[4])) };
+  });
+  const moved = (k: number) => Math.max(0, ...nodes.map((_, i) => Math.abs(d[i * 3 + k])));
+  return { members: out, sway: moved(0), sag: moved(1) };
 }
