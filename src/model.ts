@@ -1422,6 +1422,13 @@ export class Store {
   }
 
   /** Add a toposurface from points and the height of each above the level. */
+  /** An elliptical wall on the active level: its long axis from a to b, `short` across. Returns how many walls it is made of. */
+  addEllipseWalls(a: Point, b: Point, short: number): number {
+    const made = this.editor.addEllipseWalls(this.activeLevelId, a.x, a.y, b.x, b.y, short);
+    if (made) this.changed();
+    return made;
+  }
+
   /** Bring the ground inside an outline to one height above the active level. Returns how many toposurfaces changed. */
   gradeGround(outline: Point[], height: number): number {
     const changed = this.editor.gradeGround(this.activeLevelId, Float64Array.from(outline.flatMap((p) => [p.x, p.y])), height);

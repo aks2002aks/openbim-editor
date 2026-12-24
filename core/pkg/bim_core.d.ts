@@ -24,6 +24,11 @@ export class Editor {
      * `kind` is "linear", "radial", "spot" or "angular" (which also needs the end of its second arm).
      */
     addDimensionOf(level: string, kind: string, ax: number, ay: number, bx: number, by: number, cx?: number | null, cy?: number | null): string;
+    /**
+     * A toposurface from `[x, y, height, …]`, three numbers a point.
+     * An elliptical wall round a long axis from (ax, ay) to (bx, by), `short` across. Returns how many walls it is made of.
+     */
+    addEllipseWalls(level: string, ax: number, ay: number, bx: number, by: number, short: number): number;
     addExtrusion(level: string, boundary: Float64Array): string;
     addFooting(level: string, x: number, y: number): string;
     addGrid(ax: number, ay: number, bx: number, by: number): string;
@@ -119,7 +124,6 @@ export class Editor {
     extendWall(wall: string, boundary: string): void;
     flipWall(id: string): void;
     /**
-     * A toposurface from `[x, y, height, …]`, three numbers a point.
      * Grade the ground inside an outline (x, y pairs) to a height above the level. Returns how many toposurfaces changed.
      */
     gradeGround(level: string, xy: Float64Array, height: number): number;
@@ -423,6 +427,7 @@ export interface InitOutput {
     readonly editor_addDetail: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_addDimension: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_addDimensionOf: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => void;
+    readonly editor_addEllipseWalls: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
     readonly editor_addExtrusion: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_addFooting: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_addGrid: (a: number, b: number, c: number, d: number, e: number, f: number) => void;

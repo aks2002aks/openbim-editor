@@ -203,6 +203,23 @@ export class Editor {
         }
     }
     /**
+     * A toposurface from `[x, y, height, …]`, three numbers a point.
+     * An elliptical wall round a long axis from (ax, ay) to (bx, by), `short` across. Returns how many walls it is made of.
+     * @param {string} level
+     * @param {number} ax
+     * @param {number} ay
+     * @param {number} bx
+     * @param {number} by
+     * @param {number} short
+     * @returns {number}
+     */
+    addEllipseWalls(level, ax, ay, bx, by, short) {
+        const ptr0 = passStringToWasm0(level, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.editor_addEllipseWalls(this.__wbg_ptr, ptr0, len0, ax, ay, bx, by, short);
+        return ret >>> 0;
+    }
+    /**
      * @param {string} level
      * @param {Float64Array} boundary
      * @returns {string}
@@ -1223,7 +1240,6 @@ export class Editor {
         wasm.editor_flipWall(this.__wbg_ptr, ptr0, len0);
     }
     /**
-     * A toposurface from `[x, y, height, …]`, three numbers a point.
      * Grade the ground inside an outline (x, y pairs) to a height above the level. Returns how many toposurfaces changed.
      * @param {string} level
      * @param {Float64Array} xy

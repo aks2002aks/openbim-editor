@@ -1459,6 +1459,47 @@ impl Editor {
         Ok(id)
     }
 
+    /// An elliptical wall: twelve curved walls end to end round an ellipse whose long axis runs from `a` to
+    /// `b` and whose short axis is `short` across. Each wall's ends and its middle are on the ellipse.
+    /// One undo step. Returns the walls' ids, or none if the sizes do not make an ellipse.
+    pub fn add_ellipse_walls(&mut self, level: &str, a: Point, b: Point, short: f64) -> Vec<String> {
+        let long = a.distance(b);
+        if long < 0.5 || short < 0.5 || !short.is_finite() {
+            return vec![];
+        }
+        let (cx, cy) = ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+        let (ux, uy) = ((b.x - a.x) / long, (b.y - a.y) / long);
+        let on = |t: f64| {
+            let (x, y) = (long / 2.0 * t.cos(), short / 2.0 * t.sin());
+            Point::new(cx + ux * x - uy * y, cy + uy * x + ux * y)
+        };
+        let (history, before) = (self.undo.len(), self.project.clone());
+        let n = 12;
+        let step = std::f64::consts::TAU / n as f64;
+        let mut ids = vec![];
+        for i in 0..n {
+            let (p, q, middle) = (on(i as f64 * step), on((i + 1) as f64 * step), on((i as f64 + 0.5) * step));
+            let id = self.add_wall(level, p, q, None);
+            // How far the ellipse stands off the straight line between the wall's ends, at its middle.
+            let sagitta = middle.distance(Point::new((p.x + q.x) / 2.0, (p.y + q.y) / 2.0));
+            if let Some(w) = self.project.walls.iter_mut().find(|w| w.id == id) {
+                // To whichever side puts the wall's middle on the ellipse.
+                let there = |w: &Wall| crate::geometry::wall_arc(w).map_or(f64::MAX, |arc| arc.iter().map(|p| p.distance(middle)).fold(f64::MAX, f64::min));
+                w.bulge = Some(sagitta);
+                let one_way = there(w);
+                w.bulge = Some(-sagitta);
+                if one_way < there(w) {
+                    w.bulge = Some(sagitta);
+                }
+            }
+            ids.push(id);
+        }
+        self.undo.truncate(history);
+        self.undo.push(before);
+        self.redo.clear();
+        ids
+    }
+
     /// Grade the ground: inside an outline on a level, bring every toposurface to one height above the level.
     /// Its points inside take that height, and the outline's corners become points of the ground at it, so
     /// that the ground slopes from the outline out to the points beyond. One undo step. Returns how many
@@ -2760,6 +2801,27 @@ mod tests {
         assert!(e.put_family(&family(r#"{"part":1,"field":"x","formula":"width / 2 - gap"}"#)).unwrap_err().contains("gap"));
         assert!(e.put_family(&family(r#"{"part":5,"field":"x","formula":"1"}"#)).is_err());
         assert!(e.put_family(&family(r#"{"part":1,"field":"sx","formula":"leg - 50"}"#)).is_err());
+    }
+
+    #[test]
+    fn an_elliptical_wall_is_twelve_curved_walls_on_the_ellipse() {
+        let mut e = Editor::new("t");
+        let level = e.project.levels[0].id.clone();
+        let ids = e.add_ellipse_walls(&level, Point::new(-4.0, 0.0), Point::new(4.0, 0.0), 5.0);
+        assert_eq!((ids.len(), e.project.walls.len()), (12, 12));
+        // Every point along every wall is on the ellipse, to within a few millimetres.
+        let mut worst = 0.0_f64;
+        for w in &e.project.walls {
+            for p in crate::geometry::wall_arc(w).expect("each is curved") {
+                worst = worst.max(((p.x / 4.0).powi(2) + (p.y / 2.5).powi(2)).sqrt().mul_add(1.0, -1.0).abs() * 2.5);
+            }
+        }
+        assert!(worst < 0.02, "{worst}");
+        // The walls join end to end, and the whole ellipse is one step to undo.
+        assert!(e.project.walls.iter().enumerate().all(|(i, w)| w.b().distance(e.project.walls[(i + 1) % 12].a()) < 1e-9));
+        e.undo();
+        assert!(e.project.walls.is_empty());
+        assert!(e.add_ellipse_walls(&level, Point::new(0.0, 0.0), Point::new(0.1, 0.0), 5.0).is_empty());
     }
 
     #[test]

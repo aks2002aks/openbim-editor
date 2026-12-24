@@ -264,6 +264,11 @@ impl Editor {
         self.inner.add_detail(level, shape, points(boundary))
     }
     /// A toposurface from `[x, y, height, …]`, three numbers a point.
+    /// An elliptical wall round a long axis from (ax, ay) to (bx, by), `short` across. Returns how many walls it is made of.
+    #[wasm_bindgen(js_name = addEllipseWalls)]
+    pub fn add_ellipse_walls(&mut self, level: &str, ax: f64, ay: f64, bx: f64, by: f64, short: f64) -> usize {
+        self.inner.add_ellipse_walls(level, Point::new(ax, ay), Point::new(bx, by), short).len()
+    }
     /// Grade the ground inside an outline (x, y pairs) to a height above the level. Returns how many toposurfaces changed.
     #[wasm_bindgen(js_name = gradeGround)]
     pub fn grade_ground(&mut self, level: &str, xy: &[f64], height: f64) -> usize {

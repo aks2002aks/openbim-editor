@@ -3931,6 +3931,9 @@ function topoProps(x: Topo): HTMLElement[] {
   ];
 }
 
+/** The short axis of an elliptical wall, as last set in Properties. */
+let ellipseShort = 4;
+
 /** The height the ground is graded to, as last set in Properties. */
 let gradeHeight = 0;
 
@@ -3970,6 +3973,14 @@ function detailProps(x: Detail): HTMLElement[] {
   if (x.shape === 'callout') rows.push(textField('View name', x.name ?? 'Callout', (v) => edit((d) => (d.name = v))));
   if (x.shape === 'symbol') {
     rows.push(selectField('Symbol', [['break', 'Break line'], ['centre', 'Centre line'], ['level', 'Level mark'], ['slope', 'Slope arrow'], ['arrow', 'Arrow'], ['steel', 'Detail: steel I section'], ['timber', 'Detail: timber section'], ['block', 'Detail: masonry unit'], ...(store.project.symbols ?? []).map((o) => [`own:${o.id}`, `Yours: ${o.name}`] as [string, string])], x.style ?? 'break', (v) => edit((d) => (d.style = v))));
+  }
+  if (x.shape === 'line' && x.points.length === 2) {
+    // A two-point detail line can be the long axis of an elliptical wall.
+    rows.push(mmField('Elliptical wall: its short axis', ellipseShort, 500, (v) => (ellipseShort = v)));
+    rows.push(linkButton('Make an elliptical wall on this line', () => {
+      const made = store.addEllipseWalls(x.points[0], x.points[1], ellipseShort);
+      status(made ? `Made an elliptical wall of ${made} curved walls, with this line as its long axis. One undo takes it back.` : 'The line or the short axis is too short for an ellipse.', !made);
+    }));
   }
   if (x.shape === 'line') {
     rows.push(selectField('Line style', [['solid', 'Solid'], ['dashed', 'Dashed'], ['centre', 'Centre line']], x.style ?? 'solid', (v) => edit((d) => (d.style = v))));
