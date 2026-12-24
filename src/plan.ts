@@ -16,7 +16,7 @@ type WallTool = 'split' | 'trim' | 'align';
 /** Tools that draw a closed boundary. */
 type AreaTool = SlabKind | 'room' | 'extrusion' | 'shaft' | 'beamsystem' | 'topo' | 'dimangular' | DetailTool;
 /** Tools that draft on the plan: a detail line, a filled region, a masking region, a revision cloud. */
-type DetailTool = 'detail' | 'region' | 'mask' | 'cloud' | 'property' | 'separator' | 'callout' | 'model' | 'refplane' | 'north' | 'insulation' | 'symbol';
+type DetailTool = 'detail' | 'region' | 'mask' | 'cloud' | 'property' | 'subregion' | 'separator' | 'callout' | 'model' | 'refplane' | 'north' | 'insulation' | 'symbol';
 /** Detail tools that draw an open run of lines, not a boundary. */
 const isOpenDetail = (tool: Tool): boolean => tool === 'detail' || tool === 'separator' || tool === 'model' || tool === 'refplane' || tool === 'north' || tool === 'insulation' || tool === 'symbol';
 /** The height the Toposurface tool gives the next point, in metres above the level. */
@@ -25,7 +25,7 @@ export const topoTool = { elevation: 0 };
 export const modifyTool = { copy: true, count: 6, degrees: 360 };
 /** Spacing of the beams the Beam system tool lays, in metres. */
 export const beamSystem = { spacing: 0.6, trussDepth: 1 };
-const isDetail = (tool: Tool): tool is DetailTool => tool === 'detail' || tool === 'region' || tool === 'mask' || tool === 'cloud' || tool === 'property' || tool === 'separator' || tool === 'callout' || tool === 'model' || tool === 'refplane' || tool === 'north' || tool === 'insulation' || tool === 'symbol';
+const isDetail = (tool: Tool): tool is DetailTool => tool === 'detail' || tool === 'region' || tool === 'mask' || tool === 'cloud' || tool === 'property' || tool === 'subregion' || tool === 'separator' || tool === 'callout' || tool === 'model' || tool === 'refplane' || tool === 'north' || tool === 'insulation' || tool === 'symbol';
 export type Tool =
   | 'select' | LineTool | OpeningKind | AreaTool | WallTool
   | 'column' | 'footing' | 'roomauto' | 'spot' | 'coord' | 'radial' | 'text' | 'tag' | 'component' | 'paint';
@@ -1174,7 +1174,7 @@ export class PlanView {
     });
   }
 
-  private detail(shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator' | 'model' | 'refplane' | 'north' | 'insulation' | 'symbol', points: Point[], style: string, lit: boolean): void {
+  private detail(shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'subregion' | 'callout' | 'separator' | 'model' | 'refplane' | 'north' | 'insulation' | 'symbol', points: Point[], style: string, lit: boolean): void {
     const { ctx } = this;
     const screen = points.map((p) => this.toScreen(p.x, p.y));
     const trace = (closed: boolean) => {
@@ -1359,6 +1359,17 @@ export class PlanView {
       trace(false);
       ctx.stroke();
       ctx.setLineDash([]);
+      return;
+    }
+    if (shape === 'subregion') {
+      // An area of the ground with its own surface: a grey wash inside a fine outline.
+      trace(true);
+      ctx.globalAlpha = 0.25;
+      ctx.fillStyle = css('--subregion');
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = css(lit ? '--accent' : '--subregion');
+      ctx.stroke();
       return;
     }
     if (shape === 'property' || shape === 'callout') {

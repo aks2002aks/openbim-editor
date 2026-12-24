@@ -131,6 +131,7 @@ const HINTS: Record<Tool, string> = {
   topo: 'Toposurface: click points on the ground. Each takes the height set in Properties, so change it as you go. Enter or double-click finishes.',
   pad: 'Building pad: sketch its boundary. Set its offset from the level and its thickness in Properties.',
   property: 'Property line: sketch the boundary of the plot; Enter or double-click finishes.',
+  subregion: 'Subregion: sketch an area of the ground that has its own surface, such as a road or paving; Enter or double-click finishes.',
   dimlinear: 'Linear dimension: click two points. It measures across or down the plan, whichever is longer.',
   dimangular: 'Angular dimension: click the corner, then a point on each arm, then press Enter.',
   dimradial: 'Radial dimension: click the centre, then a point on the circle.',
@@ -2313,7 +2314,7 @@ function renderBrowser(): void {
     [branch('Footings', true)],
     onLevel(project.footings).map((t, i) => [`Footing ${i + 1}`, `${lengthText(t.width)} × ${lengthText(t.depth)}`, selection?.id === t.id, () => store.select({ kind: 'footing', id: t.id })]),
   );
-  const DETAIL_NAMES = { symbol: 'Symbol', insulation: 'Insulation', north: 'North arrow', model: 'Model line', refplane: 'Reference plane', separator: 'Room separator', line: 'Detail line', region: 'Filled region', mask: 'Masking region', cloud: 'Revision cloud', property: 'Property line', callout: 'Callout' };
+  const DETAIL_NAMES = { subregion: 'Subregion', symbol: 'Symbol', insulation: 'Insulation', north: 'North arrow', model: 'Model line', refplane: 'Reference plane', separator: 'Room separator', line: 'Detail line', region: 'Filled region', mask: 'Masking region', cloud: 'Revision cloud', property: 'Property line', callout: 'Callout' };
   group(
     [branch('Toposurfaces', true)],
     onLevel(project.topos).map((x, i) => [`Toposurface ${i + 1}`, `${x.points.length} points`, selection?.id === x.id, () => store.select({ kind: 'topo', id: x.id })]),
@@ -2845,6 +2846,7 @@ const KIND_ICONS = {
   topo: 'M2 18l6-7 4 4 4-8 6 11zM2 21h20',
   pad: 'M3 13l9-4 9 4-9 4zM3 13v3l9 4 9-4v-3',
   property: 'M4 5h16v14H4z',
+  subregion: 'M4 18l5-12h6l5 12z',
   region: 'M4 5h16v14H4zM4 13l8-8M4 19L18 5M10 19l10-10',
   mask: 'M4 5h16v14H4z',
   cloud: 'M7 18a4 4 0 01-.5-8A5 5 0 0116 8.5a4 4 0 012 7.5 3 3 0 01-3 2z',
@@ -3633,7 +3635,7 @@ function detailProps(x: Detail): HTMLElement[] {
       }
     }));
   }
-  const what = { symbol: 'A drafting symbol', insulation: 'Batt insulation', north: 'A north arrow', model: 'A model line', refplane: 'A reference plane', separator: 'A room separation line', line: 'A detail line', region: 'A filled region', mask: 'A masking region', cloud: 'A revision cloud', property: 'A property line around a plot', callout: 'A callout' }[x.shape];
+  const what = { subregion: 'A subregion of the ground: where a toposurface is under it, that part is shown as a road or paving in 3D', symbol: 'A drafting symbol', insulation: 'Batt insulation', north: 'A north arrow', model: 'A model line', refplane: 'A reference plane', separator: 'A room separation line', line: 'A detail line', region: 'A filled region', mask: 'A masking region', cloud: 'A revision cloud', property: 'A property line around a plot', callout: 'A callout' }[x.shape];
   const size = x.shape === 'line' ? '' : ` of ${polygonArea(x.points).toFixed(2)} m²`;
   rows.push(note(`${what}${size}. It is drafting on this level's plan: it is not in the 3D view, the schedules or the IFC export. Drag its corners to reshape it.`), deleteButton('Delete'));
   return rows;

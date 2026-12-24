@@ -188,7 +188,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Conceptual mass, mass floors, model by face | partial | an extrusion as a mass, with its mass floors and gross floor area; floors, walls, a curtain system and a flat roof made from the mass on the levels it passes; no free-form masses |
-| Toposolid / toposurface, building pad, property line | partial | toposurface from points with heights (plan with contour lines, 3D, IFC), building pad that cuts the ground in 3D and in the IFC export, property line; no grading or subregions |
+| Toposolid / toposurface, building pad, property line | partial | toposurface from points with heights (plan with contour lines, 3D, IFC), building pad that cuts the ground in 3D and in the IFC export, subregions of the ground with their own surface (a road or paving) in plan and 3D, property line; no grading tools |
 | Site and parking components | done | tree, car, parking space, bench, lamp post, bollard and cycle stand families, beside the toposurface, building pad and property line tools |
 
 ## Collaborate, Analyze, Manage, Add-ins

@@ -231,6 +231,8 @@ export class View3D {
   private massMaterial = new THREE.MeshStandardMaterial({ color: 0x9db4d6, roughness: 0.9, transparent: true, opacity: 0.45, depthWrite: false });
   private rebarMaterial = new THREE.MeshStandardMaterial({ color: 0xb5532a, roughness: 0.6, metalness: 0.3 });
   private topoMaterial = new THREE.MeshStandardMaterial({ color: 0x7d9b62, roughness: 1 });
+  /** A subregion of the ground: a road, a drive or paving. */
+  private roadMaterial = new THREE.MeshStandardMaterial({ color: 0x6b7078, roughness: 0.95 });
   private floorMaterial = new THREE.MeshStandardMaterial({ color: 0x8d949e, roughness: 0.95 });
   private ceilingMaterial = new THREE.MeshStandardMaterial({ color: 0xe9e6df, roughness: 1 });
   private structureMaterial = new THREE.MeshStandardMaterial({ color: 0xb9bdc4, roughness: 0.85 });
@@ -334,6 +336,7 @@ export class View3D {
       glass: this.glassMaterial,
       floor: this.floorMaterial,
       topo: this.topoMaterial,
+      road: this.roadMaterial,
       rebar: this.rebarMaterial,
       roof: this.roofMaterial,
       ceiling: this.ceilingMaterial,

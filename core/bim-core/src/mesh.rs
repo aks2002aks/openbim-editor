@@ -618,12 +618,26 @@ pub fn scene(project: &Project) -> Scene {
         // A building pad cuts the ground under it.
         let (points, heights, triangles) = p.ground(t);
         let at = |i: usize| [points[i].x, level.elevation + heights[i], points[i].y];
-        for [i, j, k] in triangles {
+        // A subregion takes the triangles of the ground inside it, as an element of its own.
+        let regions: Vec<&crate::model::Detail> = p.details.iter().filter(|d| d.shape == "subregion" && d.level_id == t.level_id && d.points.len() >= 3).collect();
+        let inside = |[i, j, k]: &[usize; 3]| {
+            let middle = Point::new((points[*i].x + points[*j].x + points[*k].x) / 3.0, (points[*i].y + points[*j].y + points[*k].y) / 3.0);
+            regions.iter().position(|d| crate::geometry::in_polygon(middle, &d.points))
+        };
+        for [i, j, k] in triangles.iter().filter(|t| inside(t).is_none()) {
             // Seen from above and from below.
-            b.tri(at(i), at(k), at(j));
-            b.tri(at(i), at(j), at(k));
+            b.tri(at(*i), at(*k), at(*j));
+            b.tri(at(*i), at(*j), at(*k));
         }
         b.item(start, Kind::Topo, &t.id, &t.level_id, "topo", true);
+        for (n, region) in regions.iter().enumerate() {
+            let start = b.mark();
+            for [i, j, k] in triangles.iter().filter(|t| inside(t) == Some(n)) {
+                b.tri(at(*i), at(*k), at(*j));
+                b.tri(at(*i), at(*j), at(*k));
+            }
+            b.item(start, Kind::Detail, &region.id, &region.level_id, "road", false);
+        }
     }
 
     for d in p.details.iter().filter(|d| d.shape == "model") {
@@ -1269,6 +1283,23 @@ mod tests {
         assert!((span(&of("r")[0], 1).1 - (1.0 + 1.0 + 1.5)).abs() < 0.02, "{:?}", span(&of("r")[0], 1));
         // A channel is three plates, a tube four.
         assert_eq!((of("c")[0].len() / 108, of("t")[0].len() / 108), (3, 4));
+    }
+
+    #[test]
+    fn a_subregion_takes_its_part_of_the_ground() {
+        let s = build(&format!(
+            r#"{{{LEVEL},"topos":[{{"id":"t","levelId":"l","points":[{{"x":0,"y":0}},{{"x":20,"y":0}},{{"x":20,"y":10}},{{"x":0,"y":10}}],"heights":[0,0,2,2]}}],
+            "details":[{{"id":"road","levelId":"l","shape":"subregion","points":[{{"x":8,"y":0}},{{"x":12,"y":0}},{{"x":12,"y":10}},{{"x":8,"y":10}}]}}]}}"#
+        ));
+        // Flat areas of each, from above only (each triangle is built twice, facing up and down).
+        let area = |id: &str| {
+            let item = s.items.iter().find(|i| i.id == id).unwrap();
+            let v = &s.positions[item.start as usize * 3..(item.start + item.count) as usize * 3];
+            v.chunks_exact(9).map(|t| f64::from(((t[3] - t[0]) * (t[8] - t[2]) - (t[6] - t[0]) * (t[5] - t[2])).abs()) / 2.0).sum::<f64>() / 2.0
+        };
+        assert!((area("road") - 40.0).abs() < 1e-3, "{}", area("road"));
+        assert!((area("t") - 160.0).abs() < 1e-3, "{}", area("t"));
+        assert_eq!(s.items.iter().find(|i| i.id == "road").unwrap().role, "road");
     }
 
     #[test]

@@ -719,7 +719,7 @@ pub struct Topo {
 pub struct Detail {
     pub id: String,
     pub level_id: String,
-    /// "line" (an open run of segments), "region" (filled), "mask" (blanks out what is under it), "cloud" or "property" (a property line).
+    /// "line" (an open run of segments), "region" (filled), "mask" (blanks out what is under it), "cloud", "property" (a property line) or "subregion" (an area of the ground with its own surface, such as a road).
     pub shape: String,
     pub points: Vec<Point>,
     /// Lines: "solid", "dashed" or "centre".
@@ -1579,7 +1579,9 @@ impl Project {
         let pads: Vec<&Vec<Point>> = self.slabs.iter().filter(|s| s.kind == "pad" && s.points.len() >= 3).map(|s| &s.points).collect();
         let mut points = t.points.clone();
         let mut heights: Vec<f64> = (0..t.points.len()).map(|i| t.heights.get(i).copied().unwrap_or(0.0)).collect();
-        for corner in pads.iter().flat_map(|pad| pad.iter()) {
+        // A subregion's corners are points of the ground too, so that its edge is followed.
+        let regions: Vec<&Vec<Point>> = self.details.iter().filter(|d| d.shape == "subregion" && d.level_id == t.level_id && d.points.len() >= 3).map(|d| &d.points).collect();
+        for corner in pads.iter().chain(regions.iter()).flat_map(|pad| pad.iter()) {
             if points.iter().all(|q| q.distance(*corner) > 0.01) {
                 if let Some(h) = crate::plan::topo_height(t, *corner) {
                     points.push(*corner);
