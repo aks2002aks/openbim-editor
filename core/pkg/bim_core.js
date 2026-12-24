@@ -2405,6 +2405,33 @@ export function parseProject(json) {
 }
 
 /**
+ * The line work of a text DXF drawing, for an underlay: the number of drawing entities read, then four
+ * numbers a segment (x1, y1, x2, y2) in metres with y down the screen.
+ * @param {string} text
+ * @returns {Float64Array}
+ */
+export function readDxf(text) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(text, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.readDxf(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        if (r3) {
+            throw takeObject(r2);
+        }
+        var v2 = getArrayF64FromWasm0(r0, r1).slice();
+        wasm.__wbindgen_export3(r0, r1 * 8, 8);
+        return v2;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
  * A regular polygon as `[x, y, …]`: `sides` corners on a circle about the centre through the corner given.
  * @param {number} cx
  * @param {number} cy

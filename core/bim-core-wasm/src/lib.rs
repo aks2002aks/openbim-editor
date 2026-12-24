@@ -645,3 +645,14 @@ impl Scene {
         self.items.clone()
     }
 }
+
+/// The line work of a text DXF drawing, for an underlay: the number of drawing entities read, then four
+/// numbers a segment (x1, y1, x2, y2) in metres with y down the screen.
+#[wasm_bindgen(js_name = readDxf)]
+pub fn read_dxf(text: &str) -> Result<Vec<f64>, JsError> {
+    let drawing = bim_core::dxf::read_dxf(text).map_err(|e| JsError::new(&e))?;
+    let mut out = Vec::with_capacity(1 + drawing.segments.len());
+    out.push(drawing.entities as f64);
+    out.extend(drawing.segments);
+    Ok(out)
+}

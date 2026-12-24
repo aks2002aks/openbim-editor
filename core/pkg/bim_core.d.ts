@@ -310,6 +310,12 @@ export function newProject(level_id: string): string;
 export function parseProject(json: string): string;
 
 /**
+ * The line work of a text DXF drawing, for an underlay: the number of drawing entities read, then four
+ * numbers a segment (x1, y1, x2, y2) in metres with y down the screen.
+ */
+export function readDxf(text: string): Float64Array;
+
+/**
  * A regular polygon as `[x, y, …]`: `sides` corners on a circle about the centre through the corner given.
  */
 export function regularPolygon(cx: number, cy: number, px: number, py: number, sides: number): Float64Array;
@@ -452,6 +458,7 @@ export interface InitOutput {
     readonly library: (a: number) => void;
     readonly newProject: (a: number, b: number, c: number) => void;
     readonly parseProject: (a: number, b: number, c: number) => void;
+    readonly readDxf: (a: number, b: number, c: number) => void;
     readonly regularPolygon: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly roofTriangles: (a: number, b: number, c: number, d: number) => void;
     readonly scene_items: (a: number, b: number) => void;
