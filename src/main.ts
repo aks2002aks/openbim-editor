@@ -2921,6 +2921,27 @@ function stairProps(stair: Stair): HTMLElement[] {
         else delete t.shape;
       }),
     ),
+    // Sketched flight by flight: each new flight leaves the end of the last, with a landing at the turn.
+    ...(() => {
+      const corners = [{ x: stair.ax, y: stair.ay }, { x: stair.bx, y: stair.by }, ...(stair.path ?? [])];
+      const [p, q] = [corners[corners.length - 2], corners[corners.length - 1]];
+      const d = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+      const [ux, uy] = [(q.x - p.x) / d, (q.y - p.y) / d];
+      const add = (dx: number, dy: number) => () => edit((t) => (t.path = [...(t.path ?? []), { x: q.x + dx * 2, y: q.y + dy * 2 }]));
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.append(linkButton('Add a flight to the left', add(uy, -ux)), linkButton('to the right', add(-uy, ux)));
+      return [
+        row,
+        ...(stair.path?.length
+          ? [
+              mmField('Last flight, corner to end', d, 300, (v) => edit((t) => (t.path = [...(t.path ?? []).slice(0, -1), { x: p.x + ux * v, y: p.y + uy * v }]))),
+              linkButton('Remove the last flight', () => edit((t) => (t.path!.length > 1 ? (t.path = t.path!.slice(0, -1)) : delete t.path))),
+              note(`Sketched in ${corners.length - 1} flights, with a landing at each turn; the Shape above is not used while it has added flights.`),
+            ]
+          : []),
+      ];
+    })(),
     ...(stair.shape === 'l' || stair.shape === 'u'
       ? [
           selectField('Turns', [['', 'Right'], ['left', 'Left']], stair.turn ?? '', (v) =>

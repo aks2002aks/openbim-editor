@@ -451,7 +451,7 @@ impl Editor {
     pub fn add_stair(&mut self, level: &str, a: Point, b: Point) -> String {
         let id = self.new_id("stair");
         self.checkpoint();
-        self.project.stairs.push(Stair { id: id.clone(), level_id: level.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, width: 1.0, shape: None, turn: None, railings: None, material_id: None });
+        self.project.stairs.push(Stair { id: id.clone(), level_id: level.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, width: 1.0, shape: None, path: None, turn: None, railings: None, material_id: None });
         id
     }
 

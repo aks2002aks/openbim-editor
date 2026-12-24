@@ -152,6 +152,8 @@ export interface Column {
 export interface Stair {
   id: string;
   levelId: string;
+  /** A stair sketched flight by flight: the corners it goes on to after its first flight, a landing at each. */
+  path?: Point[];
   ax: number;
   ay: number;
   bx: number;

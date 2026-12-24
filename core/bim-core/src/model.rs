@@ -293,6 +293,10 @@ pub struct Stair {
     /// The line from a to b is the first flight; a turning stair's second flight follows from the landing at b.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shape: Option<String>,
+    /// A stair sketched flight by flight: the corners it goes on to after b, each flight joined to the next
+    /// by a landing. With this, `shape` and `turn` are not used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<Vec<Point>>,
     /// Which way an L or U stair turns: "left", otherwise right.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn: Option<String>,
