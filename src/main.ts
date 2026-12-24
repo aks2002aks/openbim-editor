@@ -276,6 +276,8 @@ function openView(id: ViewId): void {
   activeView = id;
   const levelId = id === '3d' || id === 'schedule' || id === 'sheet' ? null : id.slice(5);
   if (levelId && levelId !== store.activeLevelId) {
+    // Another level's plan is not the drafting view that was shown.
+    enterDrafting('');
     lastLevelId = levelId;
     store.setActiveLevel(levelId); // renders
   } else render();
@@ -572,7 +574,8 @@ $('save-plan-view').addEventListener('click', () => {
   const id = `view-${Date.now().toString(36)}`;
   store.putPlanViews([...list, { id, name, levelId: store.activeLevelId, kind: planType.value, detail: view.detail, cutHeight: view.cutHeight, colourFill: view.colourFill, hidden: [...view.planHidden], ...(planScale ? { scale: planScale } : {}) }]);
   currentPlanView = id;
-  status(`Kept as "${name}" under Floor Plans in the Project Browser. Click it there to come back to this plan as it is now.`);
+  enterDrafting(planType.value === 'drafting' ? id : '');
+  status(planType.value === 'drafting' ? `Kept as "${name}". It is a drafting view: lines, regions, text and dimensions drawn in it now belong to it and show nowhere else.` : `Kept as "${name}" under Floor Plans in the Project Browser. Click it there to come back to this plan as it is now.`);
 });
 /** Show a kept plan view: its level, as its kind of plan, with what it shows. */
 function showPlanView(id: string): void {
@@ -591,14 +594,40 @@ function showPlanView(id: string): void {
     plan.setPaperScale(saved.scale);
   }
   currentPlanView = id;
+  enterDrafting(saved.kind === 'drafting' ? id : '');
   view.changed();
   render();
-  status(`${saved.name}. Shift-click it in the Project Browser to remove it.`);
+  status(saved.kind === 'drafting' ? `${saved.name}: a drafting view. What is drawn here belongs to it. Shift-click it in the Project Browser to remove it.` : `${saved.name}. Shift-click it in the Project Browser to remove it.`);
 }
+/** The drafting elements there were when the drafting view was entered or last changed, so that new ones are known. */
+let draftingKnown = new Set<string>();
+const draftingIds = (): NonNullable<Selection>[] => {
+  const p = store.project;
+  const on = <T extends { id: string; levelId?: string }>(list: T[] | undefined, kind: NonNullable<Selection>['kind']) => (list ?? []).filter((x) => x.levelId === undefined || x.levelId === store.activeLevelId).map((x) => ({ kind, id: x.id }));
+  return [...on(p.details, 'detail'), ...on(p.texts, 'text'), ...on(p.dimensions, 'dimension')];
+};
+/** Show a kept drafting view (or with '', leave it): only its own drafting is shown, and what is drawn joins it. */
+function enterDrafting(id: string): void {
+  view.draftingView = id;
+  draftingKnown = new Set(draftingIds().map((s) => s.id));
+}
+// What is drawn while a drafting view is shown belongs to that view.
+store.subscribe(() => {
+  if (!view.draftingView) return;
+  const made = draftingIds().filter((s) => !draftingKnown.has(s.id));
+  draftingKnown = new Set(draftingIds().map((s) => s.id));
+  if (made.length) store.setViewOf(made, view.draftingView);
+});
 // Areas with their own boundary show in Area plans only, from the start.
 view.planHidden.add('areaplan');
 planType.addEventListener('change', () => {
   const [, name, hidden] = PLAN_TYPES.find(([id]) => id === planType.value)!;
+  enterDrafting('');
+  if (planType.value === 'drafting') {
+    view.planHidden = new Set(hidden);
+    view.changed();
+    return status('Drafting view: press + View to keep it under a name. Lines, regions, text and dimensions drawn in it then belong to it, and the model is not shown.');
+  }
   view.planHidden = new Set(hidden);
   // An area plan is about the rooms: it colours them.
   view.colourFill = planType.value === 'area' ? 'name' : '';

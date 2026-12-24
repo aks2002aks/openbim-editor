@@ -923,7 +923,7 @@ pub struct PlanView {
     pub id: String,
     pub name: String,
     pub level_id: String,
-    /// "floor", "ceiling", "structural", "area" or "services".
+    /// "floor", "ceiling", "structural", "area", "services" or "drafting" (a view of its own drafting only).
     pub kind: String,
     /// "coarse", "medium" or "fine".
     #[serde(default)]

@@ -1143,6 +1143,13 @@ export class Store {
     this.changed();
   }
 
+  /** Mark drafting as belonging to one kept view only, so that it shows there and nowhere else. */
+  setViewOf(sels: NonNullable<Selection>[], viewId: string): void {
+    if (!sels.length) return;
+    this.editor.setData(JSON.stringify(sels), 'view', JSON.stringify(viewId));
+    this.changed();
+  }
+
   /** Set a piece of engineering data on everything selected; null clears it. Throws if it does not fit. */
   setData(key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar', value: unknown): void {
     if (!this.selection) return;

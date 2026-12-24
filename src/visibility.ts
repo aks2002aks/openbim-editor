@@ -32,6 +32,8 @@ export const PLAN_TYPES: [id: string, name: string, hidden: string[]][] = [
   ['structural', 'Structural plan', ['door', 'window', 'room', 'ceiling', 'roof', 'component', 'services', 'railing', 'tag', 'text', 'underlay', 'areaplan']],
   ['area', 'Area plan', ['door', 'window', 'floor', 'ceiling', 'roof', 'column', 'stair', 'ramp', 'railing', 'component', 'structure', 'services', 'underlay', 'topo', 'pad', 'shaft', 'extrusion']],
   ['services', 'Services plan', ['room', 'ceiling', 'roof', 'component', 'railing', 'structure', 'underlay', 'areaplan']],
+  // A drafting view shows none of the model: only the drafting made in it, once it is kept under a name.
+  ['drafting', 'Drafting view', []],
 ];
 
 export class ViewSettings {
@@ -89,6 +91,18 @@ export class ViewSettings {
 
   /** The design option the views show, or '' for the first. */
   option = '';
+
+  /** The kept drafting view being shown, by its id; empty in every other view. */
+  draftingView = '';
+
+  /**
+   * Whether something is left out because of the view it belongs to: drafting made in a drafting view shows
+   * there only, and a drafting view shows nothing else. `id` is null for what belongs to no element.
+   */
+  inOtherView(p: Project, id: string | null): boolean {
+    const own = id ? (p.data?.[id] as { view?: string } | undefined)?.view : undefined;
+    return this.draftingView ? own !== this.draftingView : !!own;
+  }
 
   /** Whether an element is left out of the views because it belongs to a design option other than the one shown. */
   inOtherOption(p: Project, id: string): boolean {
