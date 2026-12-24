@@ -227,6 +227,54 @@ export function toIfc(project: Project): string {
         );
       });
 
+    project.railings
+      .filter((r) => r.levelId === level.id)
+      .forEach((railing, i) => {
+        const length = Math.hypot(railing.bx - railing.ax, railing.by - railing.ay);
+        if (length < 0.01) return;
+        const railingPlacement = placement(
+          storeyPlacement,
+          axis(railing.ax, -railing.ay, 0, (railing.bx - railing.ax) / length, -(railing.by - railing.ay) / length),
+        );
+        // Posts no more than a metre apart, then the top rail lying along them.
+        const parts: string[] = [];
+        const posts = Math.max(1, Math.ceil(length));
+        for (let k = 0; k <= posts; k++) parts.push(extrude(rectangle((length * k) / posts, 0, 0.05, 0.05), railing.height));
+        parts.push(
+          add(`IFCEXTRUDEDAREASOLID(${rectangle(length / 2, 0, length, 0.05)},${axis(0, 0, railing.height - 0.05)},${up},${num(0.05)})`),
+        );
+        contained.push(
+          add(
+            `IFCRAILING('${guid()}',$,${str(`Railing ${i + 1}`)},$,$,${railingPlacement},` +
+              `${shape(parts.join(','), 'SweptSolid')},$,.HANDRAIL.)`,
+          ),
+        );
+      });
+
+    project.ramps
+      .filter((r) => r.levelId === level.id)
+      .forEach((ramp, i) => {
+        const length = Math.hypot(ramp.bx - ramp.ax, ramp.by - ramp.ay);
+        if (length < 0.01) return;
+        const rampPlacement = placement(
+          storeyPlacement,
+          axis(ramp.ax, -ramp.ay, 0, (ramp.bx - ramp.ax) / length, -(ramp.by - ramp.ay) / length),
+        );
+        // The side view of the ramp (a triangle: run by rise) pushed across its width.
+        const corners = [point(0, 0), point(length, 0), point(length, ramp.rise)];
+        const profile = add(`IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,${add(`IFCPOLYLINE(${list([...corners, corners[0]])})`)})`);
+        const across = add(
+          `IFCAXIS2PLACEMENT3D(${point(0, ramp.width / 2, 0)},${direction(0, -1, 0)},${direction(1, 0, 0)})`,
+        );
+        const solid = add(`IFCEXTRUDEDAREASOLID(${profile},${across},${up},${num(ramp.width)})`);
+        contained.push(
+          add(
+            `IFCRAMP('${guid()}',$,${str(`Ramp ${i + 1}`)},$,$,${rampPlacement},` +
+              `${shape(solid, 'SweptSolid')},$,.STRAIGHT_RUN_RAMP.)`,
+          ),
+        );
+      });
+
     // Rooms are spaces: parts of the storey, not things contained in it.
     const spaces = project.rooms
       .filter((r) => r.levelId === level.id)

@@ -115,6 +115,29 @@ export interface Grid {
   by: number;
 }
 
+/** A railing along a line: posts and a top rail. */
+export interface Railing {
+  id: string;
+  levelId: string;
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  height: number;
+}
+
+/** A straight ramp from its foot up to its top, climbing `rise` metres. */
+export interface Ramp {
+  id: string;
+  levelId: string;
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  width: number;
+  rise: number;
+}
+
 /** A dimension between two points, its line drawn `offset` metres to one side. */
 export interface Dimension {
   id: string;
@@ -165,11 +188,13 @@ export interface Project {
   dimensions: Dimension[];
   texts: TextNote[];
   tags: Tag[];
+  railings: Railing[];
+  ramps: Ramp[];
 }
 
 export type SelectionKind =
   | 'wall' | 'opening' | 'slab' | 'column' | 'stair' | 'room' | 'grid'
-  | 'dimension' | 'text' | 'tag';
+  | 'dimension' | 'text' | 'tag' | 'railing' | 'ramp';
 export type Selection = { kind: SelectionKind; id: string } | null;
 
 /** Where each kind of element is kept in the project. */
@@ -184,6 +209,8 @@ const LISTS = {
   dimension: 'dimensions',
   text: 'texts',
   tag: 'tags',
+  railing: 'railings',
+  ramp: 'ramps',
 } as const satisfies Record<SelectionKind, keyof Project>;
 
 /** Area of a boundary in square metres. */
@@ -229,6 +256,8 @@ export function emptyProject(): Project {
     dimensions: [],
     texts: [],
     tags: [],
+    railings: [],
+    ramps: [],
   };
 }
 
@@ -277,7 +306,7 @@ export function parseProject(data: unknown): Project {
     if (!ok) throw new Error('The project has a damaged floor or roof.');
   }
   // Projects saved before these existed have none.
-  for (const key of ['columns', 'stairs', 'rooms', 'grids', 'dimensions', 'texts', 'tags'] as const) {
+  for (const key of ['columns', 'stairs', 'rooms', 'grids', 'dimensions', 'texts', 'tags', 'railings', 'ramps'] as const) {
     if (p[key] === undefined) (p[key] as unknown[]) = [];
     if (!Array.isArray(p[key])) throw new Error(`The project has damaged ${key}.`);
   }
@@ -292,7 +321,9 @@ export function parseProject(data: unknown): Project {
     p.grids.every((g) => typeof g.label === 'string' && [g.ax, g.ay, g.bx, g.by].every(num)) &&
     p.dimensions.every((d) => onLevel(d) && [d.ax, d.ay, d.bx, d.by, d.offset].every(num)) &&
     p.texts.every((t) => onLevel(t) && typeof t.text === 'string' && [t.x, t.y, t.size].every(num)) &&
-    p.tags.every((t) => onLevel(t) && typeof t.target?.id === 'string' && [t.x, t.y].every(num));
+    p.tags.every((t) => onLevel(t) && typeof t.target?.id === 'string' && [t.x, t.y].every(num)) &&
+    p.railings.every((r) => onLevel(r) && [r.ax, r.ay, r.bx, r.by, r.height].every(num)) &&
+    p.ramps.every((r) => onLevel(r) && [r.ax, r.ay, r.bx, r.by, r.width, r.rise].every(num));
   if (!fine) throw new Error('The project has a damaged column, stair, room, grid or annotation.');
   return p;
 }
@@ -408,6 +439,37 @@ export function duplicateElement(p: Project, sel: NonNullable<Selection>, dx: nu
   return made;
 }
 
+/** An element of the project by selection, or undefined if it is gone. */
+export function findElement(p: Project, sel: NonNullable<Selection>): { id: string } | undefined {
+  return (p[LISTS[sel.kind]] as { id: string }[]).find((x) => x.id === sel.id);
+}
+
+/**
+ * Cut a wall in two, `distance` metres from its start. Its doors and windows
+ * stay with the half they are in. Returns the new second half, or null if the
+ * cut is too near an end.
+ */
+export function splitWall(p: Project, wallId: string, distance: number): Wall | null {
+  const wall = p.walls.find((w) => w.id === wallId);
+  if (!wall) return null;
+  const length = wallLength(wall);
+  if (distance < 0.05 || distance > length - 0.05) return null;
+  const t = distance / length;
+  const mid = { x: wall.ax + (wall.bx - wall.ax) * t, y: wall.ay + (wall.by - wall.ay) * t };
+  const second: Wall = { ...wall, id: newId('wall'), ax: mid.x, ay: mid.y };
+  wall.bx = mid.x;
+  wall.by = mid.y;
+  p.walls.push(second);
+  for (const o of p.openings) {
+    if (o.wallId !== wallId) continue;
+    if (o.offset > distance) {
+      o.wallId = second.id;
+      o.offset = clampOffset(second, o.offset - distance, o.width);
+    } else o.offset = clampOffset(wall, o.offset, o.width);
+  }
+  return second;
+}
+
 /** Keep an opening inside its wall. */
 export function clampOffset(wall: Wall, offset: number, width: number): number {
   const length = wallLength(wall);
@@ -419,7 +481,9 @@ export function clampOffset(wall: Wall, offset: number, width: number): number {
 export class Store {
   project: Project;
   activeLevelId: string;
+  /** The selected element: the one Properties shows. More may be selected with it, in `others`. */
   selection: Selection = null;
+  others: NonNullable<Selection>[] = [];
   private undoStack: string[] = [];
   private redoStack: string[] = [];
   private listeners = new Set<() => void>();
@@ -512,20 +576,54 @@ export class Store {
     if (!project.levels.some((l) => l.id === this.activeLevelId)) {
       this.activeLevelId = project.levels[0].id;
     }
-    const sel = this.selection;
-    const list: { id: string }[] = sel ? project[LISTS[sel.kind]] : [];
-    if (sel && !list.some((x) => x.id === sel.id)) this.selection = null;
+    this.others = this.others.filter((s) => findElement(project, s));
+    if (this.selection && !findElement(project, this.selection)) {
+      this.selection = this.others.shift() ?? null;
+    }
     this.changed(true);
   }
 
-  select(selection: Selection): void {
-    this.selection = selection;
+  /**
+   * Select an element (null clears). With `add`, the element joins the
+   * selection, or leaves it if it was already in.
+   */
+  select(selection: Selection, add = false): void {
+    const same = (a: Selection, b: Selection) => !!a && !!b && a.kind === b.kind && a.id === b.id;
+    if (!add || !selection || !this.selection) {
+      this.selection = selection;
+      this.others = [];
+    } else if (same(this.selection, selection)) {
+      this.selection = this.others.shift() ?? null;
+    } else if (this.others.some((s) => same(s, selection))) {
+      this.others = this.others.filter((s) => !same(s, selection));
+    } else {
+      // The newest pick is the one Properties shows.
+      this.others.push(this.selection);
+      this.selection = selection;
+    }
     this.changed(false);
+  }
+
+  /** Select several elements at once; the first is the one Properties shows. */
+  selectMany(list: NonNullable<Selection>[]): void {
+    this.selection = list[0] ?? null;
+    this.others = list.slice(1);
+    this.changed(false);
+  }
+
+  /** Everything selected. */
+  get allSelected(): NonNullable<Selection>[] {
+    return this.selection ? [this.selection, ...this.others] : [];
+  }
+
+  isSelected(id: string): boolean {
+    return this.selection?.id === id || this.others.some((s) => s.id === id);
   }
 
   setActiveLevel(id: string): void {
     this.activeLevelId = id;
     this.selection = null;
+    this.others = [];
     this.changed(false);
   }
 
@@ -557,36 +655,76 @@ export class Store {
     return (list.find((x) => x.id === sel.id) as Project[(typeof LISTS)[K]][number]) ?? null;
   }
 
-  /** Copy the selected element, moved by (dx, dy), and select the copy. */
+  /** Copy what is selected, moved by (dx, dy), and select the copies. */
   duplicateSelection(dx = 0.5, dy = 0.5): void {
-    const sel = this.selection;
-    if (!sel) return;
-    let made: Selection = null;
-    this.edit((p) => (made = duplicateElement(p, sel, dx, dy)));
-    if (made) this.select(made);
+    const all = this.allSelected;
+    if (!all.length) return;
+    const made: NonNullable<Selection>[] = [];
+    this.edit((p) => {
+      for (const sel of all) {
+        const copy = duplicateElement(p, sel, dx, dy);
+        if (copy) made.push(copy);
+      }
+    });
+    this.selectMany(made);
   }
 
-  /** Make `count` copies of the selected element in a row, each (dx, dy) from the last. */
+  /** Make `count` copies of what is selected in a row, each (dx, dy) from the last. */
   arraySelection(count: number, dx: number, dy: number): void {
-    const sel = this.selection;
-    if (!sel) return;
+    const all = this.allSelected;
+    if (!all.length) return;
     this.edit((p) => {
-      for (let i = 1; i <= count; i++) duplicateElement(p, sel, dx * i, dy * i);
+      for (const sel of all) for (let i = 1; i <= count; i++) duplicateElement(p, sel, dx * i, dy * i);
     });
   }
 
-  /** Turn or flip the selected element about its own middle. */
+  /** Turn or flip what is selected about its middle (the middle of the group, for several). */
   transformSelection(how: 'rotate' | 'mirror-x' | 'mirror-y'): void {
-    const sel = this.selection;
-    const c = sel && elementAnchor(this.project, sel);
-    if (!sel || !c) return;
+    const all = this.allSelected;
+    const anchors = all.map((sel) => elementAnchor(this.project, sel)).filter((q): q is Point => !!q);
+    if (!anchors.length) return;
+    const c = {
+      x: anchors.reduce((sum, q) => sum + q.x, 0) / anchors.length,
+      y: anchors.reduce((sum, q) => sum + q.y, 0) / anchors.length,
+    };
     const f = {
       // A quarter turn clockwise as seen in plan.
       rotate: (q: Point) => ({ x: c.x - (q.y - c.y), y: c.y + (q.x - c.x) }),
       'mirror-x': (q: Point) => ({ x: 2 * c.x - q.x, y: q.y }),
       'mirror-y': (q: Point) => ({ x: q.x, y: 2 * c.y - q.y }),
     }[how];
-    this.edit((p) => transformElement(p, sel, f, how === 'rotate'));
+    this.edit((p) => {
+      for (const sel of all) transformElement(p, sel, f, how === 'rotate');
+    });
+  }
+
+  /** Copy the selected lines (walls, railings and the like) `distance` metres to one side. */
+  offsetSelection(distance: number): number {
+    const made: NonNullable<Selection>[] = [];
+    const all = this.allSelected;
+    this.edit((p) => {
+      for (const sel of all) {
+        const line = findElement(p, sel) as { ax?: number; ay?: number; bx?: number; by?: number } | undefined;
+        if (!line || line.ax === undefined) continue;
+        const len = Math.hypot(line.bx! - line.ax, line.by! - line.ay!) || 1;
+        // To the left of the line's direction, as drawn in plan.
+        const copy = duplicateElement(p, sel, ((line.by! - line.ay!) / len) * distance, (-(line.bx! - line.ax) / len) * distance);
+        if (copy) made.push(copy);
+      }
+    });
+    if (made.length) this.selectMany(made);
+    else this.undo();
+    return made.length;
+  }
+
+  addRailing(ax: number, ay: number, bx: number, by: number): void {
+    const levelId = this.activeLevelId;
+    this.edit((p) => p.railings.push({ id: newId('railing'), levelId, ax, ay, bx, by, height: 1 }));
+  }
+
+  addRamp(ax: number, ay: number, bx: number, by: number): void {
+    const levelId = this.activeLevelId;
+    this.edit((p) => p.ramps.push({ id: newId('ramp'), levelId, ax, ay, bx, by, width: 1.2, rise: 0.45 }));
   }
 
   addDimension(ax: number, ay: number, bx: number, by: number): void {
@@ -687,17 +825,17 @@ export class Store {
     );
   }
 
+  /** Delete everything selected, as one undoable step. */
   deleteSelection(): void {
-    const sel = this.selection;
-    if (!sel) return;
+    const all = this.allSelected;
+    if (!all.length) return;
     this.selection = null;
+    this.others = [];
     this.edit((p) => {
-      if (sel.kind === 'wall') {
-        p.walls = p.walls.filter((w) => w.id !== sel.id);
-        p.openings = p.openings.filter((o) => o.wallId !== sel.id);
-      } else {
+      for (const sel of all) {
         const key = LISTS[sel.kind];
         (p[key] as { id: string }[]) = (p[key] as { id: string }[]).filter((x) => x.id !== sel.id);
+        if (sel.kind === 'wall') p.openings = p.openings.filter((o) => o.wallId !== sel.id);
       }
       // A tag goes with the element it names.
       p.tags = p.tags.filter((t) => elementAnchor(p, t.target) !== null);

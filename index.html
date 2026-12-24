@@ -62,6 +62,8 @@
         <div class="group">
           <div class="tools">
             <button class="tool" data-tool="stair" title="Stair (S): click the foot, then the top"><svg viewBox="0 0 24 24"><path d="M3 20h4v-4h4v-4h4V8h4V4h2" /></svg><span>Stair</span></button>
+            <button class="tool" data-tool="railing" title="Railing: click along its path"><svg viewBox="0 0 24 24"><path d="M3 8h18M3 13h18M5 8v11M12 8v11M19 8v11" /></svg><span>Railing</span></button>
+            <button class="tool" data-tool="ramp" title="Ramp: click the foot, then the top"><svg viewBox="0 0 24 24"><path d="M3 19h18V7zM8 19v-3M13 19v-6M18 19V9" /></svg><span>Ramp</span></button>
           </div>
           <div class="caption">Circulation</div>
         </div>
@@ -150,6 +152,18 @@
         </div>
         <div class="group">
           <div class="tools">
+            <button class="tool" data-tool="split" title="Split: click a wall to cut it in two"><svg viewBox="0 0 24 24"><path d="M3 12h7M14 12h7M12 5v14" /></svg><span>Split</span></button>
+            <button class="tool" data-tool="trim" title="Trim/Extend to corner: click two walls"><svg viewBox="0 0 24 24"><path d="M5 4v15h15M5 4h0" /><path d="M9 4h2M5 23v-2" opacity=".4" /></svg><span>Trim</span></button>
+            <button class="tool" data-tool="align" title="Align: click a wall to align to, then the wall to move"><svg viewBox="0 0 24 24"><path d="M4 3v18M8 6h10v4H8zM8 14h6v4H8z" /></svg><span>Align</span></button>
+            <div class="inline">
+              <label>Distance (mm) <input id="offset-distance" type="number" step="100" value="1000" /></label>
+            </div>
+            <button class="tool" data-modify="offset" title="Offset: copy the selected walls or lines to one side; a negative distance goes the other way"><svg viewBox="0 0 24 24"><path d="M5 5v14M11 5v14" /><path d="M14 12h6M17 9l3 3-3 3" /></svg><span>Offset</span></button>
+          </div>
+          <div class="caption">Walls</div>
+        </div>
+        <div class="group">
+          <div class="tools">
             <div class="inline">
               <label>Copies <input id="array-count" type="number" min="1" max="50" value="3" /></label>
               <label>Spacing (mm) <input id="array-spacing" type="number" min="10" step="100" value="1000" /></label>
@@ -185,6 +199,7 @@
         <div class="group">
           <div class="tools">
             <button class="tool" id="open-schedule" title="Open schedules and quantities as a view"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 10h18M3 15h18M9 5v14" /></svg><span>Schedules</span></button>
+            <button class="tool" id="open-sheet" title="Open a sheet of the current floor plan, to print or save as PDF"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM13 15h8M13 15v4" /></svg><span>Sheet</span></button>
           </div>
           <div class="caption">Create</div>
         </div>
@@ -237,6 +252,15 @@
               <span class="spacer"></span>
               <span>Drag to orbit · scroll to zoom</span>
             </footer>
+          </section>
+          <section class="view schedule" data-pane="sheet">
+            <header>
+              <label>Paper <select id="sheet-size"><option value="A4">A4</option><option value="A3" selected>A3</option><option value="A2">A2</option><option value="A1">A1</option></select></label>
+              <span id="sheet-note" class="muted"></span>
+              <span class="spacer"></span>
+              <button id="sheet-print" title="Print the sheet, or choose Save as PDF in the print dialog">Print / Save as PDF</button>
+            </header>
+            <div class="sheet-holder" id="sheet-holder"></div>
           </section>
           <section class="view schedule" data-pane="schedule">
             <header>

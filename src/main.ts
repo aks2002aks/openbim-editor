@@ -3,6 +3,8 @@ import {
   Column,
   Dimension,
   elementLabel,
+  Railing,
+  Ramp,
   Tag,
   TextNote,
   emptyProject,
@@ -49,6 +51,11 @@ const HINTS: Record<Tool, string> = {
   dimension: 'Aligned dimension: click the two points to measure between. Points snap to wall ends. Alt frees the angle.',
   text: 'Text: click where the note goes, then type its words in Properties.',
   tag: 'Tag: click an element to label it with its name. Drag the tag to move it; its leader follows.',
+  railing: 'Railing: click along its path; each click adds a run. Esc stops.',
+  ramp: 'Ramp: click the foot of the ramp, then the top. Set its rise and width in Properties.',
+  split: 'Split: click a wall where it should be cut in two.',
+  trim: 'Trim/Extend to corner: click the part of one wall to keep, then the part of the other.',
+  align: 'Align: click the wall to align to, then a parallel wall to move onto its line.',
 };
 
 function status(message: string, isError = false): void {
@@ -78,6 +85,7 @@ const VIEW_ICONS = {
   plan: 'M3 5h18v14H3zM3 11h8v8M15 5v6h6',
   '3d': 'M4 20V10l8-6 8 6v10h-5v-6H9v6z',
   schedule: 'M3 5h18v14H3zM3 10h18M3 15h18M9 5v14',
+  sheet: 'M3 5h18v14H3zM13 15h8M13 15v4',
 };
 
 let openViews: ViewId[] = [planView(store.activeLevelId), '3d'];
@@ -98,7 +106,7 @@ function icon(path: string): SVGSVGElement {
 /** Which views are on screen, from the open tabs, the active one and the tiling. */
 function shownViews(): { plan: boolean; view3d: boolean } {
   const current = planView(store.activeLevelId);
-  if (activeView === 'schedule') return { plan: false, view3d: false };
+  if (activeView === 'schedule' || activeView === 'sheet') return { plan: false, view3d: false };
   return tiled
     ? { plan: openViews.includes(current), view3d: openViews.includes('3d') }
     : { plan: activeView === current, view3d: activeView === '3d' };
@@ -106,7 +114,7 @@ function shownViews(): { plan: boolean; view3d: boolean } {
 
 function renderViews(): void {
   const levels = new Map(store.project.levels.map((l) => [l.id, l]));
-  openViews = openViews.filter((v) => v === '3d' || v === 'schedule' || levels.has(v.slice(5)));
+  openViews = openViews.filter((v) => v === '3d' || v === 'schedule' || v === 'sheet' || levels.has(v.slice(5)));
   // The active level changed elsewhere (a new level, a pick in 3D): its plan comes forward.
   if (store.activeLevelId !== lastLevelId) {
     lastLevelId = store.activeLevelId;
@@ -118,29 +126,32 @@ function renderViews(): void {
 
   const shown = shownViews();
   $('panes').dataset.layout =
-    activeView === 'schedule'
-      ? 'schedule'
+    activeView === 'schedule' || activeView === 'sheet'
+      ? activeView
       : shown.plan && shown.view3d ? 'split' : shown.plan ? 'plan' : shown.view3d ? '3d' : 'none';
   if (activeView === 'schedule') renderSchedule();
+  if (activeView === 'sheet') renderSheet();
   const mode = tiled ? 'split' : activeView === '3d' ? '3d' : 'plan';
   for (const b of layoutButtons) b.setAttribute('aria-pressed', String(b.dataset.layout === mode));
 
   $('viewtabs').replaceChildren(
     ...openViews.map((id) => {
       const is3d = id === '3d';
-      const isSchedule = id === 'schedule';
-      const name = is3d ? '{3D}' : isSchedule ? 'Schedules' : (levels.get(id.slice(5))?.name ?? 'Plan');
+      const isSchedule = id === 'schedule' || id === 'sheet';
+      const name = is3d
+        ? '{3D}'
+        : id === 'schedule' ? 'Schedules' : id === 'sheet' ? 'Sheet' : (levels.get(id.slice(5))?.name ?? 'Plan');
       const tab = document.createElement('div');
       tab.className = 'viewtab';
       tab.setAttribute('role', 'tab');
       const onScreen = isSchedule
-        ? activeView === 'schedule'
+        ? activeView === id
         : is3d ? shown.view3d : shown.plan && id === planView(store.activeLevelId);
       tab.setAttribute('aria-selected', String(onScreen));
       const label = document.createElement('button');
       label.className = 'label';
       label.append(
-        icon(is3d ? VIEW_ICONS['3d'] : isSchedule ? VIEW_ICONS.schedule : VIEW_ICONS.plan),
+        icon(is3d ? VIEW_ICONS['3d'] : id === 'sheet' ? VIEW_ICONS.sheet : isSchedule ? VIEW_ICONS.schedule : VIEW_ICONS.plan),
         is3d || isSchedule ? name : `Floor Plan: ${name}`,
       );
       label.addEventListener('click', () => openView(id));
@@ -160,7 +171,7 @@ function renderViews(): void {
 function openView(id: ViewId): void {
   if (!openViews.includes(id)) openViews.push(id);
   activeView = id;
-  const levelId = id === '3d' || id === 'schedule' ? null : id.slice(5);
+  const levelId = id === '3d' || id === 'schedule' || id === 'sheet' ? null : id.slice(5);
   if (levelId && levelId !== store.activeLevelId) {
     lastLevelId = levelId;
     store.setActiveLevel(levelId); // renders
@@ -185,7 +196,7 @@ function setLayout(layout: string): void {
   }
   if (layout !== 'plan' && !openViews.includes('3d')) openViews.push('3d');
   if (layout === '3d') activeView = '3d';
-  else if (layout === 'plan' || activeView === '' || activeView === 'schedule') {
+  else if (layout === 'plan' || activeView === '' || activeView === 'schedule' || activeView === 'sheet') {
     activeView = planView(store.activeLevelId);
   }
   render();
@@ -194,6 +205,81 @@ for (const b of layoutButtons) b.addEventListener('click', () => setLayout(b.dat
 $('quick-tile').addEventListener('click', () => setLayout('split'));
 $('quick-3d').addEventListener('click', () => openView('3d'));
 $('open-schedule').addEventListener('click', () => openView('schedule'));
+$('open-sheet').addEventListener('click', () => openView('sheet'));
+plan.onMessage = (text, isError) => status(text, isError);
+
+// ---- sheets ---------------------------------------------------------------
+
+/** Paper sizes, landscape, in millimetres. */
+const PAPER: Record<string, [number, number]> = { A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594] };
+
+/** Build the sheet for the active level's plan: the drawing at a standard scale over a title block. */
+function buildSheet(): HTMLElement {
+  const size = $<HTMLSelectElement>('sheet-size').value;
+  const [w, h] = PAPER[size];
+  // The drawing area inside the 10 mm frame, above the 28 mm title block, at 4 px to a millimetre.
+  const { url, scale } = plan.renderSheet(Math.round((w - 20) * 4), Math.round((h - 48) * 4), 4);
+  const sheet = document.createElement('div');
+  sheet.className = 'sheet';
+  sheet.style.aspectRatio = `${w} / ${h}`;
+  sheet.style.setProperty('--mm', `${100 / w}cqw`);
+  const frame = document.createElement('div');
+  frame.className = 'frame';
+  const drawing = document.createElement('div');
+  drawing.className = 'drawing';
+  const img = document.createElement('img');
+  img.src = url;
+  img.alt = `Floor plan of ${store.activeLevel.name}`;
+  drawing.append(img);
+  const block = document.createElement('div');
+  block.className = 'titleblock';
+  const levels = [...store.project.levels].sort((a, b) => a.elevation - b.elevation);
+  const number = `A-${101 + levels.findIndex((l) => l.id === store.activeLevelId)}`;
+  const cells: [string, string, boolean?][] = [
+    ['Project', store.project.name, true],
+    ['Drawing', `Floor Plan: ${store.activeLevel.name}`, true],
+    ['Scale', `1:${scale} @ ${size}`],
+    ['Date', new Date().toISOString().slice(0, 10)],
+    ['Sheet', number, true],
+  ];
+  for (const [label, value, strong] of cells) {
+    const cell = document.createElement('div');
+    const small = document.createElement('small');
+    small.textContent = label;
+    const text = document.createElement(strong ? 'strong' : 'span');
+    text.textContent = value;
+    cell.append(small, text);
+    block.append(cell);
+  }
+  frame.append(drawing, block);
+  sheet.append(frame);
+  $('sheet-note').textContent = `Floor Plan: ${store.activeLevel.name} at 1:${scale}. Switch level from a plan tab to sheet another floor.`;
+  return sheet;
+}
+
+function renderSheet(): void {
+  $('sheet-holder').replaceChildren(buildSheet());
+}
+$('sheet-size').addEventListener('change', renderSheet);
+$('sheet-print').addEventListener('click', () => {
+  const [w, h] = PAPER[$<HTMLSelectElement>('sheet-size').value];
+  // The page is exactly the sheet, so the drawing prints at its stated scale.
+  let page = document.getElementById('page-size');
+  if (!page) {
+    page = document.createElement('style');
+    page.id = 'page-size';
+    document.head.append(page);
+  }
+  page.textContent = `@page { size: ${w}mm ${h}mm; margin: 0; }`;
+  let root = document.getElementById('print-root');
+  if (!root) {
+    root = document.createElement('div');
+    root.id = 'print-root';
+    document.body.append(root);
+  }
+  root.replaceChildren(buildSheet());
+  window.print();
+});
 
 // ---- schedules ------------------------------------------------------------
 
@@ -255,6 +341,13 @@ for (const b of modifyButtons) {
     if (!store.selection) return status('Select an element first.', true);
     if (action === 'copy') store.duplicateSelection();
     else if (action === 'delete') store.deleteSelection();
+    else if (action === 'offset') {
+      const distance = Number($<HTMLInputElement>('offset-distance').value) / 1000;
+      if (!Number.isFinite(distance) || Math.abs(distance) < 0.01) return status('Offset distance must be at least 10 mm, either way.', true);
+      const made = store.offsetSelection(distance);
+      if (made) status(`Offset ${made} ${made === 1 ? 'copy' : 'copies'} by ${Math.round(distance * 1000)} mm.`);
+      else status('Offset works on walls, railings and other lines. Select one first.', true);
+    }
     else if (action === 'array') {
       const count = Number($<HTMLInputElement>('array-count').value);
       const spacing = Number($<HTMLInputElement>('array-spacing').value) / 1000;
@@ -264,7 +357,7 @@ for (const b of modifyButtons) {
       const sign = direction.startsWith('-') ? -1 : 1;
       store.arraySelection(count, direction.endsWith('x') ? sign * spacing : 0, direction.endsWith('y') ? sign * spacing : 0);
       status(`Made ${count} ${count === 1 ? 'copy' : 'copies'}.`);
-    } else if (store.selection.kind === 'opening') {
+    } else if (store.selection.kind === 'opening' && !store.others.length) {
       status('A door or window cannot be rotated or mirrored on its own: it follows its wall.', true);
     } else store.transformSelection(action as 'rotate' | 'mirror-x' | 'mirror-y');
   });
@@ -619,6 +712,7 @@ function renderBrowser(): void {
     [branch('Schedules/Quantities', true)],
     [['Element schedules', '', activeView === 'schedule', () => openView('schedule')]],
   );
+  group([branch('Sheets', true)], [['Floor plan sheet', '', activeView === 'sheet', () => openView('sheet')]]);
 
   const walls = project.walls.filter((w) => w.levelId === store.activeLevelId);
   const wallIds = new Set(walls.map((w) => w.id));
@@ -659,6 +753,14 @@ function renderBrowser(): void {
   group(
     [branch('Grids', true)],
     project.grids.map((g) => [`Grid ${g.label}`, '', selection?.id === g.id, () => store.select({ kind: 'grid', id: g.id })]),
+  );
+  group(
+    [branch('Railings', true)],
+    onLevel(project.railings).map((r, i) => [`Railing ${i + 1}`, `${mm(Math.hypot(r.bx - r.ax, r.by - r.ay))}`, selection?.id === r.id, () => store.select({ kind: 'railing', id: r.id })]),
+  );
+  group(
+    [branch('Ramps', true)],
+    onLevel(project.ramps).map((r, i) => [`Ramp ${i + 1}`, `${mm(Math.hypot(r.bx - r.ax, r.by - r.ay))}`, selection?.id === r.id, () => store.select({ kind: 'ramp', id: r.id })]),
   );
   group(
     [branch('Dimensions', true)],
@@ -900,6 +1002,8 @@ const KIND_ICONS = {
   dimension: 'M4 6v12M20 6v12M4 12h16M7 9l-3 3 3 3M17 9l3 3-3 3',
   text: 'M5 6V4h14v2M12 4v16M9 20h6',
   tag: 'M3 12V4h8l10 10-8 8zM7.5 8.5h.01',
+  railing: 'M3 8h18M3 13h18M5 8v11M12 8v11M19 8v11',
+  ramp: 'M3 19h18V7zM8 19v-3M13 19v-6M18 19V9',
   level: 'M3 17l9 4 9-4M3 12l9 4 9-4M12 3l9 4-9 4-9-4z',
 };
 
@@ -928,7 +1032,44 @@ function tagProps(t: Tag): HTMLElement[] {
   ];
 }
 
+function railingProps(r: Railing): HTMLElement[] {
+  const edit = editor((p) => p.railings, r.id);
+  return [
+    mmField('Height', r.height, 300, (v) => edit((x) => (x.height = v))),
+    note(`${mm(Math.hypot(r.bx - r.ax, r.by - r.ay))} mm long, with a top rail, a mid rail and posts no more than a metre apart.`),
+    deleteButton('Delete railing'),
+  ];
+}
+
+function rampProps(r: Ramp): HTMLElement[] {
+  const edit = editor((p) => p.ramps, r.id);
+  const run = Math.hypot(r.bx - r.ax, r.by - r.ay);
+  return [
+    mmField('Width', r.width, 300, (v) => edit((x) => (x.width = v))),
+    mmField('Rise', r.rise, 10, (v) => edit((x) => (x.rise = v))),
+    note(`Run ${mm(run)} mm, slope 1:${(run / r.rise).toFixed(1)}. Drag its ends in plan to change the run.`),
+    deleteButton('Delete ramp'),
+  ];
+}
+
 function renderProps(): void {
+  if (store.others.length) {
+    // Several elements: say how many of what, and offer what applies to all of them.
+    const all = store.allSelected;
+    const kinds = new Map<string, number>();
+    for (const s of all) kinds.set(s.kind, (kinds.get(s.kind) ?? 0) + 1);
+    $('props-icon').replaceChildren(icon(KIND_ICONS.level));
+    $('props-kind').textContent = `${all.length} elements`;
+    $('props-sub').textContent = store.activeLevel.name;
+    $('props').replaceChildren(
+      note([...kinds].map(([kind, n]) => `${n} ${kind}${n === 1 ? '' : 's'}`).join(', ') + '.'),
+      note('Drag one to move them all. The Modify tab copies, rotates, mirrors, arrays or offsets them together. Shift-click adds or removes an element.'),
+      deleteButton(`Delete ${all.length} elements`),
+    );
+    return;
+  }
+  const railing = store.selected('railing');
+  const ramp = store.selected('ramp');
   const dimension = store.selected('dimension');
   const text = store.selected('text');
   const tag = store.selected('tag');
@@ -965,7 +1106,11 @@ function renderProps(): void {
                       ? textProps(text)
                       : tag
                         ? tagProps(tag)
-                        : levelProps(store.activeLevel)),
+                        : railing
+                          ? railingProps(railing)
+                          : ramp
+                            ? rampProps(ramp)
+                            : levelProps(store.activeLevel)),
   );
 }
 
@@ -979,6 +1124,8 @@ function renderCounts(): void {
     [p.slabs.length, 'slabs'],
     [p.columns.length, 'columns'],
     [p.stairs.length, 'stairs'],
+    [p.railings.length, 'railings'],
+    [p.ramps.length, 'ramps'],
     [p.rooms.length, 'rooms'],
     [p.grids.length, 'grids'],
     [p.dimensions.length + p.texts.length + p.tags.length, 'annotations'],

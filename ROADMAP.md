@@ -25,7 +25,8 @@ Sources for the feature set: Autodesk's Revit feature pages and product help (li
 | Phasing and design options | todo | |
 | Worksets / multi-user worksharing | todo | needs a server |
 | Units and project settings | todo | millimetres only |
-| Selection: multi-select, window select, filters | todo | single selection only |
+| Selection: multi-select, window select | done | shift-click and a selection box; group move, copy, rotate, mirror, delete |
+| Selection filters, select all instances | todo | |
 
 ## Architecture tab
 
@@ -45,8 +46,8 @@ Sources for the feature set: Autodesk's Revit feature pages and product help (li
 | Floor | done | boundary and thickness; no slope or openings |
 | Curtain wall, curtain grid, mullion | todo | |
 | Stair | partial | straight single flight; no landing, U or L shapes |
-| Railing | todo | |
-| Ramp | todo | |
+| Railing | partial | straight runs with posts, mid and top rail; not hosted on stairs |
+| Ramp | partial | straight, solid; no landings |
 | Model text, model line, model group | todo | |
 | Room, room separator, room tag | partial | drawn by boundary, not detected from walls |
 | Area and area boundary, colour-fill legends | todo | |
@@ -121,7 +122,8 @@ Sources for the feature set: Autodesk's Revit feature pages and product help (li
 | Camera and walkthrough | todo | |
 | Schedules / quantities | partial | fixed columns per category, totals, CSV export; not editable, no filter or sort |
 | Material take-off, sheet list, note block | todo | |
-| Sheets, title blocks, viewports, print to PDF | todo | |
+| Sheets, title blocks, print to PDF | partial | one floor-plan sheet per level at a standard scale, A4 to A1; fixed title block, one view per sheet |
+| Viewports, sheet list, revisions on sheets | todo | |
 | Visibility/graphics overrides, view templates, filters | todo | |
 | View range, crop region, scale, detail level | todo | |
 | Section box | todo | |
@@ -137,7 +139,8 @@ Sources for the feature set: Autodesk's Revit feature pages and product help (li
 | Mirror | partial | about the element's middle; no pick-axis or draw-axis |
 | Array | partial | linear; no radial |
 | Delete | done | |
-| Align, offset, trim/extend, split, scale, pin | todo | |
+| Align, offset, trim/extend to corner, split | partial | walls only; offset also on other lines; no trim to a single boundary |
+| Scale, pin | todo | |
 | Join / unjoin geometry, cut, paint, wall joins | todo | |
 | Copy / paste between levels, match type, create similar | todo | |
 | Measure | todo | |
