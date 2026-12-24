@@ -64,8 +64,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Wall function, structural usage, base offset, flip | done | function is on the type |
 | Top constraint to a level | done | a wall tied to a level keeps reaching it when the level moves; top offset |
 | Attach walls to a roof | done | a wall can follow the underside of a pitched roof, or stop under a flat roof or the floor of the level above, whatever is overhead or one you name, in 3D and in the IFC export |
-| Slanted walls | partial | angle from vertical in 3D and IFC; doors and windows lean with the wall; plan shows the base |
-| Tapered walls, wall profile editing | partial | a thickness at the top for a taper; the top edge edited as points along the wall; no cut-outs in the profile |
+| Slanted walls | done | angle from vertical in 3D and IFC; doors and windows lean with the wall; the plan shows the wall where it is cut, with a fine line at its foot; it is clicked and dragged by its foot |
+| Tapered walls, wall profile editing | done | a thickness at the top for a taper; the top edge edited as points along the wall; rectangular cut-outs are made with wall openings |
 | Wall joins and clean-up | partial | two walls meeting at a corner are mitred, or butt jointed with either running through; three or more meeting at a point are cut to close on it, a wall that carries straight through staying whole; in 3D, plans and the IFC export; either end can be set not to join; joined ends follow when dragged; a wall that is both attached to a roof and joined is exported with square ends |
 | Curved and elliptical walls, sweeps and reveals, embedded walls | partial | curved walls by a bulge at the middle, in plan, 3D, IFC and room detection, hosting doors and windows round the arc; a sweep along a wall's face (a cornice or skirting); no ellipses or reveals |
 | Door, Window | done | hosted, cut openings, slide along the wall |
@@ -121,12 +121,12 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 
 | Feature | Status | Notes |
 |---|---|---|
-| Link Revit model | partial | `.rvt` shown as a read-only reference; geometry depends on the file's Revit release |
+| Link Revit model | blocked | `.rvt` shown as a read-only reference; geometry depends on the file's Revit release; the format is closed, so no more can be read with open tools |
 | Export IFC | done | IFC4; validated by parsing with web-ifc |
 | Export glTF | done | |
 | Export `.rvt` | blocked | no open tool writes a file Revit opens; Autodesk's cloud Revit engine is the one real route |
 | Link or import IFC | partial | an `.ifc` shown as a read-only reference (read in Rust by the `ifc-lite` crates), or imported as an editable project: straight walls with a wall type for each kind and its layers and materials where the file gives them, flat slabs with their holes as shafts, hip and gable roofs, doors, windows, columns, straight stairs, ramps, railings, pad footings and beams are measured from their shapes, with levels from where the walls stand and each element's IFC name kept as a parameter; curved walls, turning stairs and everything else are counted and left out |
-| Link or import CAD (DWG, DXF, DGN), SKP, 3DM, OBJ, STEP | partial | text DXF line work (lines, polylines, circles, arcs and placed blocks) and its text as a plan underlay, with ellipses and splines as short lines, and drawing catches on its line ends so that it can be traced; a level's plan exported as DXF on a layer for each kind of element; no hatches on import; DWG and DGN are proprietary formats |
+| Link or import CAD (DWG, DXF, DGN), SKP, 3DM, OBJ, STEP | partial | text DXF line work (lines, polylines, circles, arcs and placed blocks) and its text as a plan underlay, with ellipses and splines as short lines, and drawing catches on its line ends so that it can be traced; a level's plan exported as DXF on a layer for each kind of element; hatches as their boundaries; no SKP, 3DM, OBJ or STEP; DWG and DGN are proprietary formats |
 | Import PDF and images as underlays | done | a picture (PNG, JPEG, SVG) or a page of a PDF under the plan at a set width; PDF pages are drawn by the Rust `hayro` crate in its own WebAssembly module, fetched when first used; not saved with the project |
 | Point clouds | partial | a scan as a .las file, a text or binary .ply, or a text file of points (.xyz, .pts, .txt, .csv), read in Rust, is shown in 3D in its own colours or by height, with a slice a metre up under the plan; thinned evenly above 1.5 million points; drawing catches on the points of the slice; no .laz, .e57 or .rcp, not saved with the project |
 | Load family, load as group | done | load and save family files (.family.json); load a group file onto a level as one group |
@@ -205,7 +205,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Purge, transfer project standards, warnings review | done | Purge unused materials and types; transfer materials, types and families from another project file; a warnings review |
 | Visual programming (Dynamo-style) | done | a Graph editor on the Manage tab: nodes for numbers, ranges, points, grids and circles and a formula node of your own, wired by clicking, that build walls, columns and floors; a run is one undo step; graphs kept in the browser and saved to files |
 | Scripting API and plug-ins | done | a script console running JavaScript against the editor's own commands, a run being one undo step; saved scripts appear as buttons of their own on the Manage tab and are passed on as a pack file |
-| Issue tracking, mobile and offline field sync | partial | issues with status and note, tied to elements and saved in the project, and saved as a CSV list; no mobile or field sync |
+| Issue tracking, mobile and offline field sync | blocked | issues with status and note, tied to elements and saved in the project, and saved as a CSV list; mobile and field sync need a hosted service and a phone app, which are outside this local build |
 
 ## Sources
 

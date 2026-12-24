@@ -22,7 +22,7 @@ pub enum Draw {
     /// A wall along the centre of its body, with its material's cut pattern.
     /// For a curtain wall, `ticks` are where its mullions cross, in metres from its start.
     /// `outline` is its four corners where an end is mitred with another wall; empty for a wall with square ends.
-    Wall { id: String, ax: f64, ay: f64, bx: f64, by: f64, thickness: f64, pattern: String, curtain: bool, ticks: Vec<f64>, arc: Vec<Point>, outline: Vec<Point> },
+    Wall { id: String, ax: f64, ay: f64, bx: f64, by: f64, thickness: f64, pattern: String, curtain: bool, ticks: Vec<f64>, arc: Vec<Point>, outline: Vec<Point>, lean: f64 },
     /// A door or window: its centre, its wall's direction in radians and thickness.
     /// `leaves` (1 or 2) and `style` ("swing", "sliding", "fixed") come from its type.
     Opening { id: String, kind: String, x: f64, y: f64, angle: f64, width: f64, thickness: f64, leaves: u8, style: String, hinge_right: bool, flipped: bool },
@@ -180,7 +180,7 @@ impl Project {
             } else {
                 vec![]
             };
-            out.push(Draw::Wall { id: w.id.clone(), ax: a.x, ay: a.y, bx: b.x, by: b.y, thickness: w.thickness, pattern: pattern.into(), curtain: w.curtain.is_some(), ticks , arc: crate::geometry::wall_arc(w).unwrap_or_default(), outline });
+            out.push(Draw::Wall { id: w.id.clone(), ax: a.x, ay: a.y, bx: b.x, by: b.y, thickness: w.thickness, pattern: pattern.into(), curtain: w.curtain.is_some(), ticks , arc: crate::geometry::wall_arc(w).unwrap_or_default(), lean: w.slant.map_or(0.0, |d| d.to_radians().tan()), outline });
         }
         for o in &self.openings {
             let Some(w) = walls.iter().find(|w| w.id == o.wall_id) else { continue };

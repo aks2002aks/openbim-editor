@@ -853,10 +853,31 @@ export class PlanView {
         return this.topo(item.points, item.heights, item.triangles, lit);
       case 'wallBelow':
         return this.wall(item, css('--wall-below'), null);
-      case 'wall':
-        this.wall(item, css(lit ? '--accent' : '--wall'), this.view.detail === 'coarse' && !this.paper ? 'solid' : item.pattern);
-        if (this.view.detail === 'fine' && !this.paper) this.layers(item);
+      case 'wall': {
+        // A slanted wall is drawn where the plan cuts it: moved toward the side it leans to, by its lean at
+        // the cut height, with a fine line left at its foot.
+        let drawn = item;
+        const move = (item.lean ?? 0) * this.view.cutHeight;
+        const len = Math.hypot(item.bx - item.ax, item.by - item.ay) || 1;
+        if (Math.abs(move) > 1e-4 && !item.arc?.length) {
+          const [nx, ny] = [(-(item.by - item.ay) / len) * move, ((item.bx - item.ax) / len) * move];
+          const { ctx } = this;
+          const [x1, y1] = this.toScreen(item.ax, item.ay);
+          const [x2, y2] = this.toScreen(item.bx, item.by);
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.setLineDash([5, 4]);
+          ctx.strokeStyle = css(lit ? '--accent' : '--wall');
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.setLineDash([]);
+          drawn = { ...item, ax: item.ax + nx, ay: item.ay + ny, bx: item.bx + nx, by: item.by + ny, outline: item.outline?.map((q) => ({ x: q.x + nx, y: q.y + ny })) };
+        }
+        this.wall(drawn, css(lit ? '--accent' : '--wall'), this.view.detail === 'coarse' && !this.paper ? 'solid' : item.pattern);
+        if (this.view.detail === 'fine' && !this.paper) this.layers(drawn);
         return;
+      }
       case 'opening':
         // A coarse plan leaves the door swings out.
         return this.opening(this.view.detail === 'coarse' && !this.paper ? { ...item, style: item.kind === 'door' ? 'fixed' : item.style } : item, lit, false);

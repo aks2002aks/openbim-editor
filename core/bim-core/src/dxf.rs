@@ -205,6 +205,50 @@ pub fn read_dxf(text: &str) -> Result<Drawing, String> {
                     path(&arc(get(10), get(20), get(40), get(50), get(51)), false, &mut segment);
                     entities += 1;
                 }
+                "HATCH" => {
+                    // A hatch is drawn by its boundaries: each a closed polyline, or a run of lines and arcs.
+                    // They follow one another after the hatch's own header and end where its style begins.
+                    let mut mode = 0; // 0 before the first boundary, 1 in a polyline boundary, 2 in one made of edges
+                    let (mut points, mut edge, mut x, mut held): (Vec<(f64, f64)>, i64, f64, [f64; 5]) = (vec![], 0, 0.0, [0.0; 5]);
+                    let mut drawn = false;
+                    for &(code, text) in values {
+                        let n = text.trim().parse::<f64>().unwrap_or(0.0);
+                        if code == 92 || code == 75 {
+                            if mode == 1 && points.len() > 2 {
+                                path(&points, true, &mut segment);
+                                drawn = true;
+                            }
+                            points.clear();
+                            if code == 75 {
+                                break;
+                            }
+                            mode = if (n as i64) & 2 != 0 { 1 } else { 2 };
+                            continue;
+                        }
+                        match (mode, code) {
+                            (1, 10) => x = n,
+                            (1, 20) => points.push((x, n)),
+                            (2, 72) => edge = n as i64,
+                            (2, 10) => held[0] = n,
+                            (2, 20) => held[1] = n,
+                            (2, 11) => held[2] = n,
+                            (2, 21) if edge == 1 => {
+                                segment((held[0], held[1]), (held[2], n));
+                                drawn = true;
+                            }
+                            (2, 40) => held[2] = n,
+                            (2, 50) => held[3] = n,
+                            (2, 51) if edge == 2 => {
+                                path(&arc(held[0], held[1], held[2], held[3], n), false, &mut segment);
+                                drawn = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                    if drawn {
+                        entities += 1;
+                    }
+                }
                 "ELLIPSE" => {
                     // Its centre, the end of its long axis from there, how short the other axis is, and the stretch drawn.
                     let (cx, cy, mx, my, ratio) = (get(10), get(20), get(11), get(21), get(40));
@@ -293,6 +337,18 @@ pub fn read_dxf(text: &str) -> Result<Drawing, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hatch_is_read_as_its_boundaries() {
+        // A square boundary given as a polyline, then one of two line edges; the seed point after the style is not a corner.
+        let drawing = read_dxf(&dxf(Some(6), &["0 HATCH 10 0 20 0 30 0 2 ANSI31 91 2 92 2 72 0 73 1 93 4 10 0 20 0 10 2 20 0 10 2 20 2 10 0 20 2 97 0 92 0 93 2 72 1 10 5 20 0 11 6 21 0 72 1 10 6 20 0 11 6 21 1 97 0 75 0 76 1 98 1 10 9 20 9"])).unwrap();
+        assert_eq!(drawing.entities, 1);
+        let lines: Vec<[f64; 4]> = drawing.segments.chunks_exact(4).map(|s| [s[0], -s[1], s[2], -s[3]]).collect();
+        // Four sides of the square, and the two edges.
+        assert_eq!(lines.len(), 6, "{lines:?}");
+        assert!(lines.contains(&[0.0, 2.0, 0.0, 0.0]) && lines.contains(&[6.0, 0.0, 6.0, 1.0]));
+        assert!(lines.iter().flatten().all(|v| *v < 8.0), "the seed point is left out");
+    }
 
     #[test]
     fn ellipses_and_splines_are_read_as_short_lines() {
