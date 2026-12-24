@@ -411,6 +411,8 @@ export interface Extrusion {
   materialId?: string;
   /** A conceptual mass: the building's volume, to study and to make floors and walls from. */
   mass?: boolean;
+  /** A blend: the top is the outline at this size beside the base, about its middle. */
+  taper?: number;
 }
 
 /** A section line: the model is cut along it and seen looking to the left of its direction. */

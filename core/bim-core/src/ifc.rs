@@ -630,8 +630,31 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             let profile = w.outline(&corners);
             let frame = w.axis(0.0, 0.0, e.start.min(e.end), 1.0, 0.0);
             let extrusion_placement = w.placement(Some(&storey_placement), &frame);
-            let solid = w.extrude(&profile, (e.end - e.start).abs(), None);
-            let extrusion_shape = w.shape(&[solid], "SweptSolid");
+            let extrusion_shape = if e.taper.is_some() {
+                // A blend is written face by face: its base, its top and the sides between them.
+                let (top, height) = (e.top_points(), (e.end - e.start).abs());
+                let n = e.points.len();
+                let mut loops: Vec<Vec<[f64; 3]>> = vec![e.points.iter().map(|p| [p.x, -p.y, 0.0]).collect(), top.iter().map(|p| [p.x, -p.y, height]).collect()];
+                loops.extend((0..n).map(|i| {
+                    let j = (i + 1) % n;
+                    vec![[e.points[i].x, -e.points[i].y, 0.0], [e.points[j].x, -e.points[j].y, 0.0], [top[j].x, -top[j].y, height], [top[i].x, -top[i].y, height]]
+                }));
+                let faces: Vec<String> = loops
+                    .iter()
+                    .map(|corners| {
+                        let corners: Vec<String> = corners.iter().map(|c| w.point(c)).collect();
+                        let lp = w.add(format!("IFCPOLYLOOP(({}))", corners.join(",")));
+                        let bound = w.add(format!("IFCFACEOUTERBOUND({lp},.T.)"));
+                        w.add(format!("IFCFACE(({bound}))"))
+                    })
+                    .collect();
+                let shell = w.add(format!("IFCOPENSHELL(({}))", faces.join(",")));
+                let surface = w.add(format!("IFCSHELLBASEDSURFACEMODEL(({shell}))"));
+                w.shape(&[surface], "SurfaceModel")
+            } else {
+                let solid = w.extrude(&profile, (e.end - e.start).abs(), None);
+                w.shape(&[solid], "SweptSolid")
+            };
             let id = w.guid();
             contained.push(w.add(format!(
                 "IFCBUILDINGELEMENTPROXY('{id}',$,{},$,$,{extrusion_placement},{extrusion_shape},$,.NOTDEFINED.)",

@@ -433,6 +433,23 @@ mod tests {
     }
 
     #[test]
+    fn a_blend_is_exported_with_its_smaller_top() {
+        let source = bim_core::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"g","name":"G","elevation":0,"height":3}],
+            "extrusions":[{"id":"x","levelId":"g","points":[{"x":0,"y":0},{"x":4,"y":0},{"x":4,"y":4},{"x":0,"y":4}],"start":0,"end":3,"void":false,"taper":0.5}]}"#,
+        )
+        .unwrap();
+        let elements = read_elements(&bim_core::ifc::to_ifc(&source, "2026-01-01T00:00:00", 1)).unwrap();
+        let blend = elements.iter().find(|e| e.kind == "IFCBUILDINGELEMENTPROXY").expect("the blend is read back");
+        // At the top it is 2 m across (from 1 to 3); at the base 4 m.
+        let across = |z: f64| {
+            let xs: Vec<f64> = blend.points.iter().filter(|p| (p[2] - z).abs() < 1e-6).map(|p| p[0]).collect();
+            xs.iter().copied().fold(f64::MIN, f64::max) - xs.iter().copied().fold(f64::MAX, f64::min)
+        };
+        assert!((across(3.0) - 2.0).abs() < 1e-6 && (across(0.0) - 4.0).abs() < 1e-6, "{} {}", across(3.0), across(0.0));
+    }
+
+    #[test]
     fn ramps_railings_and_pad_footings_come_back_too() {
         let source = bim_core::parse::parse_project(
             r#"{"version":1,"name":"t","levels":[{"id":"g","name":"G","elevation":0,"height":3}],

@@ -610,8 +610,22 @@ pub struct Extrusion {
     /// A conceptual mass: the building's volume, to study and to make floors and walls from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mass: Option<bool>,
+    /// A blend: its top is its outline at this size beside the base (0.5 is half the size, about the middle),
+    /// the sides running straight between the two.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taper: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material_id: Option<String>,
+}
+
+impl Extrusion {
+    /// Its outline at the top: the base's own, or for a blend the base made smaller or larger about its middle.
+    pub fn top_points(&self) -> Vec<Point> {
+        let Some(k) = self.taper.filter(|k| (k - 1.0).abs() > 1e-6 && !self.points.is_empty()).map(|k| k.clamp(0.02, 5.0)) else { return self.points.clone() };
+        let n = self.points.len() as f64;
+        let (cx, cy) = (self.points.iter().map(|p| p.x).sum::<f64>() / n, self.points.iter().map(|p| p.y).sum::<f64>() / n);
+        self.points.iter().map(|p| Point::new(cx + (p.x - cx) * k, cy + (p.y - cy) * k)).collect()
+    }
 }
 
 /// A shaft: a boundary that cuts an opening through the floors, ceilings and flat roofs it passes.

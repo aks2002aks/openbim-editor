@@ -3703,6 +3703,7 @@ function extrusionProps(x: Extrusion): HTMLElement[] {
   return [
     mmField('Extrusion start', x.start, -50000, (v) => edit((e) => (e.start = v))),
     mmField('Extrusion end', x.end, -50000, (v) => edit((e) => (e.end = v))),
+    ...(x.void ? [] : [numField('Top size (% of the base; 100 is straight up)', Math.round((x.taper ?? 1) * 100), 2, 500, (v) => edit((e) => (v === 100 ? delete e.taper : (e.taper = v / 100))))]),
     row,
     checkField('Conceptual mass', x.mass ?? false, (v) => edit((e) => (v ? (e.mass = true) : delete e.mass))),
     ...(x.mass ? massRows(x) : []),

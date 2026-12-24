@@ -197,6 +197,21 @@ impl Builder<'_> {
     }
 
     /// A boundary in plan pushed up from `y0` to `y1`.
+    /// A blend: a base outline at one height joined by straight sides to a top outline with as many corners at another.
+    fn blend(&mut self, base: &[Point], top: &[Point], y0: f64, y1: f64) {
+        let at = |p: Point, y: f64| [p.x, y, p.y];
+        for [a, b, c] in triangulate(base) {
+            self.tri(at(base[a], y0), at(base[b], y0), at(base[c], y0));
+            self.tri(at(top[a], y1), at(top[c], y1), at(top[b], y1));
+        }
+        let n = base.len();
+        let forward = signed_area(base) > 0.0;
+        for i in 0..n {
+            let (i0, i1) = if forward { ((i + 1) % n, i) } else { (i, (i + 1) % n) };
+            self.quad(at(base[i0], y0), at(base[i1], y0), at(top[i1], y1), at(top[i0], y1));
+        }
+    }
+
     fn prism(&mut self, points: &[Point], y0: f64, y1: f64) {
         let at = |p: Point, y: f64| [p.x, y, p.y];
         for [a, b, c] in triangulate(points) {
@@ -1026,7 +1041,11 @@ pub fn scene(project: &Project) -> Scene {
             continue;
         }
         let start = b.mark();
-        b.prism(&e.points, level.elevation + e.start.min(e.end), level.elevation + e.start.max(e.end));
+        let (low, high) = (level.elevation + e.start.min(e.end), level.elevation + e.start.max(e.end));
+        match e.taper.filter(|_| !e.void) {
+            Some(_) => b.blend(&e.points, &e.top_points(), low, high),
+            None => b.prism(&e.points, low, high),
+        }
         let role = if e.void { "void" } else if e.mass == Some(true) { "mass" } else { "structure" };
         b.item(start, Kind::Extrusion, &e.id, &e.level_id, role, role == "structure");
     }
@@ -1287,6 +1306,21 @@ mod tests {
         assert!((span(&of("r")[0], 1).1 - (1.0 + 1.0 + 1.5)).abs() < 0.02, "{:?}", span(&of("r")[0], 1));
         // A channel is three plates, a tube four.
         assert_eq!((of("c")[0].len() / 108, of("t")[0].len() / 108), (3, 4));
+    }
+
+    #[test]
+    fn an_extrusion_blends_to_a_smaller_top() {
+        let solid = |more: &str| build(&format!(r#"{{{LEVEL},"extrusions":[{{"id":"x","levelId":"l","points":[{{"x":0,"y":0}},{{"x":4,"y":0}},{{"x":4,"y":4}},{{"x":0,"y":4}}],"start":0,"end":3,"void":false{more}}}]}}"#));
+        let volume = |s: &Scene| {
+            s.positions.chunks_exact(9).map(|t| f64::from(t[0] * (t[4] * t[8] - t[5] * t[7]) - t[1] * (t[3] * t[8] - t[5] * t[6]) + t[2] * (t[3] * t[7] - t[4] * t[6])) / 6.0).sum::<f64>().abs()
+        };
+        assert!((volume(&solid("")) - 48.0).abs() < 1e-3);
+        // A frustum: a third of the height by the two areas and their mean, 16 + 4 + 8.
+        let blend = solid(r#","taper":0.5"#);
+        assert!((volume(&blend) - 28.0).abs() < 1e-3, "{}", volume(&blend));
+        // Its top is the base at half the size about the middle: from 1 to 3 each way, 3 up.
+        let top: Vec<&[f32]> = blend.positions.chunks_exact(3).filter(|v| (v[1] - 3.0).abs() < 1e-6).collect();
+        assert!(top.iter().all(|v| (v[0] - 1.0).abs() < 1e-6 || (v[0] - 3.0).abs() < 1e-6));
     }
 
     #[test]
