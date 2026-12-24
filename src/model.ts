@@ -548,6 +548,8 @@ export interface Project {
   groups?: { id: string; name: string; members: string[] }[];
   /** The keynote table: each key with what it says. */
   keynotes?: Record<string, string>;
+  /** Columns of the project's own in its schedules, by the schedule's name: a heading and a formula each. */
+  scheduleColumns?: Record<string, { name: string; formula: string }[]>;
   /** Walls kept on a grid line, by wall id. */
   alignedTo?: Record<string, string>;
   /** Sets of walls kept equally spaced, by id. */
@@ -1200,6 +1202,12 @@ export class Store {
   }
 
   /** Replace the keynote table. */
+  /** Set a schedule's own columns: headings with formulas over its other columns. Throws with the reason if one does not work. */
+  putScheduleColumns(schedule: string, columns: { name: string; formula: string }[]): void {
+    this.editor.putScheduleColumns(schedule, JSON.stringify(columns));
+    this.changed();
+  }
+
   putKeynotes(table: Record<string, string>): void {
     this.editor.putKeynotes(JSON.stringify(table));
     this.changed();

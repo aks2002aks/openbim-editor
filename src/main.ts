@@ -1216,6 +1216,52 @@ function renderSchedule(): void {
       }),
     );
   }
+  {
+    // Columns of your own: a heading and a formula over the other columns, kept in the project.
+    const own = store.project.scheduleColumns?.[scheduleSelect.value] ?? [];
+    const base = schedule.columns.slice(0, schedule.columns.length - own.length);
+    const put = (next: { name: string; formula: string }[]) => {
+      try {
+        store.putScheduleColumns(scheduleSelect.value, next);
+        status(next.length ? 'Own columns updated. They are in the CSV and on sheets too.' : 'Own columns removed.');
+      } catch (err) {
+        status((err as Error).message, true);
+      }
+      renderSchedule();
+    };
+    const names = base.map((c) => c.split('(')[0].trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, ''));
+    const hint = document.createElement('p');
+    hint.className = 'note';
+    hint.textContent = `A formula works a number out for every row from the other columns, by these names: ${names.filter((_, i) => schedule.rows.some((r) => typeof r[i] === 'number')).join(', ') || 'none yet'}. It can add, take away, multiply, divide and use brackets, min( , ) and max( , ).`;
+    const rows = own.map((column, i) => {
+      const row = document.createElement('div');
+      row.className = 'row';
+      const name = document.createElement('input');
+      name.value = column.name;
+      name.setAttribute('aria-label', 'Column heading');
+      name.style.width = '8em';
+      name.addEventListener('change', () => put(own.map((c, k) => (k === i ? { ...c, name: name.value } : c))));
+      const formula = document.createElement('input');
+      formula.value = column.formula;
+      formula.setAttribute('aria-label', 'Column formula');
+      formula.style.width = '16em';
+      formula.addEventListener('change', () => put(own.map((c, k) => (k === i ? { ...c, formula: formula.value } : c))));
+      const del = document.createElement('button');
+      del.textContent = '✕';
+      del.title = 'Remove this column';
+      del.addEventListener('click', () => put(own.filter((_, k) => k !== i)));
+      row.append(name, formula, del);
+      return row;
+    });
+    const add = document.createElement('button');
+    add.textContent = 'Add column';
+    add.addEventListener('click', () => {
+      let n = own.length + 1;
+      while ([...base, ...own.map((c) => c.name)].includes(`Column ${n}`)) n++;
+      put([...own, { name: `Column ${n}`, formula: '1' }]);
+    });
+    $('schedule-own-list').replaceChildren(hint, ...rows, add);
+  }
   const holder = $('schedule-table');
   if (!schedule.rows.length) {
     const empty = document.createElement('div');

@@ -730,6 +730,14 @@ impl FamilyDef {
     }
 }
 
+/// A column the project adds to a schedule: its heading, and the sum that gives each row's value from the
+/// row's other columns.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct OwnColumn {
+    pub name: String,
+    pub formula: String,
+}
+
 /// A parameter the project adds to its elements, such as a fire rating or a supplier.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Parameter {
@@ -1100,6 +1108,10 @@ pub struct Project {
     /// Walls kept on a grid line, by wall id: the wall is moved to lie along it whenever either moves.
     #[serde(default, rename = "alignedTo", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub aligned_to: std::collections::BTreeMap<String, String>,
+    /// Columns of the project's own in its schedules, by the schedule's name: each a heading and a formula
+    /// over the schedule's other columns.
+    #[serde(default, rename = "scheduleColumns", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub schedule_columns: std::collections::BTreeMap<String, Vec<OwnColumn>>,
     /// The keynote table: each key with what it says.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub keynotes: std::collections::BTreeMap<String, String>,

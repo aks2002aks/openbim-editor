@@ -216,6 +216,10 @@ export class Editor {
     putPhases(json: string): void;
     putPlanViews(json: string): void;
     putRevisions(json: string): void;
+    /**
+     * Set a schedule's own columns: headings with formulas over its other columns.
+     */
+    putScheduleColumns(schedule: string, json: string): void;
     putSheets(json: string): void;
     putSystems(json: string): void;
     putTitleBlock(json: string): void;
@@ -501,6 +505,7 @@ export interface InitOutput {
     readonly editor_putPhases: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putPlanViews: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putRevisions: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_putScheduleColumns: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_putSheets: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putSystems: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putTitleBlock: (a: number, b: number, c: number, d: number) => void;

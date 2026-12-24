@@ -299,6 +299,11 @@ impl Editor {
     pub fn clipboard_import(&mut self, json: &str) -> Result<usize, JsError> {
         self.inner.clipboard_import(json).map_err(refused)
     }
+    /// Set a schedule's own columns: headings with formulas over its other columns.
+    #[wasm_bindgen(js_name = putScheduleColumns)]
+    pub fn put_schedule_columns(&mut self, schedule: &str, json: &str) -> Result<(), JsError> {
+        self.inner.put_schedule_columns(schedule, json).map_err(refused)
+    }
     #[wasm_bindgen(js_name = putKeynotes)]
     pub fn put_keynotes(&mut self, json: &str) -> Result<(), JsError> {
         self.inner.put_keynotes(json).map_err(refused)

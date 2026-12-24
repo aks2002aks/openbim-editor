@@ -482,6 +482,31 @@ impl Editor {
         Ok(())
     }
 
+    /// Set a schedule's own columns: a list of headings with formulas. A formula is checked against the
+    /// schedule's columns, so that a name it does not have is said at once.
+    pub fn put_schedule_columns(&mut self, schedule: &str, json: &str) -> Result<(), String> {
+        let columns: Vec<crate::model::OwnColumn> = serde_json::from_str(json).map_err(|e| format!("Those columns are not valid: {e}"))?;
+        let mut trial = self.project.clone();
+        trial.schedule_columns.remove(schedule);
+        let built = crate::schedule::build_schedule(&trial, schedule);
+        let mut names: Vec<String> = built.columns.iter().map(|c| crate::schedule::formula_name(c)).collect();
+        for c in &columns {
+            if c.name.trim().is_empty() || built.columns.iter().any(|n| n == c.name.trim()) {
+                return Err(format!("\"{}\" cannot be a column's heading: it needs a name the schedule does not already use.", c.name));
+            }
+            // Every name must be one of the columns before it; the numbers do not matter for the check.
+            crate::expr::eval(&c.formula, &|n| names.iter().any(|x| x == n).then_some(1.0)).map_err(|e| e.replace("this family's parameters", "this schedule's columns"))?;
+            names.push(crate::schedule::formula_name(&c.name));
+        }
+        self.checkpoint();
+        if columns.is_empty() {
+            self.project.schedule_columns.remove(schedule);
+        } else {
+            self.project.schedule_columns.insert(schedule.to_string(), columns.into_iter().map(|c| crate::model::OwnColumn { name: c.name.trim().to_string(), formula: c.formula.trim().to_string() }).collect());
+        }
+        Ok(())
+    }
+
     /// Set what the sheets' title block says: a map of field to text. Empty fields are dropped.
     pub fn put_title_block(&mut self, json: &str) -> Result<(), String> {
         let fields: std::collections::BTreeMap<String, String> = serde_json::from_str(json).map_err(|e| format!("That title block is not valid: {e}"))?;

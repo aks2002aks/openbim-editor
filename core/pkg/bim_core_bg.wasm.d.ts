@@ -95,6 +95,7 @@ export const editor_putParameters: (a: number, b: number, c: number, d: number) 
 export const editor_putPhases: (a: number, b: number, c: number, d: number) => void;
 export const editor_putPlanViews: (a: number, b: number, c: number, d: number) => void;
 export const editor_putRevisions: (a: number, b: number, c: number, d: number) => void;
+export const editor_putScheduleColumns: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_putSheets: (a: number, b: number, c: number, d: number) => void;
 export const editor_putSystems: (a: number, b: number, c: number, d: number) => void;
 export const editor_putTitleBlock: (a: number, b: number, c: number, d: number) => void;

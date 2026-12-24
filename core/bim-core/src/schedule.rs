@@ -442,7 +442,44 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
             }
         })
         .collect();
-    Schedule { columns: columns.into_iter().map(String::from).collect(), rows, ids, totals }
+    let mut out = Schedule { columns: columns.into_iter().map(String::from).collect(), rows, ids, totals };
+    // The project's own columns: each worked out for every row from the row's other columns, and added up.
+    for own in p.schedule_columns.get(name).into_iter().flatten() {
+        let names: Vec<String> = out.columns.iter().map(|c| formula_name(c)).collect();
+        let mut sum = 0.0;
+        for row in &mut out.rows {
+            let value = |wanted: &str| names.iter().position(|n| n == wanted).and_then(|i| match row.get(i) {
+                Some(Cell::Number(n)) => Some(*n),
+                _ => None,
+            });
+            let cell = match crate::expr::eval(&own.formula, &value) {
+                Ok(n) => {
+                    sum += n;
+                    Cell::Number((n * 100.0).round() / 100.0)
+                }
+                Err(_) => Cell::Text(String::new()),
+            };
+            row.push(cell);
+        }
+        out.columns.push(own.name.clone());
+        out.totals.push(Cell::Number((sum * 100.0).round() / 100.0));
+    }
+    out
+}
+
+/// What a column is called in a formula: its heading without its unit, in small letters, with an underline
+/// for each gap: "Net area (m²)" is `net_area`.
+pub fn formula_name(column: &str) -> String {
+    let plain = column.split('(').next().unwrap_or(column).trim().to_lowercase();
+    let mut out = String::new();
+    for c in plain.chars() {
+        if c.is_alphanumeric() {
+            out.push(c);
+        } else if !out.ends_with('_') {
+            out.push('_');
+        }
+    }
+    out.trim_matches('_').to_string()
 }
 
 /// A number as a spreadsheet reads it: whole numbers without a decimal point.
@@ -484,6 +521,23 @@ mod tests {
                       "layers":[{"materialId":"plaster","thickness":0.03},{"materialId":"brick","thickness":0.2}]}]}"#,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn a_column_of_your_own_is_worked_out_from_the_others() {
+        let mut p = crate::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"a","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.2,"height":3},{"id":"b","levelId":"l","ax":0,"ay":2,"bx":6,"by":2,"thickness":0.2,"height":3}]}"#,
+        )
+        .unwrap();
+        assert_eq!(formula_name("Net area (m²)"), "net_area");
+        p.schedule_columns.insert("Walls".into(), vec![crate::model::OwnColumn { name: "Cost".into(), formula: "net_area * 45 + length / 1000 * 10".into() }, crate::model::OwnColumn { name: "Broken".into(), formula: "nothing + 1".into() }]);
+        let s = build_schedule(&p, "Walls");
+        let at = s.columns.iter().position(|c| c == "Cost").unwrap();
+        // 12 m² and 4 m; 18 m² and 6 m.
+        assert_eq!((&s.rows[0][at], &s.rows[1][at], &s.totals[at]), (&Cell::Number(580.0), &Cell::Number(870.0), &Cell::Number(1450.0)));
+        assert_eq!(s.rows[0][at + 1], Cell::Text(String::new()), "a formula that does not work leaves the cell empty");
+        assert!(s.rows.iter().all(|r| r.len() == s.columns.len()) && s.totals.len() == s.columns.len());
     }
 
     #[test]
