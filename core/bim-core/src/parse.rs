@@ -118,7 +118,8 @@ pub fn parse_project(json: &str) -> Result<Project, String> {
     // A project with no wall types, or no floor types, gets the library's of that kind.
     for kind in ["wall", "floor"] {
         if !p.types.iter().any(|t| t.kind == kind) {
-            p.types.extend(default_types().into_iter().filter(|t| t.kind == kind && !p.types.iter().any(|o| o.id == t.id)));
+            let missing: Vec<_> = default_types().into_iter().filter(|t| t.kind == kind && !p.types.iter().any(|o| o.id == t.id)).collect();
+            p.types.extend(missing);
         }
     }
     Ok(p)
