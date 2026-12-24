@@ -112,9 +112,9 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Ducts | partial | straight rectangular runs at a height, with fittings (elbow, tee, cross) where runs meet; diffuser, damper, fan and air handling unit families; no transitions or flexible duct |
-| Pipes | partial | straight round runs with a slope, with fittings where runs meet; plumbing fixtures, valve and pump families as components; no pressure loss |
+| Pipes | partial | straight round runs with a slope, with fittings where runs meet; plumbing fixtures, valve and pump families as components; friction loss along a system's runs; losses at fittings and valves are not counted |
 | Cable trays, conduits, electrical equipment, devices, lighting | done | straight cable trays and conduits with fittings where they meet; panelboard, socket, switch and light families; circuits through Systems |
-| Systems, circuits, panel schedules, sizing and analysis | partial | named systems with elements assigned in Properties; where runs form a network the design flow is shared among the terminals and each run is sized for what it feeds; circuit load, current, breaker and cable; a Fittings schedule; no pressure loss |
+| Systems, circuits, panel schedules, sizing and analysis | partial | named systems with elements assigned in Properties; where runs form a network the design flow is shared among the terminals and each run is sized for what it feeds; friction pressure loss along the runs; circuit load, current, breaker and cable; a Fittings schedule; losses at fittings are not counted and there is no index-run or balancing calculation |
 | Fabrication parts (LOD 400) | partial | a Fabrication parts schedule cuts each duct, pipe, tray and conduit run into stock lengths with its cut piece and joints; fittings are in their own schedule; the parts are a list, not separate elements |
 
 ## Insert tab

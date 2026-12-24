@@ -1845,11 +1845,21 @@ export function openSystems(store: Store, say: Say): void {
         const limit = medium === 'air' ? 6 : 2;
         // What each run carries: the terminals it feeds, if the runs make a network from a source; else the whole design flow.
         const carried = networkFlows(members, components, system.design / 1000);
+        // Friction along the runs: air or water at room temperature, in sheet steel duct or steel pipe.
+        const [density, viscosity, roughness] = medium === 'air' ? [1.2, 1.5e-5, 0.00015] : [1000, 1.0e-6, 0.000045];
+        let friction = 0;
         for (const m of members) {
           const flow = carried.get(m.id) ?? system.design / 1000;
           const round = m.role === 'pipe' || m.role === 'conduit';
           const area = round ? (Math.PI * m.width * m.width) / 4 : m.width * m.depth;
           const speed = area > 0 ? flow / area : 0;
+          // Pressure lost along it: the friction factor for its size and speed, by its length over its hydraulic diameter.
+          const across = round ? m.width : (2 * m.width * m.depth) / (m.width + m.depth || 1);
+          const reynolds = (speed * across) / viscosity;
+          if (reynolds > 1 && across > 0) {
+            const factor = reynolds < 2300 ? 64 / reynolds : 0.25 / Math.log10(roughness / (3.7 * across) + 5.74 / reynolds ** 0.9) ** 2;
+            friction += ((factor * Math.hypot(m.bx - m.ax, m.by - m.ay, m.rise ?? 0)) / across) * ((density * speed * speed) / 2);
+          }
           if (speed > limit) {
             warnings++;
             // The size that would bring it down to the limit.
@@ -1859,7 +1869,8 @@ export function openSystems(store: Store, say: Say): void {
           }
         }
         if (carried.size) lines.unshift(`Flow shared among ${components.filter((c) => !isSource(c)).length} terminals`);
-        if (lines.length === (carried.size ? 1 : 0)) lines.push(members.length && system.design ? `All within ${limit} m/s` : members.length ? 'Give a design flow to size it' : 'Nothing on it yet');
+        if (friction > 0) lines.push(`Friction along its runs: ${friction < 1000 ? `${friction.toFixed(0)} Pa` : `${(friction / 1000).toFixed(1)} kPa`}, all runs added together; fittings are not counted`);
+        if (lines.length === (carried.size ? 1 : 0) + (friction > 0 ? 1 : 0)) lines.push(members.length && system.design ? `All within ${limit} m/s` : members.length ? 'Give a design flow to size it' : 'Nothing on it yet');
       }
       const show = el('button', { textContent: 'Show', title: 'Select what is on this system', disabled: !ids.length });
       show.addEventListener('click', () => {
