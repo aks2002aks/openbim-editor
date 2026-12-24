@@ -835,6 +835,12 @@ export class Editor {
         }
     }
     /**
+     * Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
+     */
+    beginBatch() {
+        wasm.editor_beginBatch(this.__wbg_ptr);
+    }
+    /**
      * The extent of a level's elements as `[minX, minY, maxX, maxY]`.
      * @param {string} level
      * @returns {Float64Array | undefined}
@@ -884,6 +890,24 @@ export class Editor {
     canUndo() {
         const ret = wasm.editor_canUndo(this.__wbg_ptr);
         return ret !== 0;
+    }
+    /**
+     * @param {string} selection
+     */
+    clearEqualSpacing(selection) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(selection, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_clearEqualSpacing(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeObject(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
     }
     /**
      * Whether a point is inside a floor, roof, ceiling or room.
@@ -1099,6 +1123,9 @@ export class Editor {
             wasm.__wbindgen_add_to_stack_pointer(16);
             wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
         }
+    }
+    endBatch() {
+        wasm.editor_endBatch(this.__wbg_ptr);
     }
     /**
      * @param {string} id
@@ -1963,6 +1990,24 @@ export class Editor {
         }
     }
     /**
+     * @param {string} selection
+     */
+    setEqualSpacing(selection) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(selection, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_setEqualSpacing(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeObject(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * @param {string} name
      */
     setName(name) {
@@ -2108,7 +2153,6 @@ export class Editor {
         }
     }
     /**
-     * Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
      * @returns {number}
      */
     solveConstraints() {

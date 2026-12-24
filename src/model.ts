@@ -427,6 +427,8 @@ export interface TextNote {
   leader?: Point;
   bold?: boolean;
   italic?: boolean;
+  /** Its lettering: 'serif' or 'mono'; plain otherwise. */
+  font?: string;
 }
 
 /** A label that names another element and points at it. */
@@ -493,6 +495,8 @@ export interface Project {
   /** Design options, and the option each element is in, by element id. */
   options?: Phase[];
   optionOf?: Record<string, string>;
+  /** Sets of walls kept equally spaced, by id. */
+  equalSpacing?: string[][];
   /** Worksets: named parts of the model that people check out to work on. */
   worksets?: Phase[];
   /** The workset each element belongs to, by element id. */
@@ -1079,6 +1083,30 @@ export class Store {
   /** Remove one of the project's own families. Throws if it is in use. */
   deleteFamily(id: string): void {
     this.editor.deleteFamily(id);
+    this.changed();
+  }
+
+  /** Run several commands as one undo step, as a script or a graph does. */
+  batch(run: () => void): void {
+    this.editor.beginBatch();
+    try {
+      run();
+    } finally {
+      this.editor.endBatch();
+      this.refresh();
+      this.notify();
+    }
+  }
+
+  /** Keep the walls selected equally spaced from now on. Throws with the reason if they cannot be. */
+  setEqualSpacing(): void {
+    this.editor.setEqualSpacing(this.picked);
+    this.changed();
+  }
+
+  /** Release the equal spacing the walls selected are held in. */
+  clearEqualSpacing(): void {
+    this.editor.clearEqualSpacing(this.picked);
     this.changed();
   }
 

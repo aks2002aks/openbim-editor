@@ -73,6 +73,10 @@ export class Editor {
      */
     arrayRadial(selection: string, cx: number, cy: number, count: number, degrees: number): string;
     /**
+     * Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
+     */
+    beginBatch(): void;
+    /**
      * The extent of a level's elements as `[minX, minY, maxX, maxY]`.
      */
     bounds(level: string): Float64Array | undefined;
@@ -82,6 +86,7 @@ export class Editor {
     buildFromMass(id: string, what: string): number;
     canRedo(): boolean;
     canUndo(): boolean;
+    clearEqualSpacing(selection: string): void;
     /**
      * Whether a point is inside a floor, roof, ceiling or room.
      */
@@ -109,6 +114,7 @@ export class Editor {
      * Returns the copies, as a selection.
      */
     duplicate(selection: string, dx: number, dy: number): string;
+    endBatch(): void;
     flipWall(id: string): void;
     /**
      * Which handle of an element is within `reach` of a point: "a", "b" or a corner's index.
@@ -230,6 +236,7 @@ export class Editor {
      * `key` is "system", "load", "watts" or "rebar"; `json` is its value, or `null` to clear it.
      */
     setData(selection: string, key: string, json: string): void;
+    setEqualSpacing(selection: string): void;
     setName(name: string): void;
     setOption(selection: string, option?: string | null): void;
     setPhase(selection: string, field: string, phase?: string | null): void;
@@ -246,9 +253,6 @@ export class Editor {
      * Snap a point, as `[x, y]`. See `Project::snap`.
      */
     snap(level: string, x: number, y: number, free: boolean, from_x: number | null | undefined, from_y: number | null | undefined, reach: number): Float64Array;
-    /**
-     * Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
-     */
     solveConstraints(): number;
     /**
      * Returns the id of the new second half, or nothing if the cut is too near an end.
@@ -404,10 +408,12 @@ export interface InitOutput {
     readonly editor_anchor: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_array: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly editor_arrayRadial: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly editor_beginBatch: (a: number) => void;
     readonly editor_bounds: (a: number, b: number, c: number, d: number) => void;
     readonly editor_buildFromMass: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly editor_canRedo: (a: number) => number;
     readonly editor_canUndo: (a: number) => number;
+    readonly editor_clearEqualSpacing: (a: number, b: number, c: number, d: number) => void;
     readonly editor_contains: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
     readonly editor_copy: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_delete: (a: number, b: number, c: number, d: number) => void;
@@ -419,6 +425,7 @@ export interface InitOutput {
     readonly editor_dragEnd: (a: number) => number;
     readonly editor_dragTo: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly editor_duplicate: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly editor_endBatch: (a: number) => void;
     readonly editor_flipWall: (a: number, b: number, c: number) => void;
     readonly editor_handleAt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
     readonly editor_handles: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
@@ -462,6 +469,7 @@ export interface InitOutput {
     readonly editor_scaleBy: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly editor_scene: (a: number) => number;
     readonly editor_setData: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly editor_setEqualSpacing: (a: number, b: number, c: number, d: number) => void;
     readonly editor_setName: (a: number, b: number, c: number) => void;
     readonly editor_setOption: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_setPhase: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;

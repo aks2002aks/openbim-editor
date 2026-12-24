@@ -110,7 +110,7 @@ export type PlanItem =
   | { t: 'roomLabel'; id: string; name: string; area: number; x: number; y: number }
   | { t: 'grid'; id: string; ax: number; ay: number; bx: number; by: number; label: string }
   | { t: 'dimension'; id: string; ax: number; ay: number; bx: number; by: number; px: number; py: number; qx: number; qy: number; millimetres: number; kind: 'aligned' | 'linear' | 'radial' | 'diameter' | 'angular' | 'spot' | 'coord'; text: string; radius: number; start: number; sweep: number }
-  | { t: 'text'; id: string; x: number; y: number; text: string; size: number; leader: Point | null; bold: boolean; italic: boolean }
+  | { t: 'text'; id: string; x: number; y: number; text: string; size: number; leader: Point | null; bold: boolean; italic: boolean; font: string }
   | { t: 'tag'; id: string; x: number; y: number; label: string; tx: number; ty: number };
 
 /** Where a door or window would sit in a wall, with what is needed to preview it. */

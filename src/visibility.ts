@@ -7,6 +7,7 @@
 
 import type { PlanItem, SceneItem } from './core';
 import type { Project, Selection } from './model';
+import { Filter, filterColours, readFilters } from './filters';
 
 /** The categories a view can turn off, with the names shown for them. */
 export const CATEGORIES: [id: string, name: string][] = [
@@ -51,6 +52,22 @@ export class ViewSettings {
 
   /** Colours given to single elements in the views, by element id, as '#rrggbb'. Kept for the session. */
   overrides = new Map<string, string>();
+  /** Rules that colour elements by what they are, and the colour each element takes from them. */
+  filters: Filter[] = readFilters();
+  filterColours = new Map<string, string>();
+
+  /** Work out the rules' colours for a project. Returns whether any element's colour changed. */
+  applyFilters(project: Project): boolean {
+    const next = filterColours(project, this.filters);
+    const same = next.size === this.filterColours.size && [...next].every(([id, c]) => this.filterColours.get(id) === c);
+    this.filterColours = next;
+    return !same;
+  }
+
+  /** The colour an element is drawn in, if it has one of its own or a rule gives it one. */
+  colourOf(id: string): string | undefined {
+    return this.overrides.get(id) ?? this.filterColours.get(id);
+  }
 
   /** The design option the views show, or '' for the first. */
   option = '';

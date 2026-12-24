@@ -37,10 +37,12 @@ export const editor_alignWalls: (a: number, b: number, c: number, d: number, e: 
 export const editor_anchor: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_array: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
 export const editor_arrayRadial: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+export const editor_beginBatch: (a: number) => void;
 export const editor_bounds: (a: number, b: number, c: number, d: number) => void;
 export const editor_buildFromMass: (a: number, b: number, c: number, d: number, e: number) => number;
 export const editor_canRedo: (a: number) => number;
 export const editor_canUndo: (a: number) => number;
+export const editor_clearEqualSpacing: (a: number, b: number, c: number, d: number) => void;
 export const editor_contains: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
 export const editor_copy: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_delete: (a: number, b: number, c: number, d: number) => void;
@@ -52,6 +54,7 @@ export const editor_dragBegin: (a: number, b: number, c: number, d: number, e: n
 export const editor_dragEnd: (a: number) => number;
 export const editor_dragTo: (a: number, b: number, c: number, d: number, e: number) => void;
 export const editor_duplicate: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+export const editor_endBatch: (a: number) => void;
 export const editor_flipWall: (a: number, b: number, c: number) => void;
 export const editor_handleAt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
 export const editor_handles: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
@@ -95,6 +98,7 @@ export const editor_rotateBy: (a: number, b: number, c: number, d: number, e: nu
 export const editor_scaleBy: (a: number, b: number, c: number, d: number, e: number) => void;
 export const editor_scene: (a: number) => number;
 export const editor_setData: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+export const editor_setEqualSpacing: (a: number, b: number, c: number, d: number) => void;
 export const editor_setName: (a: number, b: number, c: number) => void;
 export const editor_setOption: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_setPhase: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;

@@ -336,8 +336,8 @@ export class View3D {
           ? this.fadedMaterial
           : item.role !== 'rebar' && reinforced.has(item.id)
             ? this.fadedMaterial
-          : this.view.overrides.has(item.id) && !this.exporting
-            ? this.shade({ color: parseInt(this.view.overrides.get(item.id)!.slice(1), 16), transparency: 0 })
+          : this.view.colourOf(item.id) && !this.exporting
+            ? this.shade({ color: parseInt(this.view.colourOf(item.id)!.slice(1), 16), transparency: 0 })
           : item.color !== undefined
             ? this.shade({ color: item.color, transparency: item.transparency ?? 0 })
             : roles[item.role];

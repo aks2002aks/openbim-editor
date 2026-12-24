@@ -40,6 +40,7 @@ import { openWorksharing, openEnergy, openScriptConsole, openViewProperties, ope
 import { LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
 import { importIfc, readIfc } from './ifc-link';
 import { openGraph, runGraph } from './graph';
+import { openFilters } from './filters';
 import { readCloud } from './points-link';
 import { fillLegend, PLAN_TYPES, ViewSettings } from './visibility';
 import { readDxf } from './dxf';
@@ -1150,6 +1151,12 @@ $<HTMLCanvasElement>('view3d').addEventListener('keydown', (e) => {
   view3d.walk(...move);
 });
 $('open-templates').addEventListener('click', () => openViewTemplates(view, status));
+$('open-filters').addEventListener('click', () => openFilters(view, () => store.project, status));
+// The rules' colours follow the model: worked out again when it changes.
+view.applyFilters(store.project);
+store.subscribe(() => {
+  if (view.applyFilters(store.project)) view.changed();
+});
 $('open-view-props').addEventListener('click', () => openViewProperties(store, view));
 
 const imageInput = $<HTMLInputElement>('image-file');
@@ -2596,6 +2603,7 @@ function textProps(t: TextNote): HTMLElement[] {
     })(),
     checkField('Bold', t.bold ?? false, (v) => edit((x) => (v ? (x.bold = true) : delete x.bold))),
     checkField('Italic', t.italic ?? false, (v) => edit((x) => (v ? (x.italic = true) : delete x.italic))),
+    selectField('Lettering', [['', 'Plain'], ['serif', 'Serif'], ['mono', 'Fixed width']], t.font ?? '', (v) => edit((x) => (v ? (x.font = v) : delete x.font))),
     mmField('Letter height', t.size, 20, (v) => edit((x) => (x.size = v))),
     checkField('Leader', !!t.leader, (v) =>
       edit((x) => {
@@ -2653,12 +2661,26 @@ function renderProps(): void {
     const all = store.allSelected;
     const kinds = new Map<string, number>();
     for (const s of all) kinds.set(s.kind, (kinds.get(s.kind) ?? 0) + 1);
+    const walls = all.filter((x) => x.kind === 'wall');
     $('props-icon').replaceChildren(icon(KIND_ICONS.level));
     $('props-kind').textContent = `${all.length} elements`;
     $('props-sub').textContent = store.activeLevel.name;
     $('props').replaceChildren(
       note([...kinds].map(([kind, n]) => `${n} ${kind}${n === 1 ? '' : 's'}`).join(', ') + '.'),
       note('Drag one to move them all. The Modify tab copies, rotates, mirrors, arrays or offsets them together. Shift-click adds or removes an element.'),
+      // A constraint: three or more walls that run the same way can be kept equally spaced.
+      ...(walls.length >= 3 && walls.length === all.length
+        ? [
+            linkButton(`Keep these ${walls.length} walls equally spaced`, () => {
+              try {
+                store.setEqualSpacing();
+                status('The walls are equally spaced and will stay so: move an outer one and those between follow. Select one of them to release it.');
+              } catch (err) {
+                status((err as Error).message, true);
+              }
+            }),
+          ]
+        : []),
       deleteButton(`Delete ${all.length} elements`),
     );
     return;
@@ -2776,6 +2798,27 @@ function renderProps(): void {
         0,
         selectField('Workset', [['', 'Shared (no workset)'], ...worksets.map((w) => [w.id, w.name] as [string, string])], store.project.worksetOf?.[store.selection.id] ?? '', (v) => store.setWorkset(v || null)),
       );
+    }
+    // Constraints: three or more walls that run the same way can be kept equally spaced.
+    if (store.selection.kind === 'wall') {
+      const picked = store.allSelected.filter((s) => s.kind === 'wall').map((s) => s.id);
+      const held = (store.project.equalSpacing ?? []).find((set) => picked.some((id) => set.includes(id)));
+      const attempt = (run: () => void, done: string) => {
+        try {
+          run();
+          status(done);
+        } catch (err) {
+          status((err as Error).message, true);
+        }
+      };
+      if (held) {
+        rows.splice(
+          rows.length - 1,
+          0,
+          note(`Kept equally spaced with ${held.length - 1} other wall${held.length === 2 ? '' : 's'}: the outer two stay where they are put, and those between are spread evenly.`),
+          linkButton('Release equal spacing', () => attempt(() => store.clearEqualSpacing(), 'Equal spacing released: the walls stay where they are and move freely.')),
+        );
+      }
     }
     const holder = store.heldBy?.(store.selection.id);
     if (holder) rows.splice(rows.length - 1, 0, note(`Checked out by ${holder}: it cannot be changed in this copy until they give it back.`));

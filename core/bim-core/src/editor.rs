@@ -58,6 +58,8 @@ pub struct Editor {
     pub project: Project,
     undo: Vec<Project>,
     redo: Vec<Project>,
+    /// While a batch is open, every command in it is part of one undo step.
+    batching: bool,
     /// Makes this session's ids different from every other session's.
     session: String,
     counter: u64,
@@ -229,6 +231,7 @@ impl Editor {
             project: new_project("level"),
             undo: vec![],
             redo: vec![],
+            batching: false,
             session: session.to_string(),
             counter: 0,
             clipboard: vec![],
@@ -263,6 +266,9 @@ impl Editor {
 
     /// Remember the project as it is, so the change about to be made can be undone.
     fn checkpoint(&mut self) {
+        if self.batching {
+            return; // the batch's own checkpoint covers it
+        }
         self.undo.push(self.project.clone());
         if self.undo.len() > HISTORY {
             self.undo.remove(0);
@@ -272,6 +278,9 @@ impl Editor {
 
     /// Forget the last checkpoint: the command it was for changed nothing.
     fn discard(&mut self) {
+        if self.batching {
+            return; // the checkpoint belongs to the whole batch
+        }
         if let Some(before) = self.undo.pop() {
             self.project = before;
         }
@@ -429,6 +438,57 @@ impl Editor {
         Ok(id)
     }
 
+    /// Begin a batch: every command until `end_batch` is one undo step, as a script's or a graph's run is.
+    pub fn begin_batch(&mut self) {
+        if !self.batching {
+            self.checkpoint();
+            self.batching = true;
+        }
+    }
+
+    /// End the batch. If nothing changed in it, it leaves no undo step.
+    pub fn end_batch(&mut self) {
+        if self.batching {
+            self.batching = false;
+            if self.undo.last() == Some(&self.project) {
+                self.undo.pop();
+            }
+        }
+    }
+
+    /// Keep these walls equally spaced from now on: three or more that run the same way. The outer two stay
+    /// where they are and are moved freely; those between are spread evenly whenever any of them moves.
+    pub fn set_equal_spacing(&mut self, sels: &[Sel]) -> Result<(), String> {
+        let walls: Vec<&crate::model::Wall> = sels.iter().filter(|s| s.kind == Kind::Wall).filter_map(|s| self.project.wall(&s.id)).collect();
+        if walls.len() < 3 {
+            return Err("Select three or more walls that run the same way.".into());
+        }
+        let way = |w: &crate::model::Wall| {
+            let l = w.length().max(1e-9);
+            ((w.bx - w.ax) / l, (w.by - w.ay) / l)
+        };
+        let first = way(walls[0]);
+        if walls.iter().any(|w| w.level_id != walls[0].level_id || (first.0 * way(w).1 - first.1 * way(w).0).abs() > 0.1) {
+            return Err("Those walls do not all run the same way on one level.".into());
+        }
+        let ids: Vec<String> = walls.iter().map(|w| w.id.clone()).collect();
+        self.checkpoint();
+        // A wall is in one set at a time.
+        for set in self.project.equal_spacing.iter_mut() {
+            set.retain(|id| !ids.contains(id));
+        }
+        self.project.equal_spacing.retain(|set| set.len() >= 3);
+        self.project.equal_spacing.push(ids);
+        self.solve_constraints();
+        Ok(())
+    }
+
+    /// Release the equal spacing any of these walls is held in.
+    pub fn clear_equal_spacing(&mut self, sels: &[Sel]) {
+        self.checkpoint();
+        self.project.equal_spacing.retain(|set| !set.iter().any(|id| sels.iter().any(|s| &s.id == id)));
+    }
+
     /// Keep every locked dimension at its length. A locked dimension whose points are tied to wall ends holds
     /// the distance between them: when it is off, the wall at its second point is moved to put it right (the
     /// first, if only that one is tied). A wall moved across its own line is moved whole; along it, its end is
@@ -480,6 +540,38 @@ impl Editor {
                 }
                 moved = true;
                 put_right += 1;
+            }
+            // Walls kept equally spaced: those between the outer two are spread evenly, each moved whole.
+            let walls = &self.project.walls;
+            self.project.equal_spacing.iter_mut().for_each(|set| set.retain(|id| walls.iter().any(|w| &w.id == id)));
+            self.project.equal_spacing.retain(|set| set.len() >= 3);
+            for s in 0..self.project.equal_spacing.len() {
+                let set: Vec<crate::model::Wall> = self.project.equal_spacing[s].iter().filter_map(|id| self.project.wall(id).cloned()).collect();
+                let l = set[0].length().max(1e-9);
+                // Across the walls: where each stands, by its middle.
+                let (nx, ny) = (-(set[0].by - set[0].ay) / l, (set[0].bx - set[0].ax) / l);
+                let mut at: Vec<(f64, &crate::model::Wall)> = set.iter().map(|w| (((w.ax + w.bx) / 2.0) * nx + ((w.ay + w.by) / 2.0) * ny, w)).collect();
+                at.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let (low, high, last) = (at[0].0, at[at.len() - 1].0, (at.len() - 1) as f64);
+                for (i, (now, wall)) in at.iter().enumerate().skip(1).take(at.len() - 2) {
+                    let shift = low + (high - low) * i as f64 / last - now;
+                    if shift.abs() < 1e-6 {
+                        continue;
+                    }
+                    let (sx, sy, ends) = (nx * shift, ny * shift, [wall.a(), wall.b()]);
+                    for w in self.project.walls.iter_mut().filter(|w| w.level_id == wall.level_id) {
+                        if ends.iter().any(|e| e.distance(w.a()) < 0.001) {
+                            w.ax += sx;
+                            w.ay += sy;
+                        }
+                        if ends.iter().any(|e| e.distance(w.b()) < 0.001) {
+                            w.bx += sx;
+                            w.by += sy;
+                        }
+                    }
+                    moved = true;
+                    put_right += 1;
+                }
             }
             if !moved {
                 break;
@@ -565,7 +657,7 @@ impl Editor {
     pub fn add_text(&mut self, level: &str, at: Point) -> String {
         let id = self.new_id("text");
         self.checkpoint();
-        self.project.texts.push(TextNote { id: id.clone(), level_id: level.into(), x: at.x, y: at.y, text: "Text".into(), size: 0.25, bold: None, italic: None, leader: None });
+        self.project.texts.push(TextNote { id: id.clone(), level_id: level.into(), x: at.x, y: at.y, text: "Text".into(), size: 0.25, bold: None, italic: None, leader: None, font: None });
         id
     }
 
@@ -2509,5 +2601,50 @@ mod tests {
         e.project.walls[1].bx = 12.0;
         e.solve_constraints();
         assert_eq!((w(&e, 1).ax, w(&e, 1).bx), (9.0, 9.0));
+    }
+
+    #[test]
+    fn walls_kept_equally_spaced_follow_the_outer_two() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let p = Point::new;
+        let ids: Vec<String> = [0.0, 1.0, 5.0, 9.0].iter().map(|x| e.add_wall(&level, p(*x, 0.0), p(*x, 4.0), None)).collect();
+        let sels: Vec<Sel> = ids.iter().map(|id| Sel::new(Kind::Wall, id)).collect();
+        assert!(e.set_equal_spacing(&sels[..2]).is_err(), "two walls have nothing between them");
+        e.set_equal_spacing(&sels).unwrap();
+        let xs = |e: &Editor| e.project.walls.iter().map(|w| (w.ax, w.bx)).collect::<Vec<_>>();
+        assert_eq!(xs(&e), [(0.0, 0.0), (3.0, 3.0), (6.0, 6.0), (9.0, 9.0)]);
+        // The last wall goes out to 12: the two between spread to 4 and 8. A middle one pushed aside comes back.
+        e.project.walls[3].ax = 12.0;
+        e.project.walls[3].bx = 12.0;
+        e.project.walls[1].ax = 1.0;
+        e.project.walls[1].bx = 1.0;
+        e.solve_constraints();
+        assert_eq!(xs(&e), [(0.0, 0.0), (4.0, 4.0), (8.0, 8.0), (12.0, 12.0)]);
+        // With a wall deleted the rest are still spread; released, they stay where they are put.
+        e.delete(&sels[2..3]);
+        e.solve_constraints();
+        assert_eq!(xs(&e), [(0.0, 0.0), (6.0, 6.0), (12.0, 12.0)]);
+        e.clear_equal_spacing(&sels[..1]);
+        e.project.walls[1].ax = 2.0;
+        e.project.walls[1].bx = 2.0;
+        assert_eq!(e.solve_constraints(), 0);
+    }
+
+    #[test]
+    fn a_batch_of_commands_is_one_undo_step() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        e.begin_batch();
+        for i in 0..5 {
+            e.add_wall(&level, Point::new(0.0, f64::from(i)), Point::new(4.0, f64::from(i)), None);
+        }
+        e.end_batch();
+        assert_eq!(e.project.walls.len(), 5);
+        assert!(e.undo());
+        assert!(e.project.walls.is_empty() && !e.undo(), "one step took all five back");
+        e.begin_batch();
+        e.end_batch();
+        assert!(!e.undo(), "an empty batch leaves no step");
     }
 }

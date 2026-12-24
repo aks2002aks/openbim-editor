@@ -48,7 +48,7 @@ pub enum Draw {
     /// An angular one has its corner at a, its arc `radius` out, from `start` through `sweep` radians.
     #[serde(rename_all = "camelCase")]
     Dimension { id: String, ax: f64, ay: f64, bx: f64, by: f64, px: f64, py: f64, qx: f64, qy: f64, millimetres: f64, kind: String, text: String, radius: f64, start: f64, sweep: f64 },
-    Text { id: String, x: f64, y: f64, text: String, size: f64, leader: Option<Point>, bold: bool, italic: bool },
+    Text { id: String, x: f64, y: f64, text: String, size: f64, leader: Option<Point>, bold: bool, italic: bool, font: String },
     /// A tag: where it is, what it says, and the point its leader goes to.
     Tag { id: String, x: f64, y: f64, label: String, tx: f64, ty: f64 },
 }
@@ -267,7 +267,7 @@ impl Project {
             });
         }
         for t in self.texts.iter().filter(|t| here(&t.level_id)) {
-            out.push(Draw::Text { id: t.id.clone(), x: t.x, y: t.y, text: t.text.clone(), size: t.size, leader: t.leader, bold: t.bold == Some(true), italic: t.italic == Some(true) });
+            out.push(Draw::Text { id: t.id.clone(), x: t.x, y: t.y, text: t.text.clone(), size: t.size, leader: t.leader, bold: t.bold == Some(true), italic: t.italic == Some(true), font: t.font.clone().unwrap_or_default() });
         }
         for tag in self.tags.iter().filter(|t| here(&t.level_id)) {
             if let (Some(name), Some(at)) = (self.label(&tag.target), self.anchor(&tag.target)) {

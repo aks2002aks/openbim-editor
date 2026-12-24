@@ -396,6 +396,9 @@ pub struct TextNote {
     /// Where its leader's arrow points, if it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leader: Option<Point>,
+    /// Its lettering: "serif" or "mono"; plain otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
 }
 
 /// A label that names another element and points at it.
@@ -886,6 +889,9 @@ pub struct Project {
     /// The design option each element belongs to, by element id.
     #[serde(default, rename = "optionOf", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub option_of: std::collections::BTreeMap<String, String>,
+    /// Sets of walls kept equally spaced: the first and last stay, those between are spread evenly.
+    #[serde(default, rename = "equalSpacing", skip_serializing_if = "Vec::is_empty")]
+    pub equal_spacing: Vec<Vec<String>>,
     /// Worksets: named parts of the model that people check out to work on. An element in none is in the shared part.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub worksets: Vec<Phase>,

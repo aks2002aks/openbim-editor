@@ -1237,9 +1237,11 @@ export function openScriptConsole(store: Store, say: Say): void {
     };
     try {
       // The script is the user's own, typed here: it runs in this page with the editor's commands in reach.
-      const result = new Function('bim', `"use strict";\n${code.value}`)(api);
+      // The whole run is one undo step.
+      let result: unknown;
+      store.batch(() => (result = new Function('bim', `"use strict";\n${code.value}`)(api)));
       if (result !== undefined) lines.push(String(result));
-      foot.textContent = 'Ran. Each command the script gave is an undo step.';
+      foot.textContent = 'Ran. Undo takes the whole run back in one step.';
       say('Script ran.');
     } catch (err) {
       lines.push(`Error: ${(err as Error).message}`);

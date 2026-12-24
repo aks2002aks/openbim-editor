@@ -281,6 +281,23 @@ impl Editor {
         self.inner.project.room_boundary_at(level, Point::new(x, y)).unwrap_or_default().iter().flat_map(|p| [p.x, p.y]).collect()
     }
     /// Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
+    #[wasm_bindgen(js_name = beginBatch)]
+    pub fn begin_batch(&mut self) {
+        self.inner.begin_batch();
+    }
+    #[wasm_bindgen(js_name = endBatch)]
+    pub fn end_batch(&mut self) {
+        self.inner.end_batch();
+    }
+    #[wasm_bindgen(js_name = setEqualSpacing)]
+    pub fn set_equal_spacing(&mut self, selection: &str) -> Result<(), JsError> {
+        self.inner.set_equal_spacing(&sels(selection)?).map_err(refused)
+    }
+    #[wasm_bindgen(js_name = clearEqualSpacing)]
+    pub fn clear_equal_spacing(&mut self, selection: &str) -> Result<(), JsError> {
+        self.inner.clear_equal_spacing(&sels(selection)?);
+        Ok(())
+    }
     #[wasm_bindgen(js_name = solveConstraints)]
     pub fn solve_constraints(&mut self) -> usize {
         self.inner.solve_constraints()

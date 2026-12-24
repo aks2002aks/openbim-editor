@@ -214,7 +214,9 @@ export function openGraph(store: Store, say: (message: string, isError?: boolean
     foot,
     button('Run', () => {
       try {
-        const lines = runGraph(nodes, store);
+        // One undo step for the whole run.
+        let lines: string[] = [];
+        store.batch(() => (lines = runGraph(nodes, store)));
         output.textContent = lines.join('\n');
         say(`Graph run: ${lines.join(' ')}`);
       } catch (err) {

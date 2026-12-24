@@ -679,7 +679,7 @@ export class PlanView {
       const status = id ? statuses[id] : undefined;
       if (status === 'hidden') continue;
       ctx.filter = status === 'existing' ? 'opacity(0.4) grayscale(1)' : status === 'demolished' ? 'opacity(0.75) sepia(1) saturate(8) hue-rotate(-50deg)' : 'none';
-      tint = (id && !this.paper && this.view.overrides.get(id)) || null;
+      tint = (id && !this.paper && this.view.colourOf(id)) || null;
       try {
         this.paint(item, !!id && selected.has(id));
       } finally {
@@ -808,7 +808,7 @@ export class PlanView {
         return this.dimension(item, lit);
       case 'text':
         if (item.leader) this.leader(item.x, item.y, item.leader, lit);
-        ctx.font = `${item.italic ? 'italic ' : ''}${item.bold ? '700 ' : ''}${Math.max(6, item.size * this.scale)}px system-ui, sans-serif`;
+        ctx.font = `${item.italic ? 'italic ' : ''}${item.bold ? '700 ' : ''}${Math.max(6, item.size * this.scale)}px ${item.font === 'serif' ? 'Georgia, "Times New Roman", serif' : item.font === 'mono' ? 'ui-monospace, Menlo, Consolas, monospace' : 'system-ui, sans-serif'}`;
         ctx.fillStyle = css(lit ? '--accent' : '--annotation');
         {
           // One line under another.

@@ -45,7 +45,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Type selector for new elements | partial | walls, floors and components, in Properties while the tool is active |
 | Clipboard: copy, cut, paste, paste to another level | done | Ctrl/Cmd+C, X, V; pasting on another level lands in the same place |
 | User Interface toggles (Properties, Project Browser, status bar) | done | View tab |
-| Parametric constraints (locks, equal spacing, aligned-to) | partial | a linear dimension drawn between wall ends can be locked: it holds that length by moving the wall at its second point (whole, if the length runs across it), and typing a new length moves the walls to it; no equal-spacing or aligned-to constraints, and only walls are driven |
+| Parametric constraints (locks, equal spacing, aligned-to) | partial | a linear dimension drawn between wall ends can be locked, holding and driving the walls; three or more walls that run the same way can be kept equally spaced, those between following the outer two; no aligned-to constraint, and only walls are driven |
 | Bidirectional associativity across views | partial | plan, 3D, schedules, sheets and properties share one model; dimensions follow the wall ends they are drawn on |
 | Phasing | partial | named phases, created and demolished per element, a phase to view by (existing greyed, demolition red, future hidden); schedules and the IFC export follow the phase shown; no phase filters of your own |
 | Design options | partial | named options; elements assigned in Properties; the views show the main model plus one option; accept an option as the design; no option sets |
@@ -138,7 +138,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Aligned dimension | partial | between two points; drawn from wall end to wall end it follows those walls; not tied to other elements |
 | Linear, angular, radial, diameter, arc-length dimensions | partial | linear (across or down), angular, radial and diameter, between picked points; no arc length; not tied to elements |
 | Spot elevation, spot coordinate, spot slope | partial | spot elevation (the level's height, plus the ground's over a toposurface) and spot coordinate; no slopes |
-| Text | partial | several lines, bold and italic, with an optional leader arrow; one font |
+| Text | partial | several lines, bold and italic, plain, serif or fixed-width lettering, with an optional leader arrow |
 | Tag by category | partial | reads the element's name, type or family, material or area; no tag families |
 | Tag all, room tag, area tag, material tag, keynotes | partial | Tag all not tagged (doors, windows, rooms, columns, components); material and area tags; no keynotes |
 | Detail line, region (filled, masking), detail component, insulation | partial | detail lines, filled and masking regions, and batt insulation on plans; no detail components |
@@ -162,7 +162,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Viewports, sheet list, revisions on sheets | done | sheet list, revisions with a table on every sheet; views dragged and sized on the sheet, or placed by typed position |
 | Visibility/Graphics by category, per view kind | done | plan and 3D; remembered per browser |
 | Hide in view, reveal hidden | done | until the session ends |
-| Graphic overrides per element, view templates, filters | partial | a colour per element in the views (per session); view templates saved in the browser; no rule-based filters |
+| Graphic overrides per element, view templates, filters | partial | a colour per element in the views (per session); view templates saved in the browser; view filters that colour elements by rule (kind, field, test, value) in plan and 3D; filters colour only, they do not hide or change line style |
 | View range, crop region, scale, detail level | partial | plan cut plane height; coarse, medium and fine detail (wall layers at fine); crop to the model or to a callout; no view depth, no per-view scale on screen |
 | Section box | done | six sliders cut into the 3D model from each side |
 | Rendering, sun and shadows | partial | sun shadows for a latitude, date and hour; no ray-traced rendering |
@@ -203,8 +203,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Material take-off | done | Materials schedule: volume, mass and cost of every material in walls, slabs and roofs (layer by layer), columns, beams, braces and footings |
 | Project parameters, shared parameters, project units | partial | project parameters (text, number, yes/no) by category, edited in Properties and listed in a schedule; no shared parameter files |
 | Purge, transfer project standards, warnings review | done | Purge unused materials and types; transfer materials, types and families from another project file; a warnings review |
-| Visual programming (Dynamo-style) | partial | a Graph editor on the Manage tab: nodes for numbers, ranges, points, grids and circles, wired by clicking, that build walls, columns and floors with the editor's own commands; kept in the browser; twelve node kinds, no custom nodes, and each element built is its own undo step |
-| Scripting API and plug-ins | partial | a script console running JavaScript against the editor's own commands; scripts saved under a name in the browser; no plug-in packaging |
+| Visual programming (Dynamo-style) | partial | a Graph editor on the Manage tab: nodes for numbers, ranges, points, grids and circles, wired by clicking, that build walls, columns and floors with the editor's own commands; a run is one undo step; kept in the browser; twelve node kinds, no custom nodes |
+| Scripting API and plug-ins | partial | a script console running JavaScript against the editor's own commands, a run being one undo step; scripts saved under a name in the browser; no plug-in packaging |
 | Issue tracking, mobile and offline field sync | partial | issues with status and note, tied to elements and saved in the project; no mobile or field sync |
 
 ## Sources
