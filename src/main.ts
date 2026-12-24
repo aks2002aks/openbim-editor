@@ -2592,7 +2592,7 @@ function wallProps(wall: Wall): HTMLElement[] {
     ),
     linkButton(`Edit type… (${type.layers.length} layer${type.layers.length === 1 ? '' : 's'}, ${type.function.toLowerCase()})`, () => openAssemblyEditor(store, status, type.id)),
     selectField('Location line', LOCATION_LINES.map((name, i) => [String(i), name]), String(wall.location ?? 0), (v) =>
-      edit((w) => (w.location = Number(v) as 0 | 1 | 2)),
+      edit((w) => (w.location = Number(v) as 0 | 1 | 2 | 3 | 4 | 5)),
     ),
     mmField('Length', wallLength(wall), 10, (v) =>
       edit((w) => {

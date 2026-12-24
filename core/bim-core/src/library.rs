@@ -15,7 +15,7 @@ pub const MATERIAL_CATEGORIES: &[&str] = &[
 pub const LAYER_FUNCTIONS: &[&str] = &["Structure", "Substrate", "Thermal/Air", "Finish 1", "Finish 2", "Membrane"];
 pub const WALL_FUNCTIONS: &[&str] = &["Exterior", "Interior", "Foundation", "Retaining", "Soffit", "Core-shaft"];
 pub const STRUCTURAL_USAGES: &[&str] = &["Non-bearing", "Bearing", "Shear", "Structural combined"];
-pub const LOCATION_LINES: &[&str] = &["Wall centerline", "Finish face: exterior", "Finish face: interior"];
+pub const LOCATION_LINES: &[&str] = &["Wall centerline", "Finish face: exterior", "Finish face: interior", "Core centerline", "Core face: exterior", "Core face: interior"];
 
 fn material(id: &str, name: &str, category: &str, color: u32, cut: &str, density: f64, conductivity: f64, transparency: f64) -> Material {
     Material {

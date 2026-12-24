@@ -60,7 +60,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 |---|---|---|
 | Wall | done | chained drawing, typed lengths, snapping, types |
 | Wall layers / compound structure | partial | Edit Assembly: layers with function, material, thickness and core flag; each layer is its own body in its own material in 3D, and a line in a fine plan; the IFC export carries each type's layers and materials; no layer wrapping at openings |
-| Wall location line | partial | centreline or either finish face; no core lines |
+| Wall location line | done | centreline, either finish face, the middle of the core or either face of the core, the core being found from the wall type's layers |
 | Wall function, structural usage, base offset, flip | done | function is on the type |
 | Top constraint to a level | done | a wall tied to a level keeps reaching it when the level moves; top offset |
 | Attach walls to a roof | done | a wall can follow the underside of a pitched roof, or stop under a flat roof or the floor of the level above, whatever is overhead or one you name, in 3D and in the IFC export |

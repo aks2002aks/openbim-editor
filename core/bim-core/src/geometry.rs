@@ -44,9 +44,14 @@ pub fn regular_polygon(centre: Point, corner: Point, sides: u32) -> Vec<Point> {
 /// of the wall's direction.
 pub fn wall_centre(wall: &Wall) -> (f64, f64, f64, f64) {
     let (ax, ay, bx, by) = (wall.ax, wall.ay, wall.bx, wall.by);
+    // How far the drawn line is from the exterior face, against the middle of the wall.
+    let core = wall.core.unwrap_or([0.0, wall.thickness]);
     let shift = match wall.location {
         Some(1) => -wall.thickness / 2.0,
         Some(2) => wall.thickness / 2.0,
+        Some(3) => (core[0] + core[1]) / 2.0 - wall.thickness / 2.0,
+        Some(4) => core[0] - wall.thickness / 2.0,
+        Some(5) => core[1] - wall.thickness / 2.0,
         _ => return (ax, ay, bx, by),
     };
     let len = match (bx - ax).hypot(by - ay) {
@@ -867,6 +872,25 @@ mod tests {
     }
 
     #[test]
+    fn a_wall_drawn_by_a_line_of_its_core_has_its_body_beside_that_line() {
+        // 300 thick: 50 of finish outside, a 200 core, 50 inside. Drawn along y = 0, east; its exterior is up the plan.
+        let p = crate::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "types":[{"id":"t","kind":"wall","name":"T","function":"Exterior","layers":[{"materialId":"brick","thickness":0.05},{"materialId":"concrete","thickness":0.2,"core":true},{"materialId":"brick","thickness":0.05}]}],
+            "walls":[{"id":"w","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.3,"height":3,"type":"t","location":4}]}"#,
+        )
+        .unwrap();
+        let mut wall = p.walls[0].clone();
+        assert_eq!(wall.core, Some([0.05, 0.25]));
+        // The core's exterior face is on the line: the body's middle is 100 further in (down the plan).
+        assert!((wall_centre(&wall).1 - 0.1).abs() < 1e-9, "{:?}", wall_centre(&wall));
+        wall.location = Some(3);
+        assert!(wall_centre(&wall).1.abs() < 1e-9, "the core is in the middle of this wall");
+        wall.location = Some(5);
+        assert!((wall_centre(&wall).1 + 0.1).abs() < 1e-9);
+    }
+
+    #[test]
     fn a_winder_stair_turns_on_three_treads_that_fill_the_corner() {
         let stair = crate::model::Stair { shape: Some("winder".into()), ..serde_json::from_str(r#"{"id":"s","levelId":"l","ax":0,"ay":0,"bx":2,"by":0,"width":1.0}"#).unwrap() };
         let (blocks, _) = stair_shape(&stair, 3.0);
@@ -1053,7 +1077,7 @@ fn hip_roofs_on_any_outline() {
     fn a_face_located_wall_runs_half_a_thickness_from_its_line() {
         let mut wall = Wall {
             id: "w".into(), level_id: "l".into(), ax: 0.0, ay: 0.0, bx: 4.0, by: 0.0, thickness: 0.2, height: 3.0,
-            type_id: None, material_id: None, location: None, base_offset: None, structural: None, top_level: None, top_offset: None, slant: None, attach: None, unjoined: None, bulge: None, taper: None, profile: None, curtain: None,
+            type_id: None, material_id: None, location: None, core: None, base_offset: None, structural: None, top_level: None, top_offset: None, slant: None, attach: None, unjoined: None, bulge: None, taper: None, profile: None, curtain: None,
         };
         assert_eq!(wall_centre(&wall), (0.0, 0.0, 4.0, 0.0));
         wall.location = Some(1); // the line is the exterior face, which is on the left (up the screen)

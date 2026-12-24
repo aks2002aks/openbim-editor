@@ -112,9 +112,14 @@ pub struct Wall {
     /// A material that overrides the type's, as when a wall is painted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material_id: Option<String>,
-    /// Which face the drawn line is: 0 the centreline, 1 the exterior face, 2 the interior face.
+    /// Which line of the wall the drawn line is: 0 the centreline, 1 the exterior face, 2 the interior face,
+    /// 3 the middle of its core, 4 the core's exterior face, 5 the core's interior face.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub location: Option<u8>,
+    /// Where its core lies, kept by the program from its type's layers: how far its two faces are from the
+    /// wall's exterior face. None when the whole wall is core.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core: Option<[f64; 2]>,
     /// Height of the wall's base above its level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_offset: Option<f64>,
@@ -1862,6 +1867,35 @@ impl Project {
             }
         }
         (bars, diameter)
+    }
+
+    /// Bring every wall's note of where its core lies up to date with its type's layers.
+    pub fn refresh_wall_cores(&mut self) {
+        let cores: Vec<Option<[f64; 2]>> = self
+            .walls
+            .iter()
+            .map(|w| {
+                let ty = self.assembly("wall", w.type_id.as_deref()).filter(|_| w.curtain.is_none())?;
+                let whole: f64 = ty.layers.iter().map(|l| l.thickness).sum();
+                if (whole - w.thickness).abs() > 1e-6 || !ty.layers.iter().any(|l| l.core) {
+                    return None;
+                }
+                // From the exterior face in: the core runs from its first core layer to its last.
+                let mut at = 0.0;
+                let (mut from, mut to) = (f64::MAX, 0.0_f64);
+                for layer in &ty.layers {
+                    if layer.core {
+                        from = from.min(at);
+                        to = to.max(at + layer.thickness);
+                    }
+                    at += layer.thickness;
+                }
+                (from > 1e-9 || to < whole - 1e-9).then_some([from, to])
+            })
+            .collect();
+        for (wall, core) in self.walls.iter_mut().zip(cores) {
+            wall.core = core;
+        }
     }
 
     /// Where a curtain wall's upright mullions stand along it, both ends included: at the places given for

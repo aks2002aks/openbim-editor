@@ -372,7 +372,7 @@ impl Editor {
             height,
             type_id: ty.map(|t| t.id),
             material_id: None,
-            location: None,
+            location: None, core: None,
             base_offset: None,
             structural: None,
             top_level: None,
@@ -785,6 +785,8 @@ impl Editor {
     /// follows them. A room whose walls no longer close keeps the boundary it had. Returns how many changed.
     /// It is part of whatever change came before it: it makes no undo step of its own.
     pub fn refresh_rooms(&mut self) -> usize {
+        // A wall drawn by a line of its core follows its type's layers.
+        self.project.refresh_wall_cores();
         let found: Vec<(usize, Vec<Point>)> = self
             .project
             .rooms

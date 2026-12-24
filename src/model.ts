@@ -41,8 +41,10 @@ export interface Wall {
   type?: string;
   /** A material that overrides the type's, as when a wall is painted. */
   materialId?: string;
-  /** Which face the drawn line is: 0 the centreline, 1 the exterior face, 2 the interior face. */
-  location?: 0 | 1 | 2;
+  /** Which line the drawn line is: 0 the centreline, 1 the exterior face, 2 the interior face, 3 the core's middle, 4 and 5 the core's exterior and interior faces. */
+  location?: 0 | 1 | 2 | 3 | 4 | 5;
+  /** Where its core lies from its exterior face, kept by the program from its type's layers. */
+  core?: [number, number];
   /** Height of the wall's base above its level. */
   baseOffset?: number;
   /** One of STRUCTURAL_USAGES. */
