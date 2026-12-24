@@ -531,10 +531,21 @@ pub fn scene(project: &Project) -> Scene {
             bands[last].0 .1 = 1.0 - skin;
             bands.push(((1.0 - skin, 1.0), Some(m)));
         }
+        // Wrapping at openings: the exterior finish turns the corner into each door and window, covering the
+        // ends of the layers behind it, which stop that much short of the opening.
+        let wrap = layers.filter(|ty| !ty.layers[0].core && p.data.get(&wall.id).and_then(|d| d.get("wrap")).and_then(|v| v.as_bool()) == Some(true)).and_then(|ty| {
+            let total: f64 = ty.layers.iter().map(|l| l.thickness).sum::<f64>().max(1e-9);
+            let t = ty.layers[0].thickness;
+            Some((t, -1.0 + 2.0 * t / total, p.material(&ty.layers[0].material_id)?))
+        });
+        let mut liners: Vec<(f64, f64, f64, f64)> = vec![];
+        let mut lined = false;
         let mut fills = vec![];
         for (n, (band, material)) in bands.iter().enumerate() {
             let start = b.mark();
             let mut cursor = -lead;
+            // A layer behind the finish stops short of an opening by the finish's thickness.
+            let behind = wrap.filter(|(_, edge, _)| band.0 >= edge - 1e-9).map(|(t, _, _)| t);
             // A band within a reveal's depth is built below the groove and above it, not across it.
             let notch = reveal.filter(|_| n < grooved);
             let rise = |b: &mut Builder, tops: &[(f64, f64, f64, f64)], base: f64| match notch {
@@ -549,15 +560,28 @@ pub fn scene(project: &Project) -> Scene {
                 if x0 < cursor || x1 <= x0 {
                     continue; // overlaps the one before it
                 }
-                rise(&mut b, &p.wall_tops(wall, cursor, x0), 0.0);
+                // How far this band stands back from the opening on each side: nothing, unless it is wrapped.
+                let w = behind.filter(|w| opening.is_some() && x0 - w >= cursor && x1 + w <= length + tail).unwrap_or(0.0);
+                rise(&mut b, &p.wall_tops(wall, cursor, x0 - w), 0.0);
+                if w > 0.0 {
+                    // Beside the opening the band is there below the sill and above the head only.
+                    for (from, to) in [(x0 - w, x0), (x1, x1 + w)] {
+                        rise(&mut b, &[(from, to, sill, sill)], 0.0);
+                        rise(&mut b, &p.wall_tops(wall, from, to), top);
+                        if !lined {
+                            liners.push((from, to, sill, top));
+                        }
+                    }
+                }
                 rise(&mut b, &[(x0, x1, sill, sill)], 0.0);
                 rise(&mut b, &p.wall_tops(wall, x0, x1), top);
                 // An opening of a type with nothing in it is left empty.
                 if let Some(o) = opening.filter(|o| n == 0 && p.opening_type(&o.kind, o.type_id.as_deref()).is_none_or(|t| t.style != "void")) {
                     fills.push((o, x0, x1, top));
                 }
-                cursor = x1;
+                cursor = x1 + w;
             }
+            lined |= behind.is_some();
             rise(&mut b, &p.wall_tops(wall, cursor, length + tail), 0.0);
             match material {
                 // A layer, in its own material.
@@ -568,6 +592,17 @@ pub fn scene(project: &Project) -> Scene {
                     }
                 }
                 None => b.item(start, Kind::Wall, &wall.id, &wall.level_id, "wall", true),
+            }
+        }
+        // The finish where it wraps: a strip at each jamb, across the layers behind it.
+        if let Some((_, edge, m)) = wrap.filter(|_| !liners.is_empty()) {
+            let start = b.mark();
+            for &(from, to, sill, top) in &liners {
+                b.rising(&frame, &[(from, to, top, top)], sill, half, taper, (edge, 1.0));
+            }
+            let count = b.mark() - start;
+            if count > 0 {
+                b.scene.items.push(Item { kind: Kind::Wall, id: wall.id.clone(), level_id: wall.level_id.clone(), role: "wall", color: Some(m.color), transparency: Some(m.transparency), material: None, roughness: None, metalness: None, start, count });
             }
         }
 
@@ -1408,6 +1443,25 @@ mod tests {
         assert!((span(&of("r")[0], 1).1 - (1.0 + 1.0 + 1.5)).abs() < 0.02, "{:?}", span(&of("r")[0], 1));
         // A channel is three plates, a tube four.
         assert_eq!((of("c")[0].len() / 108, of("t")[0].len() / 108), (3, 4));
+    }
+
+    #[test]
+    fn the_finish_wraps_into_an_opening_over_the_layers_behind() {
+        let wall = |more: &str| build(&format!(
+            r#"{{{LEVEL},"walls":[{{"id":"w","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.23,"height":3,"type":"brick230"}}],"openings":[{{"id":"o","wallId":"w","kind":"window","offset":2,"width":1.2,"height":1.2,"sill":0.9}}]{more}}}"#
+        ));
+        let (plain, wrapped) = (wall(""), wall(r#","data":{"w":{"wrap":true}}"#));
+        // The wall's own bodies (not the window in it), by colour: plaster 14275787 and brick 11887946.
+        let volume = |s: &Scene, colour: u32| {
+            s.items.iter().filter(|i| i.id == "w" && i.color == Some(colour)).map(|i| {
+                s.positions[i.start as usize * 3..(i.start + i.count) as usize * 3].chunks_exact(9).map(|t| f64::from(t[0] * (t[4] * t[8] - t[5] * t[7]) - t[1] * (t[3] * t[8] - t[5] * t[6]) + t[2] * (t[3] * t[7] - t[4] * t[6])) / 6.0).sum::<f64>()
+            }).sum::<f64>().abs()
+        };
+        // Each jamb gains a strip of plaster 15 mm wide, 1.2 m high, across the 215 mm behind the outer finish;
+        // of that, the brick gives up its 200 mm and the inner plaster its 15 mm.
+        let strip = 2.0 * 0.015 * 1.2;
+        assert!((volume(&wrapped, 11887946) - (volume(&plain, 11887946) - strip * 0.2)).abs() < 1e-5, "brick");
+        assert!((volume(&wrapped, 14275787) - (volume(&plain, 14275787) + strip * 0.2)).abs() < 1e-5, "plaster {} {}", volume(&wrapped, 14275787), volume(&plain, 14275787));
     }
 
     #[test]

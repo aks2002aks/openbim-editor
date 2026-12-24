@@ -3490,7 +3490,7 @@ function renderProps(): void {
     const sel = store.selection;
     const data = store.project.data?.[sel.id] ?? {};
     const item = findElement(store.project, sel) as { role?: string; family?: string } | undefined;
-    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params' | 'paintExterior' | 'paintInterior' | 'pathSweep' | 'reveal' | 'copeA' | 'copeB', value: unknown) => {
+    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params' | 'paintExterior' | 'paintInterior' | 'pathSweep' | 'reveal' | 'copeA' | 'copeB' | 'wrap', value: unknown) => {
       try {
         store.setData(key, value);
       } catch (err) {
@@ -3585,6 +3585,7 @@ function renderProps(): void {
       // A reveal: a groove cut along the exterior face.
       const reveal = data.reveal;
       extra.push(
+        checkField('Wrap the exterior finish into its openings', !!data.wrap, (v) => set('wrap', v ? true : null)),
         checkField('Reveal (a groove) along its face', !!reveal, (v) => set('reveal', v ? { height: 1, size: 0.05, depth: 0.02 } : null)),
         ...(reveal
           ? [
