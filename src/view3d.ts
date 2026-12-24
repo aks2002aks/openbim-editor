@@ -72,7 +72,7 @@ export class View3D {
     opacity: 0.35,
   });
   private selectedMaterial = new THREE.MeshStandardMaterial({
-    color: 0x3b8cff,
+    color: 0x12a5f4,
     roughness: 0.7,
     side: THREE.DoubleSide,
   });
@@ -120,7 +120,7 @@ export class View3D {
     view.subscribe(() => (this.dirty = true));
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.scene.background = new THREE.Color(0xf3f5f8);
+    this.scene.background = new THREE.Color(0xf4f5fb);
     this.camera.position.set(12, 10, 14);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;

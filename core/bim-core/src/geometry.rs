@@ -401,6 +401,9 @@ pub fn stair_shape(stair: &crate::model::Stair, rise: f64) -> (Vec<StairBlock>, 
     let mut blocks = vec![];
     // The flights, for the handrails: frame, from x at a height to x at a height.
     let mut flights: Vec<(Point, f64, f64, f64, f64, f64)> = vec![];
+    // Level rails round the open edges of a landing: frame, from x to x, at a height, to one side.
+    let mut landing_rails: Vec<StairRail> = vec![];
+    let quarter = std::f64::consts::FRAC_PI_2;
     let step = |origin: Point, angle: f64, x0: f64, x1: f64, k: usize| StairBlock { origin, angle, x0, x1, z0: -half, z1: half, top: (k + 1) as f64 * r };
     match shape {
         "landing" if n >= 4 => {
@@ -415,6 +418,10 @@ pub fn stair_shape(stair: &crate::model::Stair, rise: f64) -> (Vec<StairBlock>, 
                 x += run;
             }
             let before = at as f64 * going;
+            let h = (at + 1) as f64 * r;
+            for side in [-1.0, 1.0] {
+                landing_rails.push(StairRail { origin: a, angle, x0: before, x1: before + deep, y0: h, y1: h, z: side * (half - 0.04) });
+            }
             flights.push((a, angle, 0.0, before, 0.0, at as f64 * r));
             flights.push((a, angle, before + deep, length, (at + 1) as f64 * r, rise));
         }
@@ -430,6 +437,9 @@ pub fn stair_shape(stair: &crate::model::Stair, rise: f64) -> (Vec<StairBlock>, 
             let rest = n - first - 1;
             if shape == "l" {
                 blocks.push(StairBlock { origin: a, angle, x0: length, x1: length + w, z0: -half, z1: half, top: landing_top });
+                // The landing's far edge, and its side away from the turn.
+                landing_rails.push(StairRail { origin: in_first(length + w - 0.04, 0.0), angle: angle + quarter, x0: -half, x1: half, y0: landing_top, y1: landing_top, z: 0.0 });
+                landing_rails.push(StairRail { origin: a, angle, x0: length, x1: length + w, y0: landing_top, y1: landing_top, z: -sign * (half - 0.04) });
                 let origin = in_first(length + half, 0.0);
                 let turned = angle + sign * std::f64::consts::FRAC_PI_2;
                 for j in 0..rest {
@@ -440,6 +450,10 @@ pub fn stair_shape(stair: &crate::model::Stair, rise: f64) -> (Vec<StairBlock>, 
                 let gap = 0.1;
                 let (z0, z1) = if sign > 0.0 { (-half, half + gap + w) } else { (-half - gap - w, half) };
                 blocks.push(StairBlock { origin: a, angle, x0: length, x1: length + w, z0, z1, top: landing_top });
+                // The landing's far edge and its two outer sides.
+                landing_rails.push(StairRail { origin: in_first(length + w - 0.04, (z0 + z1) / 2.0), angle: angle + quarter, x0: -(z1 - z0) / 2.0, x1: (z1 - z0) / 2.0, y0: landing_top, y1: landing_top, z: 0.0 });
+                landing_rails.push(StairRail { origin: a, angle, x0: length, x1: length + w, y0: landing_top, y1: landing_top, z: -sign * (half - 0.04) });
+                landing_rails.push(StairRail { origin: a, angle, x0: length, x1: length + w, y0: landing_top, y1: landing_top, z: sign * (w + gap + half - 0.04) });
                 let origin = in_first(length, sign * (w + gap));
                 let back = angle + std::f64::consts::PI;
                 for j in 0..rest {
@@ -462,9 +476,11 @@ pub fn stair_shape(stair: &crate::model::Stair, rise: f64) -> (Vec<StairBlock>, 
         Some("both") => &[-1.0, 1.0],
         _ => &[],
     };
-    let rails = flights
+    let rails: Vec<StairRail> = flights
         .iter()
         .flat_map(|&(origin, angle, x0, x1, y0, y1)| sides.iter().map(move |side| StairRail { origin, angle, x0, x1, y0, y1, z: side * (half - 0.04) }))
+        // A stair with handrails has them round its landing too.
+        .chain(if sides.is_empty() { vec![] } else { landing_rails })
         .collect();
     (blocks, rails)
 }
@@ -711,7 +727,9 @@ mod tests {
             assert_eq!(blocks.len(), 18, "{shape:?}: one block a riser");
             let top = blocks.iter().map(|b| b.top).fold(0.0, f64::max);
             assert!((top - 3.0).abs() < 1e-9, "{shape:?}");
-            assert_eq!(rails.len(), if shape.is_none() { 2 } else { 4 }, "{shape:?}: a rail each side of each flight");
+            // A rail each side of each flight, and round the open edges of the landing.
+            let expected = match shape { None => 2, Some("u") => 7, _ => 6 };
+            assert_eq!(rails.len(), expected, "{shape:?}");
         }
         // An L stair's second flight runs square to the first; a U stair's comes back beside it.
         let far = |shape| stair_shape(&stair(Some(shape)), 3.0).0.iter().flat_map(|b| b.corners()).fold((f64::MIN, f64::MIN), |m, p| (m.0.max(p.x), m.1.max(p.y)));

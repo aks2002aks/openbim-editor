@@ -80,7 +80,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Sketch aids: rectangle, polygon, circle | partial | for floors, roofs, ceilings, rooms and extrusions; no arcs or splines |
 | Curtain wall, curtain grid, mullion | partial | glass with an even grid of mullions; doors and windows stand in it, framed by mullions; no panel types, no per-line grid editing |
 | Stair | partial | straight, straight with a landing, L (quarter turn) and U (half turn), turning left or right; no winders, spirals or sketched stairs |
-| Railing | partial | straight runs with posts, mid and top rail; handrails on a stair's flights (left, right or both); none on landings |
+| Railing | partial | straight runs with posts, mid and top rail; handrails on a stair's flights and round its landings; not sketched along a path of their own on stairs |
 | Ramp | partial | straight, solid; no landings |
 | Model text, model line, model group | partial | model lines in plan and 3D; no model text or groups |
 | Room, room separator, room tag | done | click inside walls to place a room at their faces; room separation lines; sketch as an alternative; name, department, area, tags. A room does not follow its walls when they move |

@@ -1,6 +1,7 @@
 :root {
-  --bg: #e9ecf0; --chrome: #f6f7f9; --panel: #ffffff; --raised: #e8ecf1; --line: #cfd5dd;
-  --text: #1d2530; --muted: #5d6877; --accent: #0f6fde; --accent-soft: #dbe9fb; --danger: #b42318;
+  /* Ghost white surfaces, cool gray structure, and a freezing blue for whatever is live: the tool in hand, the selection, focus. */
+  --bg: #e7e9f2; --chrome: #f8f8ff; --panel: #fcfcff; --raised: #e9ebf5; --line: #c8ccdb;
+  --text: #1b2030; --muted: #5b6280; --accent: #12a5f4; --accent-soft: #dcf2ff; --accent-ink: #0a6fb5; --danger: #b42318;
   /* Read by the plan canvas. */
   --plan-bg: #ffffff; --grid: #eef1f4; --wall: #1d2530; --wall-below: #c3cad3;
   --floor: #5f86b8; --roof: #c2603a; --reference: #7aa7e0;
@@ -33,8 +34,9 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .ribbon { background: var(--chrome); border-bottom: 1px solid var(--line); }
 .tabs { display: flex; gap: 2px; padding: 0 8px; }
 .tabs button { padding: 5px 14px; border: 1px solid transparent; border-bottom: 0; border-radius: 5px 5px 0 0; background: transparent; }
-.tabs button:hover { background: var(--raised); }
-.tabs button[aria-selected="true"] { background: var(--panel); border-color: var(--line); font-weight: 600; margin-bottom: -1px; }
+.tabs button { transition: background-color 70ms ease-out; }
+.tabs button:hover { background: var(--accent-soft); }
+.tabs button[aria-selected="true"] { background: var(--panel); border-color: var(--line); font-weight: 600; margin-bottom: -1px; box-shadow: inset 0 2px 0 var(--accent); }
 .tabpanel { display: flex; background: var(--panel); border-top: 1px solid var(--line); padding: 5px 6px 3px; overflow-x: auto; }
 .tabpanel[hidden] { display: none; }
 .group { display: grid; grid-template-rows: 1fr auto; padding: 0 8px; border-right: 1px solid var(--line); }
@@ -42,7 +44,12 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .caption { text-align: center; font-size: 11px; color: var(--muted); padding-top: 3px; }
 .tool { display: grid; justify-items: center; align-content: start; gap: 3px; min-width: 54px; padding: 6px 8px 4px; border: 1px solid transparent; border-radius: 4px; background: transparent; white-space: nowrap; }
 .tool svg { width: 24px; height: 24px; stroke-width: 1.4; }
-.tool:hover:not(:disabled) { background: var(--raised); border-color: var(--line); }
+.tool { transition: background-color 70ms ease-out, border-color 70ms ease-out, box-shadow 70ms ease-out; }
+.tool:hover:not(:disabled) { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.tool:active:not(:disabled) { background: color-mix(in srgb, var(--accent) 22%, var(--panel)); }
+.tool[aria-pressed="true"] { box-shadow: inset 0 -2px 0 var(--accent); }
+.tool[aria-pressed="true"] svg { color: var(--accent-ink); }
+@media (prefers-reduced-motion: reduce) { .tool { transition: none; } }
 .tool[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
 
 /* Workspace */
@@ -104,7 +111,7 @@ body.hide-props #properties, body.hide-props #split-panels, body.hide-browser #b
 body.hide-props .dock, body.hide-browser .dock { grid-template-rows: 1fr; }
 body.hide-props.hide-browser .dock, body.hide-props.hide-browser #split-dock { display: none; }
 body.hide-props.hide-browser main { grid-template-columns: 1fr; }
-.field .linklike, .linklike { border: 0; background: transparent; color: var(--accent); padding: 0; text-align: left; cursor: pointer; }
+.field .linklike, .linklike { border: 0; background: transparent; color: var(--accent-ink); padding: 0; text-align: left; cursor: pointer; }
 .linklike:hover { text-decoration: underline; }
 .propbuttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .propbuttons button { padding: 3px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
