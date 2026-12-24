@@ -44,6 +44,7 @@ import { readDxf } from './dxf';
 import { readPdfPage } from './pdf-link';
 import { fetchCentral, merge, readLink, sendCentral, watchCentral, writeLink } from './share';
 import { MarkTool, paintMarks, ViewMarks } from './marks';
+import { changeLocks, fetchLocks, heldByOther, Locks } from './share';
 import { currentUnit, feetInches, fromUnit, lengthText, lengthWithUnit, parseFeetInches, parseLength, setUnit, toUnit, Unit, UNIT_NAMES, unitLabel, unitStep } from './units';
 import { beamSystem, modifyTool, PlanView, Tool, topoTool } from './plan';
 import { buildSchedule, coreVersion, scheduleCsv, SCHEDULES, toIfc } from './core';
@@ -349,10 +350,50 @@ function watchLink(): void {
   stopWatching = null;
   const link = readLink();
   if (!link.base || !link.name) return;
-  stopWatching = watchCentral(link, (revision, user) => {
-    if (revision > readLink().revision && user !== readLink().user) status(`${user} synchronised "${link.name}". Synchronise (Manage, Worksharing) to take in their changes.`);
-  });
+  stopWatching = watchCentral(
+    link,
+    (revision, user) => {
+      if (revision > readLink().revision && user !== readLink().user) status(`${user} synchronised "${link.name}". Synchronise (Manage, Worksharing) to take in their changes.`);
+    },
+    // Someone checked something out or gave it back: read the check-outs again.
+    () => void refreshLocks().catch(() => undefined),
+  );
+  void refreshLocks().catch(() => undefined);
 }
+
+/** Who has checked out what in the central project this copy is linked to. */
+let locks: Locks = {};
+function setLocks(next: Locks): void {
+  locks = next;
+  store.acceptHeld();
+  renderProps();
+}
+async function refreshLocks(): Promise<Locks> {
+  const link = readLink();
+  setLocks(link.base && link.name ? await fetchLocks(link) : {});
+  return locks;
+}
+// What someone else holds cannot be changed here: the store puts such a change back and says why.
+store.heldBy = (id) => heldByOther(store.project, locks, readLink().user, id);
+store.onRefused = (message) => status(message, true);
+const checkOuts = {
+  locks: () => locks,
+  me: () => readLink().user,
+  refresh: refreshLocks,
+  /** Check out and give back. Resolves to what to tell the user. */
+  async change(take: string[], give: string[]): Promise<string> {
+    const link = linked();
+    if (!link.base) throw new Error('This copy is not linked yet: open the central project, or create one from this project.');
+    if (!link.user) throw new Error('Give your name first: a check-out is held under it.');
+    const result = await changeLocks(link, take, give);
+    setLocks(result.locks);
+    if (!result.ok) {
+      const who = [...new Set(result.held.map((k) => result.locks[k]))].join(', ');
+      throw new Error(`Not checked out: ${who} already ${result.held.length === 1 ? 'holds it' : `holds ${result.held.length} of them`}. Nothing was taken.`);
+    }
+    return take.length ? `Checked out ${take.length}. Others cannot change ${take.length === 1 ? 'it' : 'them'} until you give ${take.length === 1 ? 'it' : 'them'} back.` : `Gave back ${give.length}.`;
+  },
+};
 const linked = () => {
   const link = readLink();
   if (!link.name) throw new Error('Give the project a name first.');
@@ -415,7 +456,7 @@ const workshare = {
     throw new Error('Others kept synchronising at the same moment. Try again.');
   },
 };
-$('open-share').addEventListener('click', () => openWorksharing(workshare, status));
+$('open-share').addEventListener('click', () => openWorksharing(workshare, status, store, checkOuts));
 watchLink();
 $('open-script').addEventListener('click', () => openScriptConsole(store, status));
 $('open-options').addEventListener('click', () => openDesignOptions(store, view, status));
@@ -2622,6 +2663,17 @@ function renderProps(): void {
         selectField('Design option', [['', 'Main model (every option)'], ...options.map((o) => [o.id, o.name] as [string, string])], store.project.optionOf?.[store.selection.id] ?? '', (v) => store.setOption(v || null)),
       );
     }
+    // Worksharing: the workset it is in, and who has it checked out.
+    const worksets = store.project.worksets ?? [];
+    if (worksets.length) {
+      rows.splice(
+        rows.length - 1,
+        0,
+        selectField('Workset', [['', 'Shared (no workset)'], ...worksets.map((w) => [w.id, w.name] as [string, string])], store.project.worksetOf?.[store.selection.id] ?? '', (v) => store.setWorkset(v || null)),
+      );
+    }
+    const holder = store.heldBy?.(store.selection.id);
+    if (holder) rows.splice(rows.length - 1, 0, note(`Checked out by ${holder}: it cannot be changed in this copy until they give it back.`));
   }
   // Engineering data: the system it is on, the load it carries, its reinforcement.
   if (store.selection) {
@@ -3133,5 +3185,5 @@ view3d.fit();
 
 // For debugging from the browser console in development.
 if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
-  Object.assign(window, { bim: { workshare, store, plan, view3d, view, openRvt, openIfc, openDxf, openPdf, toIfc, parseProject } });
+  Object.assign(window, { bim: { workshare, checkOuts, store, plan, view3d, view, openRvt, openIfc, openDxf, openPdf, toIfc, parseProject } });
 }

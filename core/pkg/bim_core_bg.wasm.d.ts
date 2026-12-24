@@ -86,6 +86,7 @@ export const editor_putSheets: (a: number, b: number, c: number, d: number) => v
 export const editor_putSystems: (a: number, b: number, c: number, d: number) => void;
 export const editor_putType: (a: number, b: number, c: number, d: number) => void;
 export const editor_putViewMarks: (a: number, b: number, c: number, d: number) => void;
+export const editor_putWorksets: (a: number, b: number, c: number, d: number) => void;
 export const editor_redo: (a: number) => number;
 export const editor_refreshRooms: (a: number) => number;
 export const editor_reset: (a: number) => void;
@@ -99,6 +100,7 @@ export const editor_setOption: (a: number, b: number, c: number, d: number, e: n
 export const editor_setPhase: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
 export const editor_setPinned: (a: number, b: number, c: number, d: number, e: number) => void;
 export const editor_setValue: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+export const editor_setWorkset: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_snap: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => void;
 export const editor_splitWall: (a: number, b: number, c: number, d: number, e: number) => void;
 export const editor_splitWallAt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;

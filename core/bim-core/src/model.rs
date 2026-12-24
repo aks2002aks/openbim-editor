@@ -883,6 +883,12 @@ pub struct Project {
     /// The design option each element belongs to, by element id.
     #[serde(default, rename = "optionOf", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub option_of: std::collections::BTreeMap<String, String>,
+    /// Worksets: named parts of the model that people check out to work on. An element in none is in the shared part.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub worksets: Vec<Phase>,
+    /// The workset each element belongs to, by element id.
+    #[serde(default, rename = "worksetOf", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub workset_of: std::collections::BTreeMap<String, String>,
     /// The project's own parameters, and their values by element id and parameter id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parameters: Vec<Parameter>,

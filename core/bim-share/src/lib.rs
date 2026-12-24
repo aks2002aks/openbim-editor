@@ -40,14 +40,30 @@ pub enum Written {
     Stale(String),
 }
 
-/// The central copies, one file a project.
+/// What came of asking for check-outs.
+pub enum Taken {
+    /// Done: every check-out of the project as it now stands, each with who holds it.
+    Done(std::collections::BTreeMap<String, String>),
+    /// Refused, and nothing taken: someone else holds these. With every check-out as it stands.
+    Held(std::collections::BTreeMap<String, String>, Vec<String>),
+}
+
+/// What can be checked out: a workset or one element, by id.
+pub fn valid_lock(key: &str) -> bool {
+    let id = key.strip_prefix("workset:").or_else(|| key.strip_prefix("element:")).unwrap_or("");
+    !id.is_empty() && key.len() <= 200 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// The central copies, one file a project, and beside each who has checked out what.
 pub struct Store {
     dir: PathBuf,
+    /// Held while check-outs are read and rewritten, so that two people asking at once are answered in turn.
+    turn: std::sync::Mutex<()>,
 }
 
 impl Store {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Store { dir: dir.into() }
+        Store { dir: dir.into(), turn: std::sync::Mutex::new(()) }
     }
 
     pub fn dir(&self) -> &Path {
@@ -65,6 +81,49 @@ impl Store {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e),
         }
+    }
+
+    /// Who has checked out what in a project: a workset or an element, each with the name of who holds it.
+    pub fn locks(&self, name: &str) -> io::Result<std::collections::BTreeMap<String, String>> {
+        match fs::read_to_string(self.dir.join(format!("{name}.locks.json"))) {
+            Ok(text) => Ok(serde_json::from_str(&text).unwrap_or_default()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Default::default()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Check out and give back, for one person. All of `take` is taken or none of it: if someone else holds
+    /// any, nothing changes. Only what that person holds is given back.
+    pub fn change_locks(&self, name: &str, user: &str, take: &[String], give: &[String]) -> Result<Taken, String> {
+        let user: String = user.trim().chars().take(80).collect();
+        if user.is_empty() {
+            return Err("Give your name in the Worksharing dialog first: a check-out is held under it.".into());
+        }
+        if take.iter().chain(give).any(|k| !valid_lock(k)) {
+            return Err("A check-out is of a workset or an element.".into());
+        }
+        let _turn = self.turn.lock().unwrap_or_else(|e| e.into_inner());
+        let mut locks = self.locks(name).map_err(|e| e.to_string())?;
+        let held: Vec<String> = take.iter().filter(|k| locks.get(*k).is_some_and(|by| by != &user)).cloned().collect();
+        if !held.is_empty() {
+            return Ok(Taken::Held(locks, held));
+        }
+        for key in give {
+            if locks.get(key) == Some(&user) {
+                locks.remove(key);
+            }
+        }
+        for key in take {
+            locks.insert(key.clone(), user.clone());
+        }
+        if locks.len() > 20_000 {
+            return Err("Too much is checked out of this project: give some of it back.".into());
+        }
+        fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        let temporary = self.dir.join(format!("{name}.locks.json.{}.tmp", std::process::id()));
+        fs::write(&temporary, serde_json::to_string(&locks).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        fs::rename(&temporary, self.dir.join(format!("{name}.locks.json"))).map_err(|e| e.to_string())?;
+        Ok(Taken::Done(locks))
     }
 
     /// Take a project as the central copy, if it was made on top of the revision the server holds.
@@ -121,6 +180,27 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bim-share-test-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         Store::new(dir)
+    }
+
+    #[test]
+    fn a_check_out_is_held_until_it_is_given_back() {
+        let s = store("locks");
+        let keys = |list: &[&str]| -> Vec<String> { list.iter().map(|k| k.to_string()).collect() };
+        assert!(s.locks("p").unwrap().is_empty());
+        assert!(matches!(s.change_locks("p", "Asha", &keys(&["workset:structure", "element:w1"]), &[]), Ok(Taken::Done(l)) if l.len() == 2));
+        // Someone else asking for one of them, with another, gets neither.
+        match s.change_locks("p", "Ben", &keys(&["element:w2", "element:w1"]), &[]) {
+            Ok(Taken::Held(all, held)) => assert!(held == keys(&["element:w1"]) && !all.contains_key("element:w2")),
+            _ => panic!("it should have been refused"),
+        }
+        // Nor can they give back what is not theirs.
+        assert!(matches!(s.change_locks("p", "Ben", &[], &keys(&["element:w1"])), Ok(Taken::Done(l)) if l.get("element:w1").map(String::as_str) == Some("Asha")));
+        // Asking again for one's own is fine; given back, it is free for the other.
+        assert!(matches!(s.change_locks("p", "Asha", &keys(&["element:w1"]), &keys(&["workset:structure"])), Ok(Taken::Done(l)) if l.len() == 1));
+        assert!(matches!(s.change_locks("p", "Ben", &keys(&["workset:structure"]), &[]), Ok(Taken::Done(l)) if l.len() == 2));
+        assert!(s.change_locks("p", " ", &keys(&["element:w1"]), &[]).is_err());
+        assert!(s.change_locks("p", "Asha", &keys(&["../etc"]), &[]).is_err());
+        assert!(valid_lock("element:wall-my1_2") && !valid_lock("element:") && !valid_lock("workset:a b"));
     }
 
     #[test]

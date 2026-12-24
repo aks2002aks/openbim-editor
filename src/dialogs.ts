@@ -1257,7 +1257,12 @@ export function openScriptConsole(store: Store, say: Say): void {
 }
 
 /** Worksharing: link this copy to a central project on the server, and synchronise with it. */
-export function openWorksharing(actions: { create: () => Promise<string>; open: () => Promise<string>; sync: () => Promise<string> }, say: Say): void {
+export function openWorksharing(
+  actions: { create: () => Promise<string>; open: () => Promise<string>; sync: () => Promise<string> },
+  say: Say,
+  store: Store,
+  checkOuts: { locks: () => Record<string, string>; me: () => string; refresh: () => Promise<unknown>; change: (take: string[], give: string[]) => Promise<string> },
+): void {
   const { body, foot } = dialog('Worksharing', false);
   body.classList.add('stack');
   const link = readLink();
@@ -1292,10 +1297,11 @@ export function openWorksharing(actions: { create: () => Promise<string>; open: 
     return b;
   };
   const where = el('p', { class: 'note' });
-  function state(): void {
+  const sets = el('div', { class: 'stack' });
+  let state = (): void => {
     const now = readLink();
     where.textContent = now.base ? `This copy is linked to "${now.name}" at revision ${now.revision}.` : 'This copy is not linked to a central project yet.';
-  }
+  };
   body.append(
     el('p', { class: 'note', textContent: 'The central project lives on the worksharing server (start it on this machine with "npm run share"). Everyone opens the central project, works in their own copy, and synchronises: that takes in what others sent, element by element, then sends your changes. If two people changed the same element, the one who synchronised first keeps it.' }),
     text('Server', 'server', 'http://localhost:5185'),
@@ -1310,7 +1316,69 @@ export function openWorksharing(actions: { create: () => Promise<string>; open: 
       button('Open central', 'Replace this copy with the central project', actions.open),
       button('Create central from this project', 'Publish this project as a new central project', actions.create),
     ),
+    el('h4', { textContent: 'Worksets and check-outs' }),
+    el('p', { class: 'note', textContent: 'A workset is a named part of the model; put elements in one from Properties. Checking out a workset, or the elements selected, keeps others from changing them until you give them back. Others see who holds what, and a change they make to it is put back.' }),
+    sets,
+    el(
+      'div',
+      { class: 'row' },
+      button('Add workset', 'A new workset to put elements in', async () => {
+        const list = store.project.worksets ?? [];
+        const id = `ws-${Date.now().toString(36)}`;
+        store.putWorksets([...list, { id, name: `Workset ${list.length + 1}` }]);
+        return 'Workset added. Rename it in the list, and put elements in it from Properties.';
+      }),
+      button('Check out selection', 'Keep others from changing the elements selected', () => {
+        const ids = store.selectedIds();
+        if (!ids.length) return Promise.reject(new Error('Select the elements to check out first.'));
+        return checkOuts.change(ids.map((id) => `element:${id}`), []);
+      }),
+      button('Give back all', 'Give back everything you have checked out', () => {
+        const mine = Object.entries(checkOuts.locks()).filter(([, who]) => who === checkOuts.me()).map(([k]) => k);
+        if (!mine.length) return Promise.reject(new Error('You have nothing checked out.'));
+        return checkOuts.change([], mine);
+      }),
+    ),
   );
+  function listSets(): void {
+    const held = checkOuts.locks();
+    const me = checkOuts.me();
+    const worksets = store.project.worksets ?? [];
+    const rows = worksets.map((w) => {
+      const who = held[`workset:${w.id}`];
+      const count = Object.values(store.project.worksetOf ?? {}).filter((id) => id === w.id).length;
+      const name = el('input', { value: w.name, title: 'Rename this workset' });
+      name.addEventListener('change', () => {
+        try {
+          store.putWorksets((store.project.worksets ?? []).map((x) => (x.id === w.id ? { ...x, name: name.value.trim() || x.name } : x)));
+        } catch (err) {
+          say((err as Error).message, true);
+        }
+        listSets();
+      });
+      const row = el('div', { class: 'row' }, name, el('span', { class: 'note', textContent: `${count} element${count === 1 ? '' : 's'} · ${who ? (who === me ? 'checked out by you' : `checked out by ${who}`) : 'free'}` }));
+      if (!who || who === me) row.append(button(who ? 'Give back' : 'Check out', who ? 'Let others change this workset again' : 'Keep others from changing this workset', () => checkOuts.change(who ? [] : [`workset:${w.id}`], who ? [`workset:${w.id}`] : [])));
+      if (!who) {
+        row.append(
+          button('Delete', 'Remove this workset; its elements go back to the shared part', async () => {
+            store.putWorksets((store.project.worksets ?? []).filter((x) => x.id !== w.id));
+            return `Workset "${w.name}" removed.`;
+          }),
+        );
+      }
+      return row;
+    });
+    const singles = Object.entries(held).filter(([k]) => k.startsWith('element:'));
+    const mine = singles.filter(([, who]) => who === me).length;
+    const summary = el('p', { class: 'note', textContent: singles.length ? `${singles.length} element${singles.length === 1 ? '' : 's'} checked out one by one: ${mine} by you, ${singles.length - mine} by others.` : 'No elements are checked out one by one.' });
+    sets.replaceChildren(...(rows.length ? rows : [el('p', { class: 'note', textContent: 'There are no worksets yet.' })]), summary);
+  }
+  const plainState = state;
+  state = () => {
+    plainState();
+    listSets();
+  };
+  void checkOuts.refresh().then(listSets, () => listSets());
   state();
 }
 

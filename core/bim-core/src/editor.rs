@@ -682,6 +682,36 @@ impl Editor {
         Ok(())
     }
 
+    /// Replace the project's worksets. Elements of one that is gone go back to the shared part.
+    pub fn put_worksets(&mut self, json: &str) -> Result<(), String> {
+        let worksets: Vec<Phase> = serde_json::from_str(json).map_err(|e| format!("Those worksets are not valid: {e}"))?;
+        if worksets.iter().any(|w| w.name.trim().is_empty() || w.id.is_empty() || !w.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')) {
+            return Err("A workset needs a name.".into());
+        }
+        self.checkpoint();
+        self.project.workset_of.retain(|_, id| worksets.iter().any(|w| &w.id == id));
+        self.project.worksets = worksets;
+        Ok(())
+    }
+
+    /// Put elements in a workset, or with None back in the shared part.
+    pub fn set_workset(&mut self, sels: &[Sel], workset: Option<&str>) {
+        if workset.is_some_and(|id| !self.project.worksets.iter().any(|w| w.id == id)) {
+            return;
+        }
+        self.checkpoint();
+        for sel in sels {
+            match workset {
+                Some(id) if self.project.has(sel) => {
+                    self.project.workset_of.insert(sel.id.clone(), id.to_string());
+                }
+                _ => {
+                    self.project.workset_of.remove(&sel.id);
+                }
+            }
+        }
+    }
+
     /// Put elements in a design option, or with None in every option.
     pub fn set_option(&mut self, sels: &[Sel], option: Option<&str>) {
         if option.is_some_and(|id| !self.project.options.iter().any(|o| o.id == id)) {
@@ -1240,6 +1270,7 @@ impl Editor {
         self.project.pinned.retain(|id| !sels.iter().any(|s| &s.id == id));
         for sel in sels {
             self.project.option_of.remove(&sel.id);
+            self.project.workset_of.remove(&sel.id);
             self.project.values.remove(&sel.id);
             self.project.data.remove(&sel.id);
         }
@@ -2353,5 +2384,25 @@ mod tests {
         assert!(e.put_view_marks(r#"[{"id":"a","view":"south","kind":"arrow","ax":0,"ay":0}]"#).is_err());
         e.undo();
         assert!(e.project.view_marks.is_empty());
+    }
+
+    #[test]
+    fn elements_belong_to_worksets_until_they_or_the_workset_go() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let a = Sel::new(Kind::Wall, &e.add_wall(&level, Point::new(0.0, 0.0), Point::new(4.0, 0.0), None));
+        let b = Sel::new(Kind::Wall, &e.add_wall(&level, Point::new(0.0, 2.0), Point::new(4.0, 2.0), None));
+        e.put_worksets(r#"[{"id":"shell","name":"Shell"},{"id":"fit-out","name":"Fit-out"}]"#).unwrap();
+        e.set_workset(&[a.clone(), b.clone()], Some("shell"));
+        e.set_workset(&[b.clone()], Some("nowhere"));
+        assert_eq!(e.project.workset_of.len(), 2, "a workset that is not there changes nothing");
+        e.delete(&[a]);
+        assert_eq!(e.project.workset_of.len(), 1);
+        e.put_worksets(r#"[{"id":"fit-out","name":"Fit-out"}]"#).unwrap();
+        assert!(e.project.workset_of.is_empty());
+        assert!(e.put_worksets(r#"[{"id":"x y","name":"Bad id"}]"#).is_err());
+        e.set_workset(&[b.clone()], Some("fit-out"));
+        e.set_workset(&[b], None);
+        assert!(e.project.workset_of.is_empty());
     }
 }

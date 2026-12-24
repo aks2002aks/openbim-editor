@@ -367,6 +367,15 @@ impl Editor {
         self.inner.set_option(&sels(selection)?, option.as_deref());
         Ok(())
     }
+    #[wasm_bindgen(js_name = putWorksets)]
+    pub fn put_worksets(&mut self, json: &str) -> Result<(), JsError> {
+        self.inner.put_worksets(json).map_err(refused)
+    }
+    #[wasm_bindgen(js_name = setWorkset)]
+    pub fn set_workset(&mut self, selection: &str, workset: Option<String>) -> Result<(), JsError> {
+        self.inner.set_workset(&sels(selection)?, workset.as_deref());
+        Ok(())
+    }
     #[wasm_bindgen(js_name = putParameters)]
     pub fn put_parameters(&mut self, json: &str) -> Result<(), JsError> {
         self.inner.put_parameters(json).map_err(refused)

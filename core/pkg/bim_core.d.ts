@@ -203,6 +203,7 @@ export class Editor {
     putSystems(json: string): void;
     putType(json: string): void;
     putViewMarks(json: string): void;
+    putWorksets(json: string): void;
     redo(): boolean;
     /**
      * Find again the boundary of every room placed from its walls. Returns how many changed.
@@ -240,6 +241,7 @@ export class Editor {
      * `json` is the value, or `null` to clear it.
      */
     setValue(selection: string, parameter: string, json: string): void;
+    setWorkset(selection: string, workset?: string | null): void;
     /**
      * Snap a point, as `[x, y]`. See `Project::snap`.
      */
@@ -441,6 +443,7 @@ export interface InitOutput {
     readonly editor_putSystems: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putType: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putViewMarks: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_putWorksets: (a: number, b: number, c: number, d: number) => void;
     readonly editor_redo: (a: number) => number;
     readonly editor_refreshRooms: (a: number) => number;
     readonly editor_reset: (a: number) => void;
@@ -454,6 +457,7 @@ export interface InitOutput {
     readonly editor_setPhase: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_setPinned: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly editor_setValue: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly editor_setWorkset: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_snap: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => void;
     readonly editor_splitWall: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly editor_splitWallAt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;

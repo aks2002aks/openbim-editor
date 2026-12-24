@@ -10,7 +10,7 @@
 //!   cargo run --release -p bim-share        (or: npm run share)
 //!   PORT=5185 HOST=127.0.0.1 DATA=server/data PASSWORD=... bim-share
 
-use bim_share::{allowed_origin, same_secret, valid_name, Store, Written, MAX_BYTES};
+use bim_share::{allowed_origin, same_secret, valid_name, Store, Taken, Written, MAX_BYTES};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
@@ -102,13 +102,54 @@ fn handle(mut request: Request, shared: &Shared) {
         }
     }
 
-    if kind != "project" {
+    if kind != "project" && kind != "locks" {
         return error(request, 404, "Not found.", &cors);
     }
     // With a password set, reading and writing projects needs it.
     let given = value("Authorization").unwrap_or_default();
     if !shared.password.is_empty() && !same_secret(given.strip_prefix("Bearer ").unwrap_or(&given), &shared.password) {
         return error(request, 401, "This server needs its password. Give it in the Worksharing dialog.", &cors);
+    }
+    if kind == "locks" {
+        // Who has checked out what: read by everyone, changed by taking and giving back.
+        let answer = |locks: &std::collections::BTreeMap<String, String>, held: &[String]| serde_json::json!({ "locks": locks, "held": held }).to_string();
+        return match request.method() {
+            Method::Get => match shared.store.locks(&name) {
+                Ok(locks) => send(request, 200, answer(&locks, &[]), &cors),
+                Err(e) => {
+                    eprintln!("{e}");
+                    error(request, 500, "The server could not do that.", &cors)
+                }
+            },
+            Method::Put => {
+                #[derive(serde::Deserialize)]
+                struct Ask {
+                    #[serde(default)]
+                    user: String,
+                    #[serde(default)]
+                    take: Vec<String>,
+                    #[serde(default)]
+                    give: Vec<String>,
+                }
+                let mut body = String::new();
+                if request.as_reader().take(1_000_000).read_to_string(&mut body).is_err() {
+                    return error(request, 400, "The request was not JSON.", &cors);
+                }
+                let Ok(ask) = serde_json::from_str::<Ask>(&body) else { return error(request, 400, "The request was not JSON.", &cors) };
+                match shared.store.change_locks(&name, &ask.user, &ask.take, &ask.give) {
+                    Ok(Taken::Done(locks)) => {
+                        let event = serde_json::json!({ "locks": true, "user": ask.user }).to_string();
+                        if let Some(list) = shared.listeners.lock().unwrap().get_mut(&name) {
+                            list.retain(|tx| tx.send(event.clone()).is_ok());
+                        }
+                        send(request, 200, answer(&locks, &[]), &cors)
+                    }
+                    Ok(Taken::Held(locks, held)) => send(request, 409, answer(&locks, &held), &cors),
+                    Err(message) => error(request, 400, &message, &cors),
+                }
+            }
+            _ => error(request, 405, "Not supported.", &cors),
+        };
     }
     match request.method() {
         Method::Get => match shared.store.read(&name) {

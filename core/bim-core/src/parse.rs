@@ -38,6 +38,8 @@ pub fn new_project(level_id: &str) -> Project {
         data: Default::default(),
         options: vec![],
         option_of: Default::default(),
+        worksets: vec![],
+        workset_of: Default::default(),
         parameters: vec![],
         values: Default::default(),
         issues: vec![],

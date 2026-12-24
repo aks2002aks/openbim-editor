@@ -108,7 +108,7 @@ export function merge(base: Project, mine: Project, central: Project): { project
   return { project: out as unknown as Project, taken, sent, conflicts, changed };
 }
 
-async function call(url: string, init?: RequestInit): Promise<{ status: number; body: { revision?: number; project?: Project | null; user?: string; error?: string } }> {
+async function call(url: string, init?: RequestInit): Promise<{ status: number; body: { revision?: number; project?: Project | null; user?: string; error?: string; locks?: Record<string, string>; held?: string[] } }> {
   let res: Response;
   try {
     res = await fetch(url, init);
@@ -141,13 +141,45 @@ export async function sendCentral(link: Link, project: Project, base: number): P
   return { ok: true, revision: body.revision ?? base + 1 };
 }
 
-/** Listen for others synchronising. Returns a function that stops listening. */
-export function watchCentral(link: Link, onChange: (revision: number, user: string) => void): () => void {
+/** Who has checked out what: a key is `workset:` or `element:` and an id, its value the name of who holds it. */
+export type Locks = Record<string, string>;
+
+/** Read the project's check-outs. */
+export async function fetchLocks(link: Link): Promise<Locks> {
+  const { status, body } = await call(address(link, 'locks'), { headers: key(link) });
+  if (status !== 200) throw new Error(body.error ?? 'The check-outs could not be read.');
+  return body.locks ?? {};
+}
+
+/**
+ * Check out and give back, under this person's name. All of `take` is taken or none: `held` lists what someone
+ * else holds when it is refused.
+ */
+export async function changeLocks(link: Link, take: string[], give: string[]): Promise<{ ok: boolean; locks: Locks; held: string[] }> {
+  const { status, body } = await call(address(link, 'locks'), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...key(link) },
+    body: JSON.stringify({ user: link.user, take, give }),
+  });
+  if (status !== 200 && status !== 409) throw new Error(body.error ?? 'The server refused the check-out.');
+  return { ok: status === 200, locks: body.locks ?? {}, held: body.held ?? [] };
+}
+
+/** Who else holds an element: its own check-out, or its workset's. Null if nobody else does. */
+export function heldByOther(project: Project, locks: Locks, me: string, id: string): string | null {
+  const workset = project.worksetOf?.[id];
+  const holder = locks[`element:${id}`] ?? (workset ? locks[`workset:${workset}`] : undefined);
+  return holder && holder !== me ? holder : null;
+}
+
+/** Listen for others synchronising or checking out. Returns a function that stops listening. */
+export function watchCentral(link: Link, onChange: (revision: number, user: string) => void, onLocks?: (user: string) => void): () => void {
   const source = new EventSource(address(link, 'events'));
   source.onmessage = (e) => {
     try {
-      const { revision, user } = JSON.parse(e.data);
-      onChange(revision, user);
+      const { revision, user, locks } = JSON.parse(e.data);
+      if (locks) onLocks?.(user);
+      else onChange(revision, user);
     } catch {
       // Not a message for us.
     }

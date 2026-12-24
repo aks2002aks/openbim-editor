@@ -488,6 +488,10 @@ export interface Project {
   /** Design options, and the option each element is in, by element id. */
   options?: Phase[];
   optionOf?: Record<string, string>;
+  /** Worksets: named parts of the model that people check out to work on. */
+  worksets?: Phase[];
+  /** The workset each element belongs to, by element id. */
+  worksetOf?: Record<string, string>;
   /** The project's own parameters, and their values by element id and parameter id. */
   parameters?: Parameter[];
   values?: Record<string, Record<string, string | number | boolean>>;
@@ -650,10 +654,12 @@ export class Store {
   }
 
   /** The project changed: snapshot, autosave, tell the views. */
-  private changed(): void {
+  private changed(back: (() => void) | null = () => this.editor.undo()): void {
     // Rooms placed from their walls follow them: found again as part of whatever just changed.
     this.editor.refreshRooms();
     this.refresh();
+    // What someone else has checked out stays as it was. A drag is judged when it is let go.
+    if (back && !this.dragging) this.guard(back);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.project));
     } catch {
@@ -669,10 +675,10 @@ export class Store {
   // ---- history, and the project as a whole --------------------------------
 
   undo(): void {
-    if (this.editor.undo()) this.changed();
+    if (this.editor.undo()) this.changed(() => this.editor.redo());
   }
   redo(): void {
-    if (this.editor.redo()) this.changed();
+    if (this.editor.redo()) this.changed(() => this.editor.undo());
   }
   get canUndo(): boolean {
     return this.editor.canUndo();
@@ -686,7 +692,9 @@ export class Store {
     this.editor.load(JSON.stringify(project));
     this.selection = null;
     this.others = [];
-    this.changed();
+    this.keptFresh = false;
+    this.changed(null);
+    this.acceptHeld();
   }
 
   rename(name: string): void {
@@ -1067,6 +1075,79 @@ export class Store {
     this.changed();
   }
 
+  /** The ids of everything selected. */
+  selectedIds(): string[] {
+    return [...(this.selection ? [this.selection] : []), ...this.others].map((s) => s.id);
+  }
+
+  /** Replace the worksets. Throws with the reason if they are not valid. */
+  putWorksets(worksets: Phase[]): void {
+    this.editor.putWorksets(JSON.stringify(worksets));
+    this.changed();
+  }
+
+  /** Put everything selected in a workset, or with null back in the shared part. */
+  setWorkset(worksetId: string | null): void {
+    if (!this.selection) return;
+    this.editor.setWorkset(this.picked, worksetId ?? undefined);
+    this.changed();
+  }
+
+  // ---- what others have checked out ----------------------------------------
+
+  /** Who else holds an element, if anyone. Set by worksharing; null when this copy is not shared. */
+  heldBy: ((id: string) => string | null) | null = null;
+  /** Told when a change is put back because it touched what someone else holds. */
+  onRefused: ((message: string) => void) | null = null;
+  /** Each element someone else holds, as it stood when last accepted. */
+  private kept = new Map<string, string>();
+  private keptFresh = false;
+  private dragging = false;
+
+  /** The elements someone else holds, as they stand now. */
+  private heldNow(): Map<string, string> {
+    const out = new Map<string, string>();
+    if (!this.heldBy) return out;
+    for (const kind of Object.keys(LISTS) as SelectionKind[]) {
+      for (const item of this.project[LISTS[kind]] as { id: string }[]) {
+        if (this.heldBy(item.id)) out.set(item.id, JSON.stringify(item));
+      }
+    }
+    return out;
+  }
+
+  /** Take the model as it stands as the accepted state of what others hold: after loading, and when check-outs change. */
+  acceptHeld(): void {
+    this.kept = this.heldNow();
+    this.keptFresh = true;
+  }
+
+  /**
+   * After a change: if it altered or removed something someone else holds, put it back. `back` undoes the
+   * change just made. Returns true if it was put back.
+   */
+  private guard(back: () => void): boolean {
+    if (!this.heldBy || !this.keptFresh) {
+      this.acceptHeld();
+      return false;
+    }
+    const now = this.heldNow();
+    const broken = [...this.kept].find(([id, was]) => now.get(id) !== was);
+    if (!broken) {
+      this.kept = now;
+      return false;
+    }
+    const holder = this.heldBy(broken[0]) ?? 'someone else';
+    back();
+    this.refresh();
+    // Named once it is back: a removed element has no name while it is gone.
+    const found = this.find(broken[0]);
+    const name = (found && this.label(found)) ?? 'An element';
+    this.kept = this.heldNow();
+    this.onRefused?.(`${name} is checked out by ${holder}, so that change was put back. Ask them to give it back, or work on something else.`);
+    return true;
+  }
+
   /** Replace the design options. Throws with the reason if they are not valid. */
   putOptions(options: Phase[]): void {
     this.editor.putOptions(JSON.stringify(options));
@@ -1346,6 +1427,7 @@ export class Store {
   /** Take hold of an element at `from`. With several selected and the body held, they all move. */
   dragBegin(sel: Picked, part: Part, from: Point): void {
     this.editor.dragBegin(sel.kind, sel.id, String(part), from.x, from.y, this.picked, this.activeLevelId);
+    this.dragging = true;
   }
 
   /** Move what is held so the pointer, at `to`, still holds it. `reach` is the snap distance in metres. */
@@ -1356,6 +1438,13 @@ export class Store {
 
   /** Let go. True if anything moved. */
   dragEnd(): boolean {
-    return this.editor.dragEnd();
+    const moved = this.editor.dragEnd();
+    this.dragging = false;
+    // A drag that moved what someone else holds, itself or a wall joined to it, is put back whole.
+    if (moved && this.guard(() => this.editor.undo())) {
+      this.notify();
+      return false;
+    }
+    return moved;
   }
 }
