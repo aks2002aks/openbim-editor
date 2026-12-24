@@ -1104,7 +1104,16 @@ $('schedule-csv').addEventListener('click', () => {
   const schedule = buildSchedule(store.project, scheduleSelect.value);
   if (!schedule.rows.length) return status('This schedule is empty, so there is nothing to export.', true);
   // The byte-order mark makes Excel read the file as UTF-8.
-  download(`\uFEFF${scheduleCsv(store.project, scheduleSelect.value)}`, `${scheduleSelect.value.toLowerCase().replace(/[^a-z]+/g, '-')}.csv`, 'text/csv');
+  // In millimetres it is the core's own CSV; in another unit the lengths are written in it.
+  const inUnit = (): string => {
+    const schedule = buildSchedule(store.project, scheduleSelect.value);
+    const isLength = schedule.columns.map((name) => name.endsWith('(mm)'));
+    const cell = (v: string | number) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+    const line = (cells: (string | number)[], head: boolean) =>
+      cells.map((v, i) => cell(head && isLength[i] ? String(v).replace('(mm)', `(${unitLabel() || 'ft-in'})`) : isLength[i] && typeof v === 'number' ? lengthText(v / 1000) : v)).join(',');
+    return [line(schedule.columns, true), ...schedule.rows.map((r) => line(r, false)), ...(schedule.rows.length ? [line(schedule.totals, false)] : [])].join('\r\n');
+  };
+  download(`\uFEFF${currentUnit() === 'mm' ? scheduleCsv(store.project, scheduleSelect.value) : inUnit()}`, `${scheduleSelect.value.toLowerCase().replace(/[^a-z]+/g, '-')}.csv`, 'text/csv');
   status(`Exported the ${scheduleSelect.value.toLowerCase()} schedule.`);
 });
 
@@ -1584,8 +1593,33 @@ function hasModel(): boolean {
 
 $('export-ifc').addEventListener('click', () => {
   if (!hasModel()) return;
-  download(toIfc(store.project), 'ifc', 'application/x-step');
-  status('Exported IFC4.');
+  // With a phase shown, the export is the building as it stands at that phase: what is not yet built or
+  // already demolished is left out, with the doors and windows of walls left out.
+  let project = store.project;
+  let note = '';
+  if (view.phase) {
+    const statuses = store.phaseStatuses(view.phase);
+    const gone = (id: string) => statuses[id] === 'hidden' || statuses[id] === 'demolished';
+    const copy = structuredClone(store.project) as unknown as Record<string, unknown>;
+    let left = 0;
+    for (const [key, list] of Object.entries(copy)) {
+      if (!Array.isArray(list) || !list.every((x) => x && typeof x === 'object' && typeof (x as { id?: unknown }).id === 'string')) continue;
+      if (['levels', 'phases', 'materials', 'types', 'openingTypes', 'families', 'sheets', 'systems', 'options', 'worksets', 'parameters'].includes(key)) continue;
+      const kept = (list as { id: string; wallId?: string }[]).filter((x) => !gone(x.id) && !(x.wallId && gone(x.wallId)));
+      left += list.length - kept.length;
+      copy[key] = kept;
+    }
+    try {
+      if (left) {
+        project = parseProject(copy);
+        note = ` ${left} element${left === 1 ? '' : 's'} not standing at the phase shown ${left === 1 ? 'was' : 'were'} left out.`;
+      }
+    } catch {
+      note = ' Every phase is in it: the model could not be cut down to the phase shown.';
+    }
+  }
+  download(toIfc(project), 'ifc', 'application/x-step');
+  status(`Exported IFC4.${note}`);
 });
 
 $('export-glb').addEventListener('click', async () => {

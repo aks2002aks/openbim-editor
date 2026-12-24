@@ -47,10 +47,10 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | User Interface toggles (Properties, Project Browser, status bar) | done | View tab |
 | Parametric constraints (locks, equal spacing, aligned-to) | partial | a linear dimension drawn between wall ends can be locked: it holds that length by moving the wall at its second point (whole, if the length runs across it), and typing a new length moves the walls to it; no equal-spacing or aligned-to constraints, and only walls are driven |
 | Bidirectional associativity across views | partial | plan, 3D, schedules, sheets and properties share one model; dimensions follow the wall ends they are drawn on |
-| Phasing | partial | named phases, created and demolished per element, a phase to view by (existing greyed, demolition red, future hidden); schedules follow the phase shown; exports include every phase |
+| Phasing | partial | named phases, created and demolished per element, a phase to view by (existing greyed, demolition red, future hidden); schedules and the IFC export follow the phase shown; no phase filters of your own |
 | Design options | partial | named options; elements assigned in Properties; the views show the main model plus one option; accept an option as the design; no option sets |
 | Worksets / multi-user worksharing | partial | a central project on the worksharing server (`npm run share`, a Rust program; this machine only by default, with an optional password); worksets that elements are put in; a workset or the elements selected can be checked out, a change someone else makes to them is put back in their editor, and the server refuses a synchronise that changes them; names are as typed, not accounts |
-| Units and project settings | partial | lengths in mm, cm, m, inches, feet, or feet and inches with fractions (per browser) in Properties, the lists, schedules (also on sheets) and annotations; ribbon fields and CSV stay in mm |
+| Units and project settings | partial | lengths in mm, cm, m, inches, feet, or feet and inches with fractions (per browser) in Properties, the lists, schedules (on screen, on sheets and as CSV) and annotations; ribbon fields stay in mm |
 | Selection: multi-select, window select | done | shift-click and a selection box; group move, copy, rotate, mirror, delete |
 | Selection filters, select all instances | done | Select all instances on the level by kind and type; a filter that keeps chosen kinds in the selection |
 
