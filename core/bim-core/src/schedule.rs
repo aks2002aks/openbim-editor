@@ -7,7 +7,7 @@ use serde::Serialize;
 
 /// The schedules on offer, in the order the editor lists them.
 pub const SCHEDULES: &[&str] = &[
-    "Walls", "Doors", "Windows", "Rooms", "Columns", "Floors, roofs and ceilings", "Stairs", "Components", "Materials",
+    "Walls", "Doors", "Windows", "Rooms", "Columns", "Floors, roofs and ceilings", "Stairs", "Components", "Beams, ducts and pipes", "Materials",
 ];
 
 /// A cell: words, or a number the table can add up and align.
@@ -190,6 +190,30 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                     c.mark.as_deref().unwrap_or("").into(),
                     c.manufacturer.as_deref().unwrap_or("").into(),
                     c.model.as_deref().unwrap_or("").into(),
+                ]);
+            }
+        }
+        "Beams, ducts and pipes" => {
+            columns = vec!["Name", "Level", "Kind", "Length (mm)", "Width (mm)", "Depth (mm)", "Offset (mm)", "Volume (m³)"];
+            summed = vec![3, 7];
+            for m in &p.members {
+                let length = (m.bx - m.ax).hypot(m.by - m.ay);
+                // A pipe is round: its section is a circle on its diameter.
+                let section = if m.role == "pipe" { std::f64::consts::PI * m.width * m.width / 4.0 } else { m.width * m.depth };
+                rows.push(vec![
+                    p.label(&crate::model::Sel::new(crate::model::Kind::Member, &m.id)).unwrap_or_default().into(),
+                    level(&m.level_id).into(),
+                    match m.role.as_str() {
+                        "beam" => "Beam",
+                        "duct" => "Duct",
+                        _ => "Pipe",
+                    }
+                    .into(),
+                    mm(length).into(),
+                    mm(m.width).into(),
+                    mm(m.depth).into(),
+                    mm(m.offset).into(),
+                    round(length * section, 3).into(),
                 ]);
             }
         }

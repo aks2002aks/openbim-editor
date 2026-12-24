@@ -11,12 +11,19 @@ export class Editor {
     addColumn(level: string, x: number, y: number): string;
     addComponent(level: string, family: string, x: number, y: number): string | undefined;
     addDimension(level: string, ax: number, ay: number, bx: number, by: number): string;
+    addExtrusion(level: string, boundary: Float64Array): string;
+    addFooting(level: string, x: number, y: number): string;
     addGrid(ax: number, ay: number, bx: number, by: number): string;
     addLevel(): string;
+    /**
+     * `role` is "beam", "duct" or "pipe".
+     */
+    addMember(level: string, role: string, ax: number, ay: number, bx: number, by: number): string;
     addOpening(wall_id: string, kind: string, offset: number): string | undefined;
     addRailing(level: string, ax: number, ay: number, bx: number, by: number): string;
     addRamp(level: string, ax: number, ay: number, bx: number, by: number): string;
     addRoom(level: string, boundary: Float64Array): string;
+    addSection(ax: number, ay: number, bx: number, by: number): string;
     /**
      * `boundary` is `[x, y, x, y, …]`.
      */
@@ -218,6 +225,11 @@ export function newProject(level_id: string): string;
 export function parseProject(json: string): string;
 
 /**
+ * A regular polygon as `[x, y, …]`: `sides` corners on a circle about the centre through the corner given.
+ */
+export function regularPolygon(cx: number, cy: number, px: number, py: number, sides: number): Float64Array;
+
+/**
  * A pitched roof's faces over a boundary given as `[x, y, x, y, …]`: nine
  * numbers a triangle, three corners of (plan x, height above the eaves, plan y).
  */
@@ -256,12 +268,16 @@ export interface InitOutput {
     readonly editor_addColumn: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_addComponent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_addDimension: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly editor_addExtrusion: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly editor_addFooting: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_addGrid: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_addLevel: (a: number, b: number) => void;
+    readonly editor_addMember: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
     readonly editor_addOpening: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly editor_addRailing: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_addRamp: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_addRoom: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly editor_addSection: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_addSlab: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
     readonly editor_addStair: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_addTag: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
@@ -318,6 +334,7 @@ export interface InitOutput {
     readonly library: (a: number) => void;
     readonly newProject: (a: number, b: number, c: number) => void;
     readonly parseProject: (a: number, b: number, c: number) => void;
+    readonly regularPolygon: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly roofTriangles: (a: number, b: number, c: number, d: number) => void;
     readonly scene_items: (a: number, b: number) => void;
     readonly scene_positions: (a: number, b: number) => void;

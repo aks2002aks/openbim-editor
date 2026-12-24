@@ -24,6 +24,9 @@ impl Project {
         if sel.kind == Kind::Room {
             return self.rooms.iter().find(|r| r.id == sel.id).map(|r| r.name.clone());
         }
+        if sel.kind == Kind::Section {
+            return self.sections.iter().find(|s| s.id == sel.id).map(|s| s.name.clone());
+        }
         let level = self.level_of(sel)?;
         let numbered = |word: &str, peers: Vec<&str>| {
             format!("{word} {}", peers.iter().position(|id| *id == sel.id).map_or(0, |i| i + 1))
@@ -43,6 +46,12 @@ impl Project {
                 let kind = &self.slabs.iter().find(|s| s.id == sel.id)?.kind;
                 let peers = self.slabs.iter().filter(|s| s.level_id == level && &s.kind == kind).map(|s| s.id.as_str()).collect();
                 numbered(&capitalise(kind), peers)
+            }
+            Kind::Member => {
+                // A beam is numbered among the beams, a duct among the ducts.
+                let role = &self.members.iter().find(|m| m.id == sel.id)?.role;
+                let peers = self.members.iter().filter(|m| m.level_id == level && &m.role == role).map(|m| m.id.as_str()).collect();
+                numbered(&capitalise(role), peers)
             }
             kind => {
                 let ids = self.list(kind).ids(Some(&level));
@@ -91,6 +100,9 @@ impl Project {
             Kind::Stair => self.stairs.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
             Kind::Ramp => self.ramps.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
             Kind::Railing => self.railings.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
+            Kind::Member => self.members.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
+            Kind::Footing => self.footings.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
+            Kind::Extrusion => self.extrusions.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
             _ => None,
         }
     }
@@ -104,7 +116,10 @@ impl Project {
             + self.stairs.iter().filter(|x| painted(&x.material_id)).count()
             + self.ramps.iter().filter(|x| painted(&x.material_id)).count()
             + self.railings.iter().filter(|x| painted(&x.material_id)).count()
-            + self.components.iter().filter(|x| painted(&x.material_id)).count();
+            + self.components.iter().filter(|x| painted(&x.material_id)).count()
+            + self.members.iter().filter(|x| painted(&x.material_id)).count()
+            + self.footings.iter().filter(|x| painted(&x.material_id)).count()
+            + self.extrusions.iter().filter(|x| painted(&x.material_id)).count();
         let layers = self.types.iter().flat_map(|t| &t.layers).filter(|l| l.material_id == id).count();
         (elements, layers)
     }

@@ -90,7 +90,7 @@ export interface SceneItem {
 
 /** One thing for the plan view to paint, worked out by the core: in plan metres, in painting order. */
 export type PlanItem =
-  | { t: 'area'; id: string; kind: 'floor' | 'room' | 'roof' | 'ceiling'; points: Point[] }
+  | { t: 'area'; id: string; kind: 'floor' | 'room' | 'roof' | 'ceiling' | 'extrusion' | 'void'; points: Point[] }
   | { t: 'wallBelow'; ax: number; ay: number; bx: number; by: number; thickness: number }
   | { t: 'wall'; id: string; ax: number; ay: number; bx: number; by: number; thickness: number; pattern: string }
   | { t: 'opening'; id: string; kind: 'door' | 'window'; x: number; y: number; angle: number; width: number; thickness: number }
@@ -99,6 +99,9 @@ export type PlanItem =
   | { t: 'railing'; id: string; ax: number; ay: number; bx: number; by: number }
   | { t: 'component'; id: string; x: number; y: number; rotation: number; width: number; depth: number; label: string }
   | { t: 'column'; id: string; x: number; y: number; width: number; depth: number }
+  | { t: 'member'; id: string; role: 'beam' | 'duct' | 'pipe'; ax: number; ay: number; bx: number; by: number; width: number }
+  | { t: 'footing'; id: string; x: number; y: number; width: number; depth: number }
+  | { t: 'section'; id: string; ax: number; ay: number; bx: number; by: number; name: string }
   | { t: 'roomLabel'; name: string; area: number; x: number; y: number }
   | { t: 'grid'; id: string; ax: number; ay: number; bx: number; by: number; label: string }
   | { t: 'dimension'; id: string; ax: number; ay: number; bx: number; by: number; px: number; py: number; qx: number; qy: number; millimetres: number }
@@ -127,6 +130,14 @@ export function stairSteps(length: number, rise: number): { count: number; going
  */
 export function roofTriangles(boundary: Point[], pitchDegrees: number): Float64Array {
   return wasm.roofTriangles(Float64Array.from(boundary.flatMap((p) => [p.x, p.y])), pitchDegrees);
+}
+
+/** A regular polygon: `sides` corners on a circle about `centre` through `corner`. */
+export function regularPolygon(centre: Point, corner: Point, sides: number): Point[] {
+  const flat = wasm.regularPolygon(centre.x, centre.y, corner.x, corner.y, sides);
+  const points: Point[] = [];
+  for (let i = 0; i < flat.length; i += 2) points.push({ x: flat[i], y: flat[i + 1] });
+  return points;
 }
 
 /** A box of a component, in its own frame: x across its width, y up, z across its depth, from its centre on the floor. */

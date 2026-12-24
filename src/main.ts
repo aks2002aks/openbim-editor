@@ -1,6 +1,10 @@
 import {
   Column,
   Dimension,
+  Extrusion,
+  Footing,
+  Member,
+  Section,
   Railing,
   Ramp,
   Tag,
@@ -60,6 +64,12 @@ const HINTS: Record<Tool, string> = {
   trim: 'Trim/Extend to corner: click the part of one wall to keep, then the part of the other.',
   align: 'Align: click the wall to align to, then a parallel wall to move onto its line.',
   component: 'Component: choose a family in Properties, then click to place it. Rotate it from the Modify tab.',
+  beam: 'Beam: click its two ends. It hangs from the top of the level; set its size and height in Properties.',
+  duct: 'Duct: click its two ends. It runs below the top of the level; set its size and height in Properties.',
+  pipe: 'Pipe: click its two ends. Give it a rise in Properties to slope it.',
+  footing: 'Isolated footing: click to place a pad under the level.',
+  extrusion: 'Extrusion: sketch its boundary, then set where it starts and ends, and solid or void, in Properties.',
+  section: 'Section: click the two ends of the cut line. The view looks to the left of the way you draw it; open it from the 3D view list.',
   paint: 'Paint: choose a material in Properties, then click elements to paint them.',
 };
 
@@ -215,9 +225,20 @@ $('quick-3d').addEventListener('click', () => openView('3d'));
 $('open-schedule').addEventListener('click', () => openView('schedule'));
 $('open-sheet').addEventListener('click', () => openView('sheet'));
 plan.onMessage = (text, isError) => status(text, isError);
+const sidesInput = $<HTMLInputElement>('sketch-sides');
 $<HTMLSelectElement>('sketch-shape').addEventListener('change', (e) => {
-  plan.areaShape = (e.target as HTMLSelectElement).value as 'line' | 'rect';
+  plan.areaShape = (e.target as HTMLSelectElement).value as typeof plan.areaShape;
+  sidesInput.hidden = plan.areaShape !== 'polygon';
   plan.cancel();
+  if (plan.areaShape === 'polygon' || plan.areaShape === 'circle') status('Click the centre, then a point on the edge.');
+});
+sidesInput.addEventListener('change', () => {
+  const sides = Number(sidesInput.value);
+  if (!Number.isInteger(sides) || sides < 3 || sides > 64) {
+    sidesInput.value = String(plan.polygonSides);
+    return status('A polygon has from 3 to 64 sides.', true);
+  }
+  plan.polygonSides = sides;
 });
 $('open-materials').addEventListener('click', () => openMaterialBrowser(store, status));
 $('open-types').addEventListener('click', () => openAssemblyEditor(store, status));
@@ -782,6 +803,22 @@ function renderBrowser(): void {
     project.grids.map((g) => [`Grid ${g.label}`, '', selection?.id === g.id, () => store.select({ kind: 'grid', id: g.id })]),
   );
   group(
+    [branch('Structure and services', true)],
+    onLevel(project.members).map((m) => [store.label({ kind: 'member', id: m.id }) ?? m.role, `${mm(Math.hypot(m.bx - m.ax, m.by - m.ay))}`, selection?.id === m.id, () => store.select({ kind: 'member', id: m.id })]),
+  );
+  group(
+    [branch('Footings', true)],
+    onLevel(project.footings).map((t, i) => [`Footing ${i + 1}`, `${mm(t.width)} × ${mm(t.depth)}`, selection?.id === t.id, () => store.select({ kind: 'footing', id: t.id })]),
+  );
+  group(
+    [branch('Extrusions', true)],
+    onLevel(project.extrusions).map((x, i) => [`Extrusion ${i + 1}${x.void ? ' (void)' : ''}`, `${mm(Math.abs(x.end - x.start))}`, selection?.id === x.id, () => store.select({ kind: 'extrusion', id: x.id })]),
+  );
+  group(
+    [branch('Sections', true)],
+    project.sections.map((x) => [x.name, '', selection?.id === x.id, () => store.select({ kind: 'section', id: x.id })]),
+  );
+  group(
     [branch('Components', true)],
     onLevel(project.components).map((c) => [store.label({ kind: 'component', id: c.id }) ?? 'Component', FAMILIES.find((f) => f.id === c.family)?.name ?? '', selection?.id === c.id, () => store.select({ kind: 'component', id: c.id })]),
   );
@@ -885,7 +922,26 @@ function wallProps(wall: Wall): HTMLElement[] {
       }),
     ),
     mmField('Base offset', wall.baseOffset ?? 0, -20000, (v) => edit((w) => (w.baseOffset = v))),
-    mmField('Unconnected height', wall.height, 100, (v) => edit((w) => (w.height = v))),
+    selectField(
+      'Top constraint',
+      [['', 'Unconnected'], ...p.levels.filter((l) => l.id !== wall.levelId).map((l) => [l.id, `Up to level: ${l.name}`] as [string, string])],
+      wall.topLevel ?? '',
+      (v) =>
+        edit((w) => {
+          // Tied to a level, the core keeps the wall's height up to it.
+          if (v) w.topLevel = v;
+          else delete w.topLevel;
+        }),
+    ),
+    wall.topLevel
+      ? mmField('Top offset', wall.topOffset ?? 0, -20000, (v) => edit((w) => (w.topOffset = v)))
+      : mmField('Unconnected height', wall.height, 100, (v) => edit((w) => (w.height = v))),
+    numField('Slant from vertical (°)', wall.slant ?? 0, -80, 80, (v) =>
+      edit((w) => {
+        if (v) w.slant = v;
+        else delete w.slant;
+      }),
+    ),
     selectField('Structural usage', STRUCTURAL_USAGES.map((u) => [u, u]), wall.structural ?? STRUCTURAL_USAGES[0], (v) => edit((w) => (w.structural = v))),
     materialRow({ kind: 'wall', id }, wall.materialId, 'By type'),
     note(`${mm(wall.thickness)} mm thick, from its type. The exterior is on the left of the direction it was drawn; Flip swaps the sides.`),
@@ -1042,6 +1098,10 @@ const KIND_ICONS = {
   railing: 'M3 8h18M3 13h18M5 8v11M12 8v11M19 8v11',
   ramp: 'M3 19h18V7zM8 19v-3M13 19v-6M18 19V9',
   component: 'M4 11h16v3H4zM6 14v6M18 14v6M7 11V5h10v6',
+  member: 'M3 8h18v2H3zM3 14h18v2H3zM11 10h2v4h-2z',
+  footing: 'M10 3h4v10h-4zM4 13h16v6H4z',
+  extrusion: 'M4 9l8-4 8 4-8 4zM4 9v7l8 4 8-4V9M12 13v7',
+  section: 'M3 12h18M5 12V6l-2 2M19 12V6l2 2',
   level: 'M3 17l9 4 9-4M3 12l9 4 9-4M12 3l9 4-9 4-9-4z',
 };
 
@@ -1119,11 +1179,16 @@ function renderProps(): void {
   const room = store.selected('room');
   const grid = store.selected('grid');
   const component = store.selected('component');
+  const member = store.selected('member');
+  const footing = store.selected('footing');
+  const extrusion = store.selected('extrusion');
+  const section = store.selected('section');
   const kind = opening?.kind ?? slab?.kind ?? store.selection?.kind ?? 'level';
   const iconKind = kind === 'opening' || kind === 'slab' ? 'level' : kind;
   $('props-icon').replaceChildren(icon(KIND_ICONS[iconKind]));
   $('props-sub').textContent = kind === 'level' ? 'Floor plan' : kind === 'grid' ? 'All levels' : store.activeLevel.name;
-  $('props-kind').textContent = room?.name ?? (grid ? `Grid ${grid.label}` : kind[0].toUpperCase() + kind.slice(1));
+  $('props-kind').textContent =
+    room?.name ?? section?.name ?? (member ? member.role[0].toUpperCase() + member.role.slice(1) : grid ? `Grid ${grid.label}` : kind[0].toUpperCase() + kind.slice(1));
   const tool = store.selection ? null : toolProps();
   if (tool) {
     $('props-icon').replaceChildren(icon(KIND_ICONS[tool.icon]));
@@ -1131,7 +1196,15 @@ function renderProps(): void {
     $('props-sub').textContent = 'Tool options';
     return $('props').replaceChildren(...tool.rows);
   }
-  const rows = component
+  const rows = member
+    ? memberProps(member)
+    : footing
+      ? footingProps(footing)
+      : extrusion
+        ? extrusionProps(extrusion)
+        : section
+          ? sectionProps(section)
+          : component
     ? componentProps(component)
     : wall
       ? wallProps(wall)
@@ -1160,7 +1233,7 @@ function renderProps(): void {
                             : levelProps(store.activeLevel);
   // Anything that can be painted offers its material, above its Delete button.
   const sel = store.selection;
-  if (sel && ['slab', 'column', 'stair', 'ramp', 'railing', 'component'].includes(sel.kind)) {
+  if (sel && ['slab', 'column', 'stair', 'ramp', 'railing', 'component', 'member', 'footing', 'extrusion'].includes(sel.kind)) {
     const item = findElement(store.project, sel) as { materialId?: string } | undefined;
     rows.splice(rows.length - 1, 0, materialRow(sel, item?.materialId, 'Default'));
   }
@@ -1278,6 +1351,95 @@ function componentProps(c: Component): HTMLElement[] {
   ];
 }
 
+function memberProps(m: Member): HTMLElement[] {
+  const edit = editor('member', m.id);
+  const length = Math.hypot(m.bx - m.ax, m.by - m.ay);
+  const rows =
+    m.role === 'pipe'
+      ? [
+          mmField('Diameter', m.width, 10, (v) => edit((x) => Object.assign(x, { width: v, depth: v }))),
+          mmField('Rise over its run', m.rise, -20000, (v) => edit((x) => (x.rise = v))),
+        ]
+      : [
+          mmField('Width', m.width, 20, (v) => edit((x) => (x.width = v))),
+          mmField(m.role === 'beam' ? 'Depth' : 'Height', m.depth, 20, (v) => edit((x) => (x.depth = v))),
+        ];
+  const slope = m.role === 'pipe' && m.rise ? ` Slope 1:${Math.abs(length / m.rise).toFixed(0)}.` : '';
+  return [
+    ...rows,
+    mmField('Centre above level', m.offset, -20000, (v) => edit((x) => (x.offset = v))),
+    note(`${mm(length)} mm long.${slope} Drag its ends in plan to reroute it.`),
+    deleteButton(`Delete ${m.role}`),
+  ];
+}
+
+function footingProps(t: Footing): HTMLElement[] {
+  const edit = editor('footing', t.id);
+  return [
+    mmField('Width', t.width, 100, (v) => edit((x) => (x.width = v))),
+    mmField('Depth', t.depth, 100, (v) => edit((x) => (x.depth = v))),
+    mmField('Thickness', t.thickness, 50, (v) => edit((x) => (x.thickness = v))),
+    note("Its top is at the level's floor."),
+    deleteButton('Delete footing'),
+  ];
+}
+
+function extrusionProps(x: Extrusion): HTMLElement[] {
+  const edit = editor('extrusion', x.id);
+  const row = document.createElement('label');
+  row.className = 'field';
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.checked = x.void;
+  box.addEventListener('change', () => edit((e) => (e.void = box.checked)));
+  row.append('Void', box);
+  return [
+    mmField('Extrusion start', x.start, -50000, (v) => edit((e) => (e.start = v))),
+    mmField('Extrusion end', x.end, -50000, (v) => edit((e) => (e.end = v))),
+    row,
+    note(`Area ${polygonArea(x.points).toFixed(2)} m² in plan, ${mm(Math.abs(x.end - x.start))} mm tall. A void marks space to keep clear: it is shown in red and left out of the IFC export; it does not cut other elements.`),
+    deleteButton('Delete extrusion'),
+  ];
+}
+
+function sectionProps(x: Section): HTMLElement[] {
+  const edit = editor('section', x.id);
+  const open = document.createElement('button');
+  open.textContent = 'Open section view';
+  open.addEventListener('click', () => showSection(x.id));
+  const buttons = document.createElement('div');
+  buttons.className = 'propbuttons';
+  buttons.append(open, deleteButton('Delete section'));
+  return [
+    textField('Name', x.name, (v) => edit((s) => (s.name = v))),
+    note('The view looks to the left of the direction the line was drawn, and cuts the model along it. Drag its ends in plan to move the cut.'),
+    buttons,
+  ];
+}
+
+/** The 3D window's list of views: the fixed ones, then a view for each section line. */
+function renderViewList(): void {
+  const select = $<HTMLSelectElement>('view3d-view');
+  const fixed: [string, string][] = [
+    ['3d', '3D'], ['top', 'Top'], ['south', 'South elevation'], ['north', 'North elevation'], ['east', 'East elevation'], ['west', 'West elevation'],
+  ];
+  const sections = store.project.sections.map((s) => [`section:${s.id}`, s.name] as [string, string]);
+  const wanted = [...fixed, ...sections];
+  if (wanted.map((w) => w.join('=')).join('|') !== [...select.options].map((o) => `${o.value}=${o.text}`).join('|')) {
+    select.replaceChildren(...wanted.map(([value, text]) => new Option(text, value)));
+  }
+  // A section view whose line was deleted goes back to 3D.
+  if (!wanted.some(([value]) => value === view3d.viewName)) view3d.setView('3d');
+  select.value = view3d.viewName;
+}
+
+/** Show a section's view in the 3D window. */
+function showSection(id: string): void {
+  openView('3d');
+  view3d.setView(`section:${id}`);
+  renderViewList();
+}
+
 function renderCounts(): void {
   const p = store.project;
   const doors = p.openings.filter((o) => o.kind === 'door').length;
@@ -1289,6 +1451,11 @@ function renderCounts(): void {
     [p.columns.length, 'columns'],
     [p.stairs.length, 'stairs'],
     [p.components.length, 'components'],
+    [p.members.filter((m) => m.role === 'beam').length, 'beams'],
+    [p.members.filter((m) => m.role !== 'beam').length, 'ducts and pipes'],
+    [p.footings.length, 'footings'],
+    [p.extrusions.length, 'extrusions'],
+    [p.sections.length, 'sections'],
     [p.railings.length, 'railings'],
     [p.ramps.length, 'ramps'],
     [p.rooms.length, 'rooms'],
@@ -1306,6 +1473,7 @@ function render(): void {
   renderBrowser();
   renderProps();
   renderCounts();
+  renderViewList();
   for (const b of modifyButtons) b.disabled = !store.selection;
 }
 

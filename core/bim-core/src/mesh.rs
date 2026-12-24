@@ -42,12 +42,16 @@ struct Frame {
     base: f64,
     cos: f64,
     sin: f64,
+    /// How far it leans across itself for each metre up: a slanted wall.
+    slant: f64,
+    /// How much it climbs for each metre along: a sloped pipe.
+    slope: f64,
 }
 
 impl Frame {
     /// At a plan point and height, its x axis turned `angle` radians clockwise as seen in plan.
     fn new(origin: Point, base: f64, angle: f64) -> Self {
-        Frame { origin, base, cos: angle.cos(), sin: angle.sin() }
+        Frame { origin, base, cos: angle.cos(), sin: angle.sin(), slant: 0.0, slope: 0.0 }
     }
 
     fn along(a: Point, b: Point, base: f64) -> Self {
@@ -55,7 +59,8 @@ impl Frame {
     }
 
     fn world(&self, x: f64, y: f64, z: f64) -> [f64; 3] {
-        [self.origin.x + x * self.cos - z * self.sin, self.base + y, self.origin.y + x * self.sin + z * self.cos]
+        let z = z + y * self.slant;
+        [self.origin.x + x * self.cos - z * self.sin, self.base + y + x * self.slope, self.origin.y + x * self.sin + z * self.cos]
     }
 }
 
@@ -183,7 +188,8 @@ pub fn scene(project: &Project) -> Scene {
             continue;
         }
         let (cax, cay, cbx, cby) = wall_centre(wall);
-        let frame = Frame::along(Point::new(cax, cay), Point::new(cbx, cby), level.elevation + wall.base_offset.unwrap_or(0.0));
+        let mut frame = Frame::along(Point::new(cax, cay), Point::new(cbx, cby), level.elevation + wall.base_offset.unwrap_or(0.0));
+        frame.slant = wall.slant.unwrap_or(0.0).clamp(-80.0, 80.0).to_radians().tan();
         let half = wall.thickness / 2.0;
         let mut openings: Vec<_> = p.openings.iter().filter(|o| o.wall_id == wall.id).collect();
         openings.sort_by(|x, y| x.offset.total_cmp(&y.offset));
@@ -317,6 +323,53 @@ pub fn scene(project: &Project) -> Scene {
         b.item(start, Kind::Ramp, &ramp.id, &ramp.level_id, "structure", true);
     }
 
+    for m in &p.members {
+        let Some(level) = p.level(&m.level_id) else { continue };
+        let (a, z) = (Point::new(m.ax, m.ay), Point::new(m.bx, m.by));
+        let length = a.distance(z);
+        if length < 0.01 {
+            continue;
+        }
+        let mut f = Frame::along(a, z, level.elevation + m.offset);
+        f.slope = m.rise / length;
+        let start = b.mark();
+        if m.role == "pipe" {
+            // Round, as eight flat sides.
+            let r = m.width / 2.0;
+            let ring = |x: f64, k: u32| {
+                let t = std::f64::consts::TAU * f64::from(k % 8) / 8.0;
+                f.world(x, r * t.cos(), r * t.sin())
+            };
+            for k in 0..8 {
+                b.quad(ring(0.0, k), ring(0.0, k + 1), ring(length, k + 1), ring(length, k));
+                b.tri(f.world(0.0, 0.0, 0.0), ring(0.0, k + 1), ring(0.0, k));
+                b.tri(f.world(length, 0.0, 0.0), ring(length, k), ring(length, k + 1));
+            }
+        } else {
+            b.boxed(&f, 0.0, length, -m.depth / 2.0, m.depth / 2.0, -m.width / 2.0, m.width / 2.0);
+        }
+        b.item(start, Kind::Member, &m.id, &m.level_id, if m.role == "beam" { "structure" } else { "service" }, true);
+    }
+
+    for t in &p.footings {
+        let Some(level) = p.level(&t.level_id) else { continue };
+        let start = b.mark();
+        // Under the level: its top is the level's floor.
+        let frame = Frame::new(Point::new(t.x, t.y), level.elevation, 0.0);
+        b.boxed(&frame, -t.width / 2.0, t.width / 2.0, -t.thickness, 0.0, -t.depth / 2.0, t.depth / 2.0);
+        b.item(start, Kind::Footing, &t.id, &t.level_id, "structure", true);
+    }
+
+    for e in &p.extrusions {
+        let Some(level) = p.level(&e.level_id) else { continue };
+        if e.points.len() < 3 {
+            continue;
+        }
+        let start = b.mark();
+        b.prism(&e.points, level.elevation + e.start.min(e.end), level.elevation + e.start.max(e.end));
+        b.item(start, Kind::Extrusion, &e.id, &e.level_id, if e.void { "void" } else { "structure" }, !e.void);
+    }
+
     for c in &p.components {
         let Some(level) = p.level(&c.level_id) else { continue };
         let frame = Frame::new(Point::new(c.x, c.y), level.elevation, c.rotation.to_radians());
@@ -435,6 +488,31 @@ mod tests {
         let floor = &s.positions[..s.items[0].count * 3];
         assert!(faces_outward(floor));
         assert_eq!(s.items[3].role, "roof");
+    }
+
+    #[test]
+    fn a_slanted_wall_leans_and_members_sit_at_their_offset() {
+        let s = build(&format!(
+            r#"{{{LEVEL},"walls":[{{"id":"w","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.2,"height":2,"slant":45}}],
+            "members":[{{"id":"b","levelId":"l","role":"beam","ax":0,"ay":5,"bx":4,"by":5,"width":0.2,"depth":0.4,"offset":2.8}},
+                       {{"id":"p","levelId":"l","role":"pipe","ax":0,"ay":6,"bx":4,"by":6,"width":0.1,"depth":0.1,"offset":2,"rise":0.4}}],
+            "footings":[{{"id":"f","levelId":"l","x":8,"y":8,"width":1,"depth":1,"thickness":0.4}}],
+            "extrusions":[{{"id":"e","levelId":"l","points":[{{"x":0,"y":8}},{{"x":1,"y":8}},{{"x":1,"y":9}}],"start":0.5,"end":1.5,"void":true}}]}}"#
+        ));
+        let by = |id: &str| s.items.iter().find(|i| i.id == id).unwrap();
+        let span = |id: &str, k: usize| {
+            let v: Vec<f32> = s.positions[by(id).start * 3..(by(id).start + by(id).count) * 3].chunks_exact(3).map(|c| c[k]).collect();
+            (v.iter().cloned().fold(f32::MAX, f32::min), v.iter().cloned().fold(f32::MIN, f32::max))
+        };
+        // Two metres up at 45° is two metres across: from -0.1 at the foot to 2.1 at the top.
+        let lean = span("w", 2);
+        assert!((lean.0 + 0.1).abs() < 1e-5 && (lean.1 - 2.1).abs() < 1e-5, "{lean:?}");
+        assert_eq!(span("b", 1), (3.6, 4.0), "the level is at 1: centre at 3.8, 0.4 deep");
+        assert_eq!((by("b").role, by("p").role, by("p").count), ("structure", "service", 8 * 12));
+        let pipe = span("p", 1);
+        assert!((pipe.0 - 2.95).abs() < 1e-5 && (pipe.1 - 3.45).abs() < 1e-5, "it climbs 0.4 along its run: {pipe:?}");
+        assert_eq!(span("f", 1), (0.6, 1.0), "a footing hangs under its level");
+        assert_eq!((span("e", 1), by("e").role, by("e").color), ((1.5, 2.5), "void", None));
     }
 
     #[test]

@@ -123,6 +123,8 @@ impl Project {
             Kind::Dimension => self.dimensions.iter().find(|x| x.id == sel.id).and_then(|x| pair(x.ax, x.ay, x.bx, x.by)),
             Kind::Railing => self.railings.iter().find(|x| x.id == sel.id).and_then(|x| pair(x.ax, x.ay, x.bx, x.by)),
             Kind::Ramp => self.ramps.iter().find(|x| x.id == sel.id).and_then(|x| pair(x.ax, x.ay, x.bx, x.by)),
+            Kind::Member => self.members.iter().find(|x| x.id == sel.id).and_then(|x| pair(x.ax, x.ay, x.bx, x.by)),
+            Kind::Section => self.sections.iter().find(|x| x.id == sel.id).and_then(|x| pair(x.ax, x.ay, x.bx, x.by)),
             _ => None,
         }
     }
@@ -146,6 +148,7 @@ impl Project {
         match sel.kind {
             Kind::Slab => self.slabs.iter().find(|x| x.id == sel.id).map(|x| &x.points),
             Kind::Room => self.rooms.iter().find(|x| x.id == sel.id).map(|x| &x.points),
+            Kind::Extrusion => self.extrusions.iter().find(|x| x.id == sel.id).map(|x| &x.points),
             _ => None,
         }
     }
@@ -154,6 +157,7 @@ impl Project {
         match sel.kind {
             Kind::Slab => self.slabs.iter_mut().find(|x| x.id == sel.id).map(|x| &mut x.points),
             Kind::Room => self.rooms.iter_mut().find(|x| x.id == sel.id).map(|x| &mut x.points),
+            Kind::Extrusion => self.extrusions.iter_mut().find(|x| x.id == sel.id).map(|x| &mut x.points),
             _ => None,
         }
     }
@@ -166,6 +170,25 @@ impl Project {
         match self.ends(sel) {
             Some((a, b)) => vec![(Part::A, a), (Part::B, b)],
             None => vec![],
+        }
+    }
+
+    /// Give every wall tied to a level the height that reaches it.
+    pub fn sync_wall_heights(&mut self) {
+        let elevation = |id: &str| self.levels.iter().find(|l| l.id == id).map(|l| l.elevation);
+        let heights: Vec<Option<f64>> = self
+            .walls
+            .iter()
+            .map(|w| {
+                let top = elevation(w.top_level.as_deref()?)? + w.top_offset.unwrap_or(0.0);
+                let base = elevation(&w.level_id)? + w.base_offset.unwrap_or(0.0);
+                Some((top - base).max(0.1))
+            })
+            .collect();
+        for (w, height) in self.walls.iter_mut().zip(heights) {
+            if let Some(height) = height {
+                w.height = height;
+            }
         }
     }
 
@@ -301,6 +324,9 @@ impl Editor {
             location: None,
             base_offset: None,
             structural: None,
+            top_level: None,
+            top_offset: None,
+            slant: None,
         });
         id
     }
@@ -451,6 +477,44 @@ impl Editor {
         Some(id)
     }
 
+    /// Add a beam, duct or pipe. A beam hangs from the top of the level; ducts and pipes run below it.
+    pub fn add_member(&mut self, level: &str, role: &str, a: Point, b: Point) -> String {
+        let h = self.level_height(level);
+        let (width, depth, offset) = match role {
+            "beam" => (0.23, 0.45, h - 0.225),
+            "duct" => (0.4, 0.3, h - 0.5),
+            _ => (0.1, 0.1, h - 0.7),
+        };
+        let id = self.new_id(role);
+        self.checkpoint();
+        self.project.members.push(Member {
+            id: id.clone(), level_id: level.into(), role: role.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, width, depth, offset, rise: 0.0, material_id: None,
+        });
+        id
+    }
+
+    pub fn add_footing(&mut self, level: &str, at: Point) -> String {
+        let id = self.new_id("footing");
+        self.checkpoint();
+        self.project.footings.push(Footing { id: id.clone(), level_id: level.into(), x: at.x, y: at.y, width: 1.0, depth: 1.0, thickness: 0.4, material_id: None });
+        id
+    }
+
+    pub fn add_extrusion(&mut self, level: &str, points: Vec<Point>) -> String {
+        let id = self.new_id("extrusion");
+        self.checkpoint();
+        self.project.extrusions.push(Extrusion { id: id.clone(), level_id: level.into(), points, start: 0.0, end: 1.0, void: false, material_id: None });
+        id
+    }
+
+    pub fn add_section(&mut self, a: Point, b: Point) -> String {
+        let id = self.new_id("section");
+        let name = format!("Section {}", self.project.sections.len() + 1);
+        self.checkpoint();
+        self.project.sections.push(Section { id: id.clone(), name, ax: a.x, ay: a.y, bx: b.x, by: b.y });
+        id
+    }
+
     /// Add a level above the top one, with its height.
     pub fn add_level(&mut self) -> String {
         let id = self.new_id("level");
@@ -473,7 +537,10 @@ impl Editor {
             return Err(e);
         }
         match sel.kind {
-            Kind::Wall => self.project.clamp_openings_of(&sel.id),
+            Kind::Wall => {
+                self.project.sync_wall_heights();
+                self.project.clamp_openings_of(&sel.id);
+            }
             Kind::Opening => {
                 let wall_id = self.project.openings.iter().find(|o| o.id == sel.id).map(|o| o.wall_id.clone());
                 if let Some(wall_id) = wall_id {
@@ -490,6 +557,8 @@ impl Editor {
         let at = self.project.levels.iter().position(|l| l.id == id).ok_or("That level is no longer in the project.")?;
         self.checkpoint();
         self.project.levels[at] = Level { id: id.to_string(), ..next };
+        // Walls tied to a level follow it.
+        self.project.sync_wall_heights();
         Ok(())
     }
 
@@ -535,6 +604,9 @@ impl Editor {
         p.ramps.iter_mut().for_each(|x| clear(&mut x.material_id));
         p.railings.iter_mut().for_each(|x| clear(&mut x.material_id));
         p.components.iter_mut().for_each(|x| clear(&mut x.material_id));
+        p.members.iter_mut().for_each(|x| clear(&mut x.material_id));
+        p.footings.iter_mut().for_each(|x| clear(&mut x.material_id));
+        p.extrusions.iter_mut().for_each(|x| clear(&mut x.material_id));
         Ok(())
     }
 
@@ -944,7 +1016,7 @@ impl Editor {
                 let o = &mut self.project.openings[at];
                 o.offset = clamp_offset(&wall, if free { along } else { round_to(along, 0.05) }, o.width);
             }
-            Kind::Column | Kind::Component => {
+            Kind::Column | Kind::Component | Kind::Footing => {
                 if self.restore(base, sel) {
                     self.project.list_mut(sel.kind).transform(&sel.id, &shift, false);
                 }
@@ -956,7 +1028,7 @@ impl Editor {
                     self.project.list_mut(sel.kind).transform(&sel.id, &|q| Point::new(q.x + fx, q.y + fy), false);
                 }
             }
-            Kind::Slab | Kind::Room => {
+            Kind::Slab | Kind::Room | Kind::Extrusion => {
                 if !self.restore(base, sel) {
                     return;
                 }

@@ -184,7 +184,16 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             let wall_placement = w.placement(Some(&storey_placement), &frame);
             // Half a thickness longer at each end, so that walls meeting at a corner close it.
             let profile = w.rectangle(length / 2.0, 0.0, length + t, t);
-            let solid = w.extrude(&profile, wall.height, None);
+            // A slanted wall is pushed up at its angle from vertical, toward its interior (its right).
+            let lean = wall.slant.unwrap_or(0.0).clamp(-80.0, 80.0).to_radians().tan();
+            let solid = if lean == 0.0 {
+                w.extrude(&profile, wall.height, None)
+            } else {
+                let world = w.world.clone();
+                let run = (1.0 + lean * lean).sqrt();
+                let direction = w.direction(&[0.0, -lean / run, 1.0 / run]);
+                w.add(format!("IFCEXTRUDEDAREASOLID({profile},{world},{direction},{})", num(wall.height * run)))
+            };
             let wall_shape = w.shape(&[solid], "SweptSolid");
             let type_name = project.wall_type(wall).map(|t| text(&t.name)).unwrap_or_else(|| "$".into());
             let id = w.guid();
@@ -376,6 +385,55 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
                 "IFCFURNISHINGELEMENT('{id}',$,{},$,{},{component_placement},{component_shape},$)",
                 text(&format!("{} {}", fam.map_or("Component", |f| f.name), i + 1)),
                 text(fam.map_or("", |f| f.category))
+            )));
+        }
+
+        for m in project.members.iter().filter(|m| m.level_id == level.id) {
+            let length = (m.bx - m.ax).hypot(m.by - m.ay);
+            if length < 0.01 {
+                continue;
+            }
+            // A box along its run at its height. A sloped pipe is exported level, at its starting height.
+            let frame = w.axis(m.ax, -m.ay, m.offset - m.depth / 2.0, (m.bx - m.ax) / length, -(m.by - m.ay) / length);
+            let member_placement = w.placement(Some(&storey_placement), &frame);
+            let profile = w.rectangle(length / 2.0, 0.0, length, m.width);
+            let solid = w.extrude(&profile, m.depth, None);
+            let member_shape = w.shape(&[solid], "SweptSolid");
+            let name = text(&project.label(&crate::model::Sel::new(crate::model::Kind::Member, &m.id)).unwrap_or_default());
+            let (entity, kind) = match m.role.as_str() {
+                "beam" => ("IFCBEAM", ".BEAM."),
+                "duct" => ("IFCDUCTSEGMENT", ".RIGIDSEGMENT."),
+                _ => ("IFCPIPESEGMENT", ".RIGIDSEGMENT."),
+            };
+            let id = w.guid();
+            contained.push(w.add(format!("{entity}('{id}',$,{name},$,$,{member_placement},{member_shape},$,{kind})")));
+        }
+
+        for (i, t) in project.footings.iter().filter(|t| t.level_id == level.id).enumerate() {
+            let frame = w.axis(t.x, -t.y, -t.thickness, 1.0, 0.0);
+            let footing_placement = w.placement(Some(&storey_placement), &frame);
+            let profile = w.rectangle(0.0, 0.0, t.width, t.depth);
+            let solid = w.extrude(&profile, t.thickness, None);
+            let footing_shape = w.shape(&[solid], "SweptSolid");
+            let id = w.guid();
+            contained.push(w.add(format!(
+                "IFCFOOTING('{id}',$,{},$,$,{footing_placement},{footing_shape},$,.PAD_FOOTING.)",
+                text(&format!("Footing {}", i + 1))
+            )));
+        }
+
+        // Voids are marks in the model, not things to build: only solid extrusions are written.
+        for (i, e) in project.extrusions.iter().filter(|e| e.level_id == level.id && !e.void && e.points.len() >= 3).enumerate() {
+            let corners: Vec<(f64, f64)> = e.points.iter().map(|p| (p.x, -p.y)).collect();
+            let profile = w.outline(&corners);
+            let frame = w.axis(0.0, 0.0, e.start.min(e.end), 1.0, 0.0);
+            let extrusion_placement = w.placement(Some(&storey_placement), &frame);
+            let solid = w.extrude(&profile, (e.end - e.start).abs(), None);
+            let extrusion_shape = w.shape(&[solid], "SweptSolid");
+            let id = w.guid();
+            contained.push(w.add(format!(
+                "IFCBUILDINGELEMENTPROXY('{id}',$,{},$,$,{extrusion_placement},{extrusion_shape},$,.NOTDEFINED.)",
+                text(&format!("Extrusion {}", i + 1))
             )));
         }
 

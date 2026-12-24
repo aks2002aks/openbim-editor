@@ -36,6 +36,10 @@ pub enum Kind {
     Railing,
     Ramp,
     Component,
+    Member,
+    Footing,
+    Extrusion,
+    Section,
 }
 
 impl Kind {
@@ -54,6 +58,10 @@ impl Kind {
             Kind::Railing => "railing",
             Kind::Ramp => "ramp",
             Kind::Component => "component",
+            Kind::Member => "member",
+            Kind::Footing => "footing",
+            Kind::Extrusion => "extrusion",
+            Kind::Section => "section",
         }
     }
 }
@@ -106,6 +114,15 @@ pub struct Wall {
     pub base_offset: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structural: Option<String>,
+    /// The level the wall's top is tied to. Without one its `height` is its own (unconnected).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_level: Option<String>,
+    /// With `top_level`: how far above that level the top is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_offset: Option<f64>,
+    /// Degrees from vertical: a slanted wall leans toward its interior side when positive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slant: Option<f64>,
 }
 
 impl Wall {
@@ -313,6 +330,73 @@ pub struct Component {
     pub url: Option<String>,
 }
 
+/// A long element with a cross-section: a beam, a duct or a pipe.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Member {
+    pub id: String,
+    pub level_id: String,
+    /// "beam", "duct" or "pipe".
+    pub role: String,
+    pub ax: f64,
+    pub ay: f64,
+    pub bx: f64,
+    pub by: f64,
+    /// Across it in plan. A pipe's diameter.
+    pub width: f64,
+    /// Top to bottom. A pipe's diameter.
+    pub depth: f64,
+    /// Height of its centre line above the level, at its start.
+    pub offset: f64,
+    /// How much higher its end is than its start: a sloped pipe.
+    #[serde(default)]
+    pub rise: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material_id: Option<String>,
+}
+
+/// A pad footing: a block under the level, centred on a point.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Footing {
+    pub id: String,
+    pub level_id: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub depth: f64,
+    pub thickness: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material_id: Option<String>,
+}
+
+/// An in-place extrusion: a boundary pushed up from `start` to `end` above its level.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Extrusion {
+    pub id: String,
+    pub level_id: String,
+    pub points: Vec<Point>,
+    pub start: f64,
+    pub end: f64,
+    /// A void marks space to keep clear; it is shown, not built.
+    #[serde(default)]
+    pub void: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material_id: Option<String>,
+}
+
+/// A section line: the model is cut along it and seen from one side. On every level.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct Section {
+    pub id: String,
+    pub name: String,
+    pub ax: f64,
+    pub ay: f64,
+    pub bx: f64,
+    pub by: f64,
+}
+
 fn solid() -> String {
     "solid".into()
 }
@@ -423,6 +507,14 @@ pub struct Project {
     pub ramps: Vec<Ramp>,
     #[serde(default)]
     pub components: Vec<Component>,
+    #[serde(default)]
+    pub members: Vec<Member>,
+    #[serde(default)]
+    pub footings: Vec<Footing>,
+    #[serde(default)]
+    pub extrusions: Vec<Extrusion>,
+    #[serde(default)]
+    pub sections: Vec<Section>,
     /// The project's own materials and wall and floor types, seeded from the library.
     #[serde(default)]
     pub materials: Vec<Material>,
@@ -519,6 +611,47 @@ impl Element for Ramp {
 }
 impl Element for Dimension {
     on_level!();
+    two_ends!();
+}
+impl Element for Member {
+    on_level!();
+    two_ends!();
+    paintable!();
+}
+impl Element for Footing {
+    on_level!();
+    paintable!();
+    fn transform(&mut self, f: &dyn Fn(Point) -> Point, quarter_turn: bool) {
+        let p = f(Point::new(self.x, self.y));
+        (self.x, self.y) = (p.x, p.y);
+        if quarter_turn {
+            std::mem::swap(&mut self.width, &mut self.depth);
+        }
+    }
+    fn anchor(&self) -> Option<Point> {
+        Some(Point::new(self.x, self.y))
+    }
+}
+impl Element for Extrusion {
+    on_level!();
+    paintable!();
+    fn transform(&mut self, f: &dyn Fn(Point) -> Point, _quarter_turn: bool) {
+        self.points.iter_mut().for_each(|p| *p = f(*p));
+    }
+    fn anchor(&self) -> Option<Point> {
+        middle(&self.points)
+    }
+}
+impl Element for Section {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn set_id(&mut self, id: String) {
+        self.id = id;
+    }
+    fn level(&self) -> Option<&str> {
+        None
+    }
     two_ends!();
 }
 impl Element for Grid {
@@ -695,6 +828,10 @@ impl Project {
             Kind::Railing => &self.railings,
             Kind::Ramp => &self.ramps,
             Kind::Component => &self.components,
+            Kind::Member => &self.members,
+            Kind::Footing => &self.footings,
+            Kind::Extrusion => &self.extrusions,
+            Kind::Section => &self.sections,
         }
     }
 
@@ -713,6 +850,10 @@ impl Project {
             Kind::Railing => &mut self.railings,
             Kind::Ramp => &mut self.ramps,
             Kind::Component => &mut self.components,
+            Kind::Member => &mut self.members,
+            Kind::Footing => &mut self.footings,
+            Kind::Extrusion => &mut self.extrusions,
+            Kind::Section => &mut self.sections,
         }
     }
 

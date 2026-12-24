@@ -61,20 +61,22 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Wall layers / compound structure | partial | Edit Assembly: layers with function, material, thickness and core flag; drawn as one body, no layer wrapping or per-layer geometry |
 | Wall location line | partial | centreline or either finish face; no core lines |
 | Wall function, structural usage, base offset, flip | done | function is on the type |
-| Top constraint to a level, attach to roof | todo | walls have an unconnected height only |
-| Slanted and tapered walls, wall profile editing | todo | |
+| Top constraint to a level | done | a wall tied to a level keeps reaching it when the level moves; top offset |
+| Attach walls to a roof | todo | |
+| Slanted walls | partial | angle from vertical in 3D and IFC; doors and windows lean with the wall; plan shows the base |
+| Tapered walls, wall profile editing | todo | |
 | Wall joins and clean-up | partial | walls overlap at corners; joined ends follow when dragged |
 | Curved and elliptical walls, sweeps and reveals, embedded walls | todo | |
 | Door, Window | done | hosted, cut openings, slide along the wall |
 | Door and window types, swing direction, flip | todo | one size each, editable |
 | Component | partial | ten built-in families (furniture, casework, plumbing fixtures, equipment) with size, material and identity fields; no family files or editor |
-| In-place extrusion (solid and void) | todo | |
+| In-place extrusion (solid and void) | partial | boundary, start and end, material; a void is shown and excluded from IFC but does not cut other elements; no work planes |
 | Column (architectural) | done | rectangular |
 | Roof by footprint | partial | flat; hip on rectangles; single peak otherwise; no overhang |
 | Roof by extrusion, by face; fascia, gutter, soffit | todo | |
 | Ceiling | done | boundary and height |
 | Floor | done | boundary by corners or rectangle, layered types; no slope or openings |
-| Sketch aids: rectangle | partial | rectangle for floors, roofs, ceilings and rooms; no polygon, circle or arc tools |
+| Sketch aids: rectangle, polygon, circle | partial | for floors, roofs, ceilings, rooms and extrusions; no arcs or splines |
 | Curtain wall, curtain grid, mullion | todo | |
 | Stair | partial | straight single flight; no landing, U or L shapes |
 | Railing | partial | straight runs with posts, mid and top rail; not hosted on stairs |
@@ -90,8 +92,9 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Structural column | partial | same element as the architectural column |
-| Beam, beam system, brace, truss | todo | |
-| Structural wall, floor, foundation (isolated, wall, slab) | todo | |
+| Beam | partial | rectangular section hung from the top of the level; no beam systems, braces or trusses |
+| Structural wall and floor | partial | structural usage on walls; floors are the architectural ones |
+| Foundation: isolated | partial | pad footings; no wall or slab foundations |
 | Rebar, area and path reinforcement, fabric | todo | |
 | Analytical model, loads, boundary conditions | todo | |
 | Links to analysis packages (ETABS, STAAD and others) | blocked | proprietary third-party software |
@@ -107,8 +110,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 
 | Feature | Status | Notes |
 |---|---|---|
-| Ducts, fittings, air terminals, mechanical equipment | todo | |
-| Pipes, fittings, plumbing fixtures, sprinklers | todo | |
+| Ducts | partial | straight rectangular runs at a height; no fittings, terminals, equipment or systems |
+| Pipes | partial | straight round runs with a slope; plumbing fixtures are components; no fittings or systems |
 | Cable trays, conduits, electrical equipment, devices, lighting | todo | |
 | Systems, circuits, panel schedules, sizing and analysis | todo | |
 | Fabrication parts (LOD 400) | todo | |
@@ -148,7 +151,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | 3D view (perspective orbit) | done | |
 | Elevations (north, south, east, west) and top view | partial | camera views of the 3D model; not annotatable drawings |
 | Visual styles | partial | shaded, shaded with edges, hidden line, wireframe; no realistic or ray trace |
-| Section, callout, drafting view, legend | todo | |
+| Section | partial | a line in plan gives a cut, flat view of the model; cut faces are not filled and it cannot be annotated |
+| Callout, drafting view, legend | todo | |
 | Reflected ceiling plan, structural plan, area plan | todo | |
 | Camera and walkthrough | todo | |
 | Schedules / quantities | partial | fixed columns per category, totals, CSV export; not editable, no filter or sort |

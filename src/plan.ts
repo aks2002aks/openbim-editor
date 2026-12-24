@@ -4,26 +4,26 @@
  * which click of which tool means what.
  */
 
-import type { Host, PlanItem } from './core';
+import { type Host, type PlanItem, regularPolygon } from './core';
 import { FAMILIES } from './library';
 import { OPENING_WIDTH, OpeningKind, Part, Point, Selection, SlabKind, Store } from './model';
 
 /** Tools that draw from one point to another. */
-type LineTool = 'wall' | 'stair' | 'grid' | 'dimension' | 'railing' | 'ramp';
+type LineTool = 'wall' | 'stair' | 'grid' | 'dimension' | 'railing' | 'ramp' | 'beam' | 'duct' | 'pipe' | 'section';
 /** Tools that act on walls already drawn. */
 type WallTool = 'split' | 'trim' | 'align';
 /** Tools that draw a closed boundary. */
-type AreaTool = SlabKind | 'room';
+type AreaTool = SlabKind | 'room' | 'extrusion';
 export type Tool =
   | 'select' | LineTool | OpeningKind | AreaTool | WallTool
-  | 'column' | 'text' | 'tag' | 'component' | 'paint';
+  | 'column' | 'footing' | 'text' | 'tag' | 'component' | 'paint';
 
 const isLine = (tool: Tool): tool is LineTool =>
-  tool === 'wall' || tool === 'stair' || tool === 'grid' || tool === 'dimension' || tool === 'railing' || tool === 'ramp';
+  ['wall', 'stair', 'grid', 'dimension', 'railing', 'ramp', 'beam', 'duct', 'pipe', 'section'].includes(tool);
 const isWallTool = (tool: Tool): tool is WallTool => tool === 'split' || tool === 'trim' || tool === 'align';
 const isOpening = (tool: Tool): tool is OpeningKind => tool === 'door' || tool === 'window';
 const isArea = (tool: Tool): tool is AreaTool =>
-  tool === 'floor' || tool === 'roof' || tool === 'ceiling' || tool === 'room';
+  tool === 'floor' || tool === 'roof' || tool === 'ceiling' || tool === 'room' || tool === 'extrusion';
 
 /** How near, in pixels, the pointer must be to a wall end or a handle to catch it. */
 const SNAP_PX = 10;
@@ -68,7 +68,9 @@ export class PlanView {
   /** Set while drawing onto a sheet instead of the screen: its size in pixels. */
   private paper: { w: number; h: number } | null = null;
   /** How a floor, roof, ceiling or room boundary is sketched: corner by corner, or as a rectangle from two corners. */
-  areaShape: 'line' | 'rect' = 'line';
+  areaShape: 'line' | 'rect' | 'polygon' | 'circle' = 'line';
+  /** How many sides the polygon sketch shape has. */
+  polygonSides = 6;
   /** The material the Paint tool applies. */
   paintMaterial = '';
   private patterns = new Map<string, CanvasPattern | null>();
@@ -273,6 +275,13 @@ export class PlanView {
     else if (tool === 'stair') this.store.addStair(s.x, s.y, end.x, end.y);
     else if (tool === 'grid') this.store.addGrid(s.x, s.y, end.x, end.y);
     else if (tool === 'dimension') this.store.addDimension(s.x, s.y, end.x, end.y);
+    else if (tool === 'beam' || tool === 'duct' || tool === 'pipe') this.store.addMember(tool, s.x, s.y, end.x, end.y);
+    else if (tool === 'section') this.store.addSection(s.x, s.y, end.x, end.y);
+  }
+
+  /** A circle is sketched as a polygon of many sides. */
+  private sketchSides(): number {
+    return this.areaShape === 'circle' ? 48 : this.polygonSides;
   }
 
   /** Finish the boundary being drawn. */
@@ -282,6 +291,7 @@ export class PlanView {
     this.poly = [];
     if (points.length < 3 || !isArea(tool)) return;
     if (tool === 'room') this.store.addRoom(points);
+    else if (tool === 'extrusion') this.store.addExtrusion(points);
     else this.store.addSlab(tool, points);
   }
 
@@ -314,9 +324,10 @@ export class PlanView {
     } else if (isOpening(tool)) {
       this.ghost = this.store.host(world, tool, Math.max(0.4, 24 / this.scale));
       if (this.ghost) this.store.addOpening(this.ghost.wallId, tool, this.ghost.offset);
-    } else if (tool === 'column') {
+    } else if (tool === 'column' || tool === 'footing') {
       const p = this.snap(world, true, null);
-      this.store.addColumn(p.x, p.y);
+      if (tool === 'column') this.store.addColumn(p.x, p.y);
+      else this.store.addFooting(p.x, p.y);
     } else if (isWallTool(tool)) {
       this.wallTool(tool, world);
     } else if (tool === 'component') {
@@ -336,6 +347,16 @@ export class PlanView {
       const target = this.hit(world, false);
       const taggable = target && target.kind !== 'tag' && target.kind !== 'text' && target.kind !== 'dimension';
       if (taggable) this.store.addTag(target, world.x + 28 / this.scale, world.y - 28 / this.scale);
+    } else if (this.areaShape === 'polygon' || this.areaShape === 'circle') {
+      // The centre, then a point on the circle the corners lie on.
+      const p = this.snap(world, true, null);
+      this.cursor = p;
+      const centre = this.poly[0];
+      if (!centre) this.poly = [p];
+      else if (Math.hypot(p.x - centre.x, p.y - centre.y) > 0.05) {
+        this.poly = regularPolygon(centre, p, this.sketchSides());
+        this.closePoly();
+      }
     } else if (this.areaShape === 'rect') {
       // Two opposite corners make the boundary.
       const p = this.snap(world, true, null);
@@ -381,8 +402,8 @@ export class PlanView {
       this.ghost = this.store.host(world, tool, Math.max(0.4, 24 / this.scale));
       this.cursor = world;
     } else if (isLine(tool)) this.cursor = this.snap(world, e.altKey);
-    else if (tool === 'column' || tool === 'component') this.cursor = this.snap(world, true, null);
-    else if (isArea(tool) && this.areaShape === 'rect') this.cursor = this.snap(world, true, null);
+    else if (tool === 'column' || tool === 'footing' || tool === 'component') this.cursor = this.snap(world, true, null);
+    else if (isArea(tool) && this.areaShape !== 'line') this.cursor = this.snap(world, true, null);
     else if (tool === 'text' || tool === 'tag' || tool === 'paint' || isWallTool(tool)) this.cursor = world;
     else this.cursor = this.polySnap(world, e.altKey);
     this.onCursor(this.cursor.x, this.cursor.y);
@@ -572,6 +593,12 @@ export class PlanView {
         return this.component(item, lit);
       case 'column':
         return this.column(item.x, item.y, item.width, item.depth, lit);
+      case 'member':
+        return this.member(item, lit);
+      case 'footing':
+        return this.footing(item.x, item.y, item.width, item.depth, lit);
+      case 'section':
+        return this.section(item, lit);
       case 'roomLabel':
         return this.roomLabel(item.name, item.area, item.x, item.y);
       case 'grid':
@@ -687,7 +714,7 @@ export class PlanView {
   }
 
   /** A filled floor or room, or the dashed outline of a roof or ceiling. */
-  private area(points: Point[], kind: AreaTool, lit: boolean, closed: boolean): void {
+  private area(points: Point[], kind: AreaTool | 'void', lit: boolean, closed: boolean): void {
     const { ctx } = this;
     ctx.beginPath();
     points.forEach((p, i) => {
@@ -696,14 +723,14 @@ export class PlanView {
       else ctx.moveTo(x, y);
     });
     if (closed) ctx.closePath();
-    const filled = kind === 'floor' || kind === 'room';
+    const filled = kind === 'floor' || kind === 'room' || kind === 'extrusion' || kind === 'void';
     ctx.fillStyle = css(`--${kind}`);
     ctx.globalAlpha = lit ? 0.5 : 0.28;
     if (filled || lit) ctx.fill();
     ctx.globalAlpha = 1;
     ctx.strokeStyle = css(lit ? '--accent' : `--${kind}`);
     ctx.lineWidth = lit ? 2 : 1.25;
-    ctx.setLineDash(kind === 'roof' ? [8, 5] : kind === 'ceiling' ? [2, 4] : []);
+    ctx.setLineDash(kind === 'roof' ? [8, 5] : kind === 'ceiling' ? [2, 4] : kind === 'void' ? [4, 3] : []);
     ctx.stroke();
     ctx.setLineDash([]);
   }
@@ -728,6 +755,89 @@ export class PlanView {
     const d = Math.max(4, depth * this.scale);
     ctx.fillStyle = css(lit ? '--accent' : '--wall');
     ctx.fillRect(sx - w / 2, sy - d / 2, w, d);
+  }
+
+  /** A beam (dashed, overhead), a duct (its width, with a centre line) or a pipe (a heavy line). */
+  private member(m: { role: string; ax: number; ay: number; bx: number; by: number; width: number }, lit: boolean): void {
+    const { ctx } = this;
+    const [ax, ay] = this.toScreen(m.ax, m.ay);
+    const [bx, by] = this.toScreen(m.bx, m.by);
+    const length = Math.hypot(bx - ax, by - ay);
+    const half = Math.max(1.5, (m.width * this.scale) / 2);
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(Math.atan2(by - ay, bx - ax));
+    ctx.strokeStyle = css(lit ? '--accent' : m.role === 'beam' ? '--wall' : '--service');
+    ctx.lineCap = 'butt';
+    ctx.beginPath();
+    if (m.role === 'pipe') {
+      ctx.lineWidth = Math.max(2.5, half * 2);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(length, 0);
+    } else {
+      ctx.lineWidth = lit ? 1.75 : 1.1;
+      ctx.setLineDash(m.role === 'beam' ? [9, 4] : []);
+      ctx.rect(0, -half, length, half * 2);
+      if (m.role === 'duct') {
+        ctx.moveTo(0, 0);
+        ctx.lineTo(length, 0);
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** A footing: a dashed outline, since it is under the floor. */
+  private footing(x: number, y: number, width: number, depth: number, lit: boolean): void {
+    const { ctx } = this;
+    const [sx, sy] = this.toScreen(x, y);
+    const w = width * this.scale;
+    const d = depth * this.scale;
+    ctx.strokeStyle = css(lit ? '--accent' : '--wall');
+    ctx.lineWidth = lit ? 1.75 : 1;
+    ctx.setLineDash([5, 4]);
+    ctx.strokeRect(sx - w / 2, sy - d / 2, w, d);
+    ctx.setLineDash([]);
+  }
+
+  /** A section line: its name at each end, with arrows the way the view looks (to the left of its direction). */
+  private section(s: { ax: number; ay: number; bx: number; by: number; name: string }, lit: boolean): void {
+    const { ctx } = this;
+    const [ax, ay] = this.toScreen(s.ax, s.ay);
+    const [bx, by] = this.toScreen(s.bx, s.by);
+    const len = Math.hypot(bx - ax, by - ay) || 1;
+    // To the left of the line's direction, on screen.
+    const nx = (by - ay) / len;
+    const ny = -(bx - ax) / len;
+    const colour = css(lit ? '--accent' : '--section');
+    ctx.strokeStyle = colour;
+    ctx.fillStyle = colour;
+    ctx.lineWidth = lit ? 2 : 1.25;
+    ctx.lineCap = 'butt';
+    ctx.setLineDash([16, 5, 3, 5]);
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    for (const [x, y] of [[ax, ay], [bx, by]]) {
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + nx * 16, y + ny * 16);
+      ctx.stroke();
+      // An arrow head at the end of each tail.
+      const tx = x + nx * 16;
+      const ty = y + ny * 16;
+      ctx.beginPath();
+      ctx.moveTo(tx + nx * 7, ty + ny * 7);
+      ctx.lineTo(tx - ny * 4, ty + nx * 4);
+      ctx.lineTo(tx + ny * 4, ty - nx * 4);
+      ctx.fill();
+      ctx.fillText(s.name, x - nx * 12, y - ny * 12 + 4);
+    }
+    ctx.textAlign = 'left';
   }
 
   /** A component: its outline in plan, its back edge drawn heavy to show which way it faces. */
@@ -1002,12 +1112,18 @@ export class PlanView {
       return;
     }
     if (tool === 'column') return this.column(this.cursor.x, this.cursor.y, 0.3, 0.3, true);
+    if (tool === 'footing') return this.footing(this.cursor.x, this.cursor.y, 1, 1, true);
     if (tool === 'text' || tool === 'tag' || tool === 'paint' || isWallTool(tool)) return;
     if (tool === 'component') {
       const f = FAMILIES.find((x) => x.id === this.store.family) ?? FAMILIES[0];
       return this.component({ x: this.cursor.x, y: this.cursor.y, rotation: 0, width: f.width, depth: f.depth, label: '' }, true);
     }
-    if (isArea(tool) && this.areaShape === 'rect' && this.poly.length === 1) {
+    if (isArea(tool) && (this.areaShape === 'polygon' || this.areaShape === 'circle') && this.poly.length === 1) {
+      const centre = this.poly[0];
+      if (Math.hypot(this.cursor.x - centre.x, this.cursor.y - centre.y) > 0.05) {
+        this.area(regularPolygon(centre, this.cursor, this.sketchSides()), tool, true, true);
+      }
+    } else if (isArea(tool) && this.areaShape === 'rect' && this.poly.length === 1) {
       const a = this.poly[0];
       const c = this.cursor;
       this.area([a, { x: c.x, y: a.y }, c, { x: a.x, y: c.y }], tool, true, true);

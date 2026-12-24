@@ -10,11 +10,11 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Selection, Store } from './model';
 
 /** The 3D view's camera: perspective, or a flat view from above or from one side. */
-export type ViewName = '3d' | 'top' | 'south' | 'north' | 'east' | 'west';
+export type ViewName = '3d' | 'top' | 'south' | 'north' | 'east' | 'west' | `section:${string}`;
 export type VisualStyle = 'shaded' | 'edges' | 'hidden' | 'wireframe';
 
 /** Where each flat view looks from (plan north is -z), and which way is up in it. */
-const VIEW_FROM: Record<Exclude<ViewName, '3d'>, { from: [number, number, number]; up: [number, number, number] }> = {
+const VIEW_FROM: Record<string, { from: [number, number, number]; up: [number, number, number] }> = {
   top: { from: [0, 1, 0], up: [0, 0, -1] },
   south: { from: [0, 0, 1], up: [0, 1, 0] },
   north: { from: [0, 0, -1], up: [0, 1, 0] },
@@ -78,6 +78,10 @@ export class View3D {
   private floorMaterial = new THREE.MeshStandardMaterial({ color: 0x8d949e, roughness: 0.95 });
   private ceilingMaterial = new THREE.MeshStandardMaterial({ color: 0xe9e6df, roughness: 1 });
   private structureMaterial = new THREE.MeshStandardMaterial({ color: 0xb9bdc4, roughness: 0.85 });
+  /** Ducts and pipes. */
+  private serviceMaterial = new THREE.MeshStandardMaterial({ color: 0x6f9cc4, roughness: 0.6, metalness: 0.2 });
+  /** A void: space to keep clear, shown as a red ghost. */
+  private voidMaterial = new THREE.MeshStandardMaterial({ color: 0xd04a3c, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide });
   private roofMaterial = new THREE.MeshStandardMaterial({
     color: 0xa65a44,
     roughness: 0.85,
@@ -160,6 +164,8 @@ export class View3D {
       roof: this.roofMaterial,
       ceiling: this.ceilingMaterial,
       structure: this.structureMaterial,
+      service: this.serviceMaterial,
+      void: this.voidMaterial,
     };
     for (const item of items) {
       const lit = !this.exporting && this.store.isSelected(item.id);
@@ -181,6 +187,7 @@ export class View3D {
       this.group.add(mesh);
     }
     if (!this.exporting && this.style !== 'shaded') this.applyStyle();
+    this.cut();
   }
 
   /** Redraw the model in the visual style: edges over shading, white faces with edges, or wires. */
@@ -216,6 +223,35 @@ export class View3D {
     // A flat view cannot orbit, so its left drag pans.
     this.controls.mouseButtons.LEFT = flat ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
     this.fit();
+  }
+
+  /** The section line this view is of, if it is a section view and the line still exists. */
+  private sectionLine(): { ax: number; ay: number; bx: number; by: number } | null {
+    if (!this.viewName.startsWith('section:')) return null;
+    return this.store.project.sections.find((s) => `section:${s.id}` === this.viewName) ?? null;
+  }
+
+  /** Where a section view looks from: the right of its line, looking to the left of its direction. */
+  private sectionView(): { from: [number, number, number]; up: [number, number, number] } | null {
+    const s = this.sectionLine();
+    if (!s) return null;
+    const len = Math.hypot(s.bx - s.ax, s.by - s.ay) || 1;
+    // Plan (x, y) is the scene's (x, z). The view direction is the line's left: (dy, -dx).
+    return { from: [-(s.by - s.ay) / len, 0, (s.bx - s.ax) / len], up: [0, 1, 0] };
+  }
+
+  /** Cut the model along the section line in a section view; show it whole in any other. */
+  private cut(): void {
+    const s = this.sectionLine();
+    if (!s || this.exporting) {
+      this.renderer.clippingPlanes = [];
+      return;
+    }
+    const len = Math.hypot(s.bx - s.ax, s.by - s.ay) || 1;
+    const normal = new THREE.Vector3((s.by - s.ay) / len, 0, -(s.bx - s.ax) / len);
+    const onLine = new THREE.Vector3(s.ax, 0, s.ay);
+    // Keep what is beyond the line, the way the view looks.
+    this.renderer.clippingPlanes = [new THREE.Plane(normal, -normal.dot(onLine))];
   }
 
   /** Size the flat camera's box to the canvas. */
@@ -307,8 +343,9 @@ export class View3D {
     if (this.reference) box.expandByObject(this.reference);
     if (box.isEmpty()) return;
     const sphere = box.getBoundingSphere(new THREE.Sphere());
+    this.cut();
     if (this.viewName !== '3d') {
-      const { from, up } = VIEW_FROM[this.viewName];
+      const { from, up } = this.sectionView() ?? VIEW_FROM[this.viewName] ?? VIEW_FROM.top;
       this.orthoHalf = Math.max(sphere.radius, 2) * 1.15;
       this.ortho.zoom = 1;
       this.ortho.up.set(...up);

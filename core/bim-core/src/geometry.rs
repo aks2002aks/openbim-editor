@@ -26,6 +26,19 @@ pub fn polygon_perimeter(points: &[Point]) -> f64 {
         .sum()
 }
 
+/// A regular polygon: `sides` corners on a circle about `centre` through `corner`.
+pub fn regular_polygon(centre: Point, corner: Point, sides: u32) -> Vec<Point> {
+    let sides = sides.clamp(3, 128);
+    let radius = (corner.x - centre.x).hypot(corner.y - centre.y);
+    let first = (corner.y - centre.y).atan2(corner.x - centre.x);
+    (0..sides)
+        .map(|i| {
+            let a = first + std::f64::consts::TAU * f64::from(i) / f64::from(sides);
+            Point { x: centre.x + radius * a.cos(), y: centre.y + radius * a.sin() }
+        })
+        .collect()
+}
+
 /// Where a wall's body runs, as (ax, ay, bx, by): its drawn line moved half a
 /// thickness when that line is one of its faces. The exterior is to the left
 /// of the wall's direction.
@@ -199,6 +212,16 @@ mod tests {
     }
 
     #[test]
+    fn a_regular_polygon_starts_at_the_corner_given() {
+        let hex = regular_polygon(Point { x: 1.0, y: 1.0 }, Point { x: 3.0, y: 1.0 }, 6);
+        assert_eq!(hex.len(), 6);
+        assert!((hex[0].x - 3.0).abs() < 1e-9 && (hex[3].x + 1.0).abs() < 1e-9);
+        // Six triangles of side 2: 6 × √3.
+        assert!((polygon_area(&hex) - 6.0 * 3f64.sqrt()).abs() < 1e-9);
+        assert_eq!(regular_polygon(Point { x: 0.0, y: 0.0 }, Point { x: 1.0, y: 0.0 }, 1).len(), 3);
+    }
+
+    #[test]
     fn stair_steps_divide_the_rise_evenly() {
         let s = stair_steps(2.0, 3.0);
         assert_eq!(s.count, 18);
@@ -227,7 +250,7 @@ mod tests {
     fn a_face_located_wall_runs_half_a_thickness_from_its_line() {
         let mut wall = Wall {
             id: "w".into(), level_id: "l".into(), ax: 0.0, ay: 0.0, bx: 4.0, by: 0.0, thickness: 0.2, height: 3.0,
-            type_id: None, material_id: None, location: None, base_offset: None, structural: None,
+            type_id: None, material_id: None, location: None, base_offset: None, structural: None, top_level: None, top_offset: None, slant: None,
         };
         assert_eq!(wall_centre(&wall), (0.0, 0.0, 4.0, 0.0));
         wall.location = Some(1); // the line is the exterior face, which is on the left (up the screen)

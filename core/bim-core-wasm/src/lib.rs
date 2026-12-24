@@ -77,6 +77,12 @@ pub fn roof_triangles(boundary: &[f64], pitch_degrees: f64) -> Vec<f64> {
     geometry::roof_triangles(&points, pitch_degrees)
 }
 
+/// A regular polygon as `[x, y, …]`: `sides` corners on a circle about the centre through the corner given.
+#[wasm_bindgen(js_name = regularPolygon)]
+pub fn regular_polygon(cx: f64, cy: f64, px: f64, py: f64, sides: u32) -> Vec<f64> {
+    geometry::regular_polygon(Point::new(cx, cy), Point::new(px, py), sides).iter().flat_map(|p| [p.x, p.y]).collect()
+}
+
 /// The boxes of a component: six numbers each, centre (x, y, z) then size (x, y, z).
 #[wasm_bindgen(js_name = componentParts)]
 pub fn component_parts(family: &str, width: f64, depth: f64, height: f64) -> Vec<f64> {
@@ -212,6 +218,23 @@ impl Editor {
     #[wasm_bindgen(js_name = addComponent)]
     pub fn add_component(&mut self, level: &str, family: &str, x: f64, y: f64) -> Option<String> {
         self.inner.add_component(level, family, Point::new(x, y))
+    }
+    /// `role` is "beam", "duct" or "pipe".
+    #[wasm_bindgen(js_name = addMember)]
+    pub fn add_member(&mut self, level: &str, role: &str, ax: f64, ay: f64, bx: f64, by: f64) -> String {
+        self.inner.add_member(level, role, Point::new(ax, ay), Point::new(bx, by))
+    }
+    #[wasm_bindgen(js_name = addFooting)]
+    pub fn add_footing(&mut self, level: &str, x: f64, y: f64) -> String {
+        self.inner.add_footing(level, Point::new(x, y))
+    }
+    #[wasm_bindgen(js_name = addExtrusion)]
+    pub fn add_extrusion(&mut self, level: &str, boundary: &[f64]) -> String {
+        self.inner.add_extrusion(level, points(boundary))
+    }
+    #[wasm_bindgen(js_name = addSection)]
+    pub fn add_section(&mut self, ax: f64, ay: f64, bx: f64, by: f64) -> String {
+        self.inner.add_section(Point::new(ax, ay), Point::new(bx, by))
     }
     #[wasm_bindgen(js_name = addLevel)]
     pub fn add_level(&mut self) -> String {

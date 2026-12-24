@@ -11,7 +11,7 @@ use serde::Serialize;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "t", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Draw {
-    /// A boundary: `kind` is "floor", "room", "roof" or "ceiling".
+    /// A boundary: `kind` is "floor", "room", "roof", "ceiling", "extrusion" or "void".
     Area { id: String, kind: String, points: Vec<Point> },
     /// A wall of the level below, shown faintly for reference.
     WallBelow { ax: f64, ay: f64, bx: f64, by: f64, thickness: f64 },
@@ -23,6 +23,12 @@ pub enum Draw {
     Ramp { id: String, ax: f64, ay: f64, bx: f64, by: f64, width: f64 },
     Railing { id: String, ax: f64, ay: f64, bx: f64, by: f64 },
     Component { id: String, x: f64, y: f64, rotation: f64, width: f64, depth: f64, label: String },
+    /// A beam, duct or pipe: `role` says which.
+    Member { id: String, role: String, ax: f64, ay: f64, bx: f64, by: f64, width: f64 },
+    /// A pad footing, under the floor.
+    Footing { id: String, x: f64, y: f64, width: f64, depth: f64 },
+    /// A section line and its name. The view looks to the left of its direction.
+    Section { id: String, ax: f64, ay: f64, bx: f64, by: f64, name: String },
     Column { id: String, x: f64, y: f64, width: f64, depth: f64 },
     /// A room's name and area, at its middle.
     RoomLabel { name: String, area: f64, x: f64, y: f64 },
@@ -90,6 +96,11 @@ impl Project {
         out.extend(self.slabs.iter().filter(|s| here(&s.level_id) && s.kind == "floor").map(|s| area(&s.id, "floor", &s.points)));
         out.extend(self.rooms.iter().filter(|r| here(&r.level_id)).map(|r| area(&r.id, "room", &r.points)));
 
+        for t in self.footings.iter().filter(|t| here(&t.level_id)) {
+            out.push(Draw::Footing { id: t.id.clone(), x: t.x, y: t.y, width: t.width, depth: t.depth });
+        }
+        out.extend(self.extrusions.iter().filter(|e| here(&e.level_id)).map(|e| area(&e.id, if e.void { "void" } else { "extrusion" }, &e.points)));
+
         // The level below shows through, so walls can be stacked.
         let below = self
             .levels
@@ -141,6 +152,9 @@ impl Project {
         for c in self.columns.iter().filter(|c| here(&c.level_id)) {
             out.push(Draw::Column { id: c.id.clone(), x: c.x, y: c.y, width: c.width, depth: c.depth });
         }
+        for m in self.members.iter().filter(|m| here(&m.level_id)) {
+            out.push(Draw::Member { id: m.id.clone(), role: m.role.clone(), ax: m.ax, ay: m.ay, bx: m.bx, by: m.by, width: m.width });
+        }
         // Roofs and ceilings are overhead: outlines over everything on the floor.
         out.extend(self.slabs.iter().filter(|s| here(&s.level_id) && s.kind != "floor").map(|s| area(&s.id, &s.kind, &s.points)));
         for r in self.rooms.iter().filter(|r| here(&r.level_id)) {
@@ -150,6 +164,9 @@ impl Project {
         }
         for g in &self.grids {
             out.push(Draw::Grid { id: g.id.clone(), ax: g.ax, ay: g.ay, bx: g.bx, by: g.by, label: g.label.clone() });
+        }
+        for s in &self.sections {
+            out.push(Draw::Section { id: s.id.clone(), ax: s.ax, ay: s.ay, bx: s.bx, by: s.by, name: s.name.clone() });
         }
         for d in self.dimensions.iter().filter(|d| here(&d.level_id)) {
             let (p, q) = d.line();
@@ -211,6 +228,7 @@ impl Project {
         match sel.kind {
             Kind::Slab => self.slabs.iter().find(|s| s.id == sel.id).is_some_and(|s| in_polygon(p, &s.points)),
             Kind::Room => self.rooms.iter().find(|r| r.id == sel.id).is_some_and(|r| in_polygon(p, &r.points)),
+            Kind::Extrusion => self.extrusions.iter().find(|e| e.id == sel.id).is_some_and(|e| in_polygon(p, &e.points)),
             _ => false,
         }
     }
@@ -283,12 +301,28 @@ impl Project {
                 return Some(Sel::new(Kind::Ramp, &r.id));
             }
         }
+        for m in self.members.iter().filter(|m| here(&m.level_id)) {
+            if to_segment(p, Point::new(m.ax, m.ay), Point::new(m.bx, m.by)) <= (m.width / 2.0).max(near) {
+                return Some(Sel::new(Kind::Member, &m.id));
+            }
+        }
         for g in &self.grids {
             if to_segment(p, Point::new(g.ax, g.ay), Point::new(g.bx, g.by)) <= near {
                 return Some(Sel::new(Kind::Grid, &g.id));
             }
         }
-        let mut under: Vec<Sel> = self.rooms.iter().filter(|r| here(&r.level_id) && in_polygon(p, &r.points)).map(|r| Sel::new(Kind::Room, &r.id)).collect();
+        for s in &self.sections {
+            if to_segment(p, Point::new(s.ax, s.ay), Point::new(s.bx, s.by)) <= near {
+                return Some(Sel::new(Kind::Section, &s.id));
+            }
+        }
+        for t in self.footings.iter().filter(|t| here(&t.level_id)) {
+            if (p.x - t.x).abs() <= t.width / 2.0 && (p.y - t.y).abs() <= t.depth / 2.0 {
+                return Some(Sel::new(Kind::Footing, &t.id));
+            }
+        }
+        let mut under: Vec<Sel> = self.extrusions.iter().filter(|e| here(&e.level_id) && in_polygon(p, &e.points)).map(|e| Sel::new(Kind::Extrusion, &e.id)).collect();
+        under.extend(self.rooms.iter().filter(|r| here(&r.level_id) && in_polygon(p, &r.points)).map(|r| Sel::new(Kind::Room, &r.id)));
         under.extend(self.slabs.iter().filter(|s| here(&s.level_id) && in_polygon(p, &s.points)).map(|s| Sel::new(Kind::Slab, &s.id)));
         if under.is_empty() {
             return None;
@@ -301,7 +335,7 @@ impl Project {
     pub fn everything(&self, level: &str) -> Vec<Sel> {
         let kinds = [
             Kind::Wall, Kind::Slab, Kind::Column, Kind::Component, Kind::Stair, Kind::Room, Kind::Railing, Kind::Ramp,
-            Kind::Dimension, Kind::Text, Kind::Tag,
+            Kind::Dimension, Kind::Text, Kind::Tag, Kind::Member, Kind::Footing, Kind::Extrusion,
         ];
         let mut out: Vec<Sel> = kinds.iter().flat_map(|&k| self.list(k).ids(Some(level)).into_iter().map(move |id| Sel::new(k, id))).collect();
         out.extend(
@@ -311,6 +345,7 @@ impl Project {
                 .map(|o| Sel::new(Kind::Opening, &o.id)),
         );
         out.extend(self.grids.iter().map(|g| Sel::new(Kind::Grid, &g.id)));
+        out.extend(self.sections.iter().map(|s| Sel::new(Kind::Section, &s.id)));
         out
     }
 

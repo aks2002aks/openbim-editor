@@ -47,6 +47,12 @@ export interface Wall {
   baseOffset?: number;
   /** One of STRUCTURAL_USAGES. */
   structural?: string;
+  /** The level the wall's top is tied to. Without one its `height` is its own (unconnected). */
+  topLevel?: string;
+  /** With `topLevel`: how far above that level the top is. */
+  topOffset?: number;
+  /** Degrees from vertical: a slanted wall leans toward its interior side when positive. */
+  slant?: number;
 }
 
 export type OpeningKind = 'door' | 'window';
@@ -152,6 +158,62 @@ export interface Ramp {
   materialId?: string;
 }
 
+export type MemberRole = 'beam' | 'duct' | 'pipe';
+
+/** A long element with a cross-section: a beam, a duct or a pipe. */
+export interface Member {
+  id: string;
+  levelId: string;
+  role: MemberRole;
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  /** Across it in plan. A pipe's diameter. */
+  width: number;
+  /** Top to bottom. A pipe's diameter. */
+  depth: number;
+  /** Height of its centre line above the level, at its start. */
+  offset: number;
+  /** How much higher its end is than its start: a sloped pipe. */
+  rise: number;
+  materialId?: string;
+}
+
+/** A pad footing: a block under the level, centred on a point. */
+export interface Footing {
+  id: string;
+  levelId: string;
+  x: number;
+  y: number;
+  width: number;
+  depth: number;
+  thickness: number;
+  materialId?: string;
+}
+
+/** An in-place extrusion: a boundary pushed up from `start` to `end` above its level. */
+export interface Extrusion {
+  id: string;
+  levelId: string;
+  points: Point[];
+  start: number;
+  end: number;
+  /** A void marks space to keep clear; it is shown, not built. */
+  void: boolean;
+  materialId?: string;
+}
+
+/** A section line: the model is cut along it and seen looking to the left of its direction. */
+export interface Section {
+  id: string;
+  name: string;
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+}
+
 /** A dimension between two points, its line drawn `offset` metres to one side. */
 export interface Dimension {
   id: string;
@@ -219,6 +281,10 @@ export interface Project {
   railings: Railing[];
   ramps: Ramp[];
   components: Component[];
+  members: Member[];
+  footings: Footing[];
+  extrusions: Extrusion[];
+  sections: Section[];
   /** The project's own materials and wall and floor types, seeded from the library. */
   materials: Material[];
   types: AssemblyType[];
@@ -226,7 +292,8 @@ export interface Project {
 
 export type SelectionKind =
   | 'wall' | 'opening' | 'slab' | 'column' | 'stair' | 'room' | 'grid'
-  | 'dimension' | 'text' | 'tag' | 'railing' | 'ramp' | 'component';
+  | 'dimension' | 'text' | 'tag' | 'railing' | 'ramp' | 'component'
+  | 'member' | 'footing' | 'extrusion' | 'section';
 export type Selection = { kind: SelectionKind; id: string } | null;
 type Picked = NonNullable<Selection>;
 
@@ -245,6 +312,10 @@ const LISTS = {
   railing: 'railings',
   ramp: 'ramps',
   component: 'components',
+  member: 'members',
+  footing: 'footings',
+  extrusion: 'extrusions',
+  section: 'sections',
 } as const satisfies Record<SelectionKind, keyof Project>;
 type ElementOf<K extends SelectionKind> = Project[(typeof LISTS)[K]][number];
 
@@ -672,6 +743,28 @@ export class Store {
 
   addComponent(x: number, y: number): void {
     this.editor.addComponent(this.activeLevelId, this.family, x, y);
+    this.changed();
+  }
+
+  /** Add a beam, duct or pipe on the active level. */
+  addMember(role: MemberRole, ax: number, ay: number, bx: number, by: number): void {
+    this.editor.addMember(this.activeLevelId, role, ax, ay, bx, by);
+    this.changed();
+  }
+
+  addFooting(x: number, y: number): void {
+    this.editor.addFooting(this.activeLevelId, x, y);
+    this.changed();
+  }
+
+  addExtrusion(points: Point[]): void {
+    this.editor.addExtrusion(this.activeLevelId, Float64Array.from(points.flatMap((p) => [p.x, p.y])));
+    this.changed();
+  }
+
+  /** Add a section line. It cuts every level. */
+  addSection(ax: number, ay: number, bx: number, by: number): void {
+    this.editor.addSection(ax, ay, bx, by);
     this.changed();
   }
 
