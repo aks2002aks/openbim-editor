@@ -1,0 +1,832 @@
+import {
+  clampOffset,
+  Column,
+  emptyProject,
+  Grid,
+  Level,
+  Opening,
+  parseProject,
+  polygonArea,
+  Project,
+  Room,
+  Slab,
+  Stair,
+  stairSteps,
+  Store,
+  Wall,
+  wallLength,
+} from './model';
+import { toIfc } from './ifc';
+import { PlanView, Tool } from './plan';
+import { View3D } from './view3d';
+
+const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+const mm = (metres: number): number => Math.round(metres * 1000);
+
+const store = new Store();
+const plan = new PlanView($<HTMLCanvasElement>('plan'), store);
+const view3d = new View3D($<HTMLCanvasElement>('view3d'), store);
+
+const HINTS: Record<Tool, string> = {
+  select: 'Select: click an element in the plan, the 3D view or the browser. Delete removes it.',
+  wall: 'Wall: click to start, click again to place. Type a length in mm and press Enter. Alt frees the angle. Esc stops.',
+  door: 'Door: move over a wall and click to place. Esc returns to Select.',
+  window: 'Window: move over a wall and click to place. Esc returns to Select.',
+  floor: 'Floor: click each corner of the boundary; click the first corner or press Enter to finish. Backspace removes a corner.',
+  roof: 'Roof: click each corner of the boundary; click the first corner or press Enter to finish. Set a pitch in Properties.',
+  ceiling: 'Ceiling: click each corner of the boundary; click the first corner or press Enter to finish.',
+  room: 'Room: click each corner of the boundary; click the first corner or press Enter to finish. Name it in Properties.',
+  column: 'Column: click to place one. Esc returns to Modify.',
+  stair: 'Stair: click the foot of the flight, then the top. It climbs one level height. Type a length in mm and press Enter.',
+  grid: 'Grid: click the start of the line, then its end. Lines up the plan are numbered, lines across are lettered.',
+};
+
+function status(message: string, isError = false): void {
+  const el = $('status');
+  el.textContent = message;
+  el.classList.toggle('error', isError);
+}
+
+// ---- ribbon -------------------------------------------------------------
+
+const toolButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-tool]')];
+const layoutButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-layout].tool')];
+
+function showTool(): void {
+  for (const b of toolButtons) b.setAttribute('aria-pressed', String(b.dataset.tool === plan.tool));
+  status(HINTS[plan.tool]);
+}
+plan.onToolChange = showTool;
+for (const b of toolButtons) b.addEventListener('click', () => plan.setTool(b.dataset.tool as Tool));
+
+// ---- views: tabs and tiling ----------------------------------------------
+
+/** An open view: '3d', or `plan:` and a level's id. */
+type ViewId = string;
+const planView = (levelId: string): ViewId => `plan:${levelId}`;
+const VIEW_ICONS = {
+  plan: 'M3 5h18v14H3zM3 11h8v8M15 5v6h6',
+  '3d': 'M4 20V10l8-6 8 6v10h-5v-6H9v6z',
+};
+
+let openViews: ViewId[] = [planView(store.activeLevelId), '3d'];
+let activeView: ViewId = openViews[0];
+/** Tiled: the active level's plan and the 3D view side by side. Otherwise only the active tab. */
+let tiled = true;
+let lastLevelId = store.activeLevelId;
+
+function icon(path: string): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p.setAttribute('d', path);
+  svg.append(p);
+  return svg;
+}
+
+/** Which views are on screen, from the open tabs, the active one and the tiling. */
+function shownViews(): { plan: boolean; view3d: boolean } {
+  const current = planView(store.activeLevelId);
+  return tiled
+    ? { plan: openViews.includes(current), view3d: openViews.includes('3d') }
+    : { plan: activeView === current, view3d: activeView === '3d' };
+}
+
+function renderViews(): void {
+  const levels = new Map(store.project.levels.map((l) => [l.id, l]));
+  openViews = openViews.filter((v) => v === '3d' || levels.has(v.slice(5)));
+  // The active level changed elsewhere (a new level, a pick in 3D): its plan comes forward.
+  if (store.activeLevelId !== lastLevelId) {
+    lastLevelId = store.activeLevelId;
+    const current = planView(lastLevelId);
+    if (!openViews.includes(current)) openViews.push(current);
+    if (activeView !== '3d' || !tiled) activeView = current;
+  }
+  if (!openViews.includes(activeView)) activeView = openViews[openViews.length - 1] ?? '';
+
+  const shown = shownViews();
+  $('panes').dataset.layout =
+    shown.plan && shown.view3d ? 'split' : shown.plan ? 'plan' : shown.view3d ? '3d' : 'none';
+  const mode = tiled ? 'split' : activeView === '3d' ? '3d' : 'plan';
+  for (const b of layoutButtons) b.setAttribute('aria-pressed', String(b.dataset.layout === mode));
+
+  $('viewtabs').replaceChildren(
+    ...openViews.map((id) => {
+      const is3d = id === '3d';
+      const name = is3d ? '{3D}' : (levels.get(id.slice(5))?.name ?? 'Plan');
+      const tab = document.createElement('div');
+      tab.className = 'viewtab';
+      tab.setAttribute('role', 'tab');
+      const onScreen = is3d ? shown.view3d : shown.plan && id === planView(store.activeLevelId);
+      tab.setAttribute('aria-selected', String(onScreen));
+      const label = document.createElement('button');
+      label.className = 'label';
+      label.append(icon(is3d ? VIEW_ICONS['3d'] : VIEW_ICONS.plan), is3d ? name : `Floor Plan: ${name}`);
+      label.addEventListener('click', () => openView(id));
+      const close = document.createElement('button');
+      close.className = 'close';
+      close.textContent = '×';
+      close.title = 'Close this view';
+      close.setAttribute('aria-label', `Close ${name}`);
+      close.addEventListener('click', () => closeView(id));
+      tab.append(label, close);
+      return tab;
+    }),
+  );
+}
+
+/** Open a view as a tab (or bring its tab forward). */
+function openView(id: ViewId): void {
+  if (!openViews.includes(id)) openViews.push(id);
+  activeView = id;
+  const levelId = id === '3d' ? null : id.slice(5);
+  if (levelId && levelId !== store.activeLevelId) {
+    lastLevelId = levelId;
+    store.setActiveLevel(levelId); // renders
+  } else render();
+}
+
+function closeView(id: ViewId): void {
+  openViews = openViews.filter((v) => v !== id);
+  if (activeView === id) activeView = openViews[openViews.length - 1] ?? '';
+  // Another plan tab takes over the plan window.
+  const nextPlan = [activeView, ...openViews].find((v) => v.startsWith('plan:'));
+  if (id === planView(store.activeLevelId) && nextPlan) {
+    lastLevelId = nextPlan.slice(5);
+    store.setActiveLevel(lastLevelId);
+  } else render();
+}
+
+function setLayout(layout: string): void {
+  tiled = layout === 'split';
+  if (layout !== '3d' && !openViews.includes(planView(store.activeLevelId))) {
+    openViews.push(planView(store.activeLevelId));
+  }
+  if (layout !== 'plan' && !openViews.includes('3d')) openViews.push('3d');
+  if (layout === '3d') activeView = '3d';
+  else if (layout === 'plan' || activeView === '') activeView = planView(store.activeLevelId);
+  render();
+}
+for (const b of layoutButtons) b.addEventListener('click', () => setLayout(b.dataset.layout!));
+$('quick-tile').addEventListener('click', () => setLayout('split'));
+$('quick-3d').addEventListener('click', () => openView('3d'));
+$('plan-fit').addEventListener('click', () => plan.fit());
+$('fit-all').addEventListener('click', () => {
+  plan.fit();
+  view3d.fit();
+});
+plan.onZoom = (percent) => ($('plan-zoom').textContent = `${percent}%`);
+
+// ---- ribbon tabs ----------------------------------------------------------
+
+const ribbonTabs = [...document.querySelectorAll<HTMLButtonElement>('.tabs [data-tab]')];
+for (const tab of ribbonTabs) {
+  tab.addEventListener('click', () => {
+    for (const t of ribbonTabs) t.setAttribute('aria-selected', String(t === tab));
+    for (const panel of document.querySelectorAll<HTMLElement>('.tabpanel')) {
+      panel.hidden = panel.dataset.panel !== tab.dataset.tab;
+    }
+  });
+}
+
+// ---- resizable panels -----------------------------------------------------
+
+const LAYOUT_KEY = 'web-bim-editor.layout';
+const sizes: { dock?: number; props?: number; plan?: number } = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? '{}') ?? {};
+  } catch {
+    return {};
+  }
+})();
+const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+
+function applySizes(): void {
+  const main = $('workspace');
+  const dock = main.querySelector<HTMLElement>('.dock')!;
+  if (sizes.dock) main.style.setProperty('--dock-w', `${sizes.dock}px`);
+  if (sizes.props) dock.style.setProperty('--props-h', `${sizes.props}px`);
+  if (sizes.plan) {
+    $('panes').style.setProperty('--plan-fr', `${sizes.plan}fr`);
+    $('panes').style.setProperty('--view3d-fr', `${1 - sizes.plan}fr`);
+  }
+}
+
+/** Make a splitter draggable, and movable with the arrow keys. `move` gets the pointer position. */
+function splitter(id: string, move: (x: number, y: number) => void): void {
+  const handle = $(id);
+  const done = () => {
+    try {
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify(sizes));
+    } catch {
+      // Sizes still apply for this session.
+    }
+  };
+  handle.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    handle.classList.add('dragging');
+    document.body.classList.add('resizing');
+  });
+  handle.addEventListener('pointermove', (e) => {
+    if (!handle.hasPointerCapture(e.pointerId)) return;
+    move(e.clientX, e.clientY);
+    applySizes();
+  });
+  const end = () => {
+    handle.classList.remove('dragging');
+    document.body.classList.remove('resizing');
+    done();
+  };
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
+  handle.addEventListener('keydown', (e) => {
+    const step = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const r = handle.getBoundingClientRect();
+    move(r.left + r.width / 2 + step[0], r.top + r.height / 2 + step[1]);
+    applySizes();
+    done();
+  });
+}
+
+splitter('split-dock', (x) => {
+  const r = $('workspace').getBoundingClientRect();
+  sizes.dock = clamp(x - r.left - 6, 180, Math.min(600, r.width - 320));
+});
+splitter('split-panels', (_x, y) => {
+  const r = document.querySelector<HTMLElement>('.dock')!.getBoundingClientRect();
+  sizes.props = clamp(y - r.top - 2, 70, r.height - 90);
+});
+splitter('split-views', (x) => {
+  const r = $('panes').getBoundingClientRect();
+  sizes.plan = clamp((x - r.left) / r.width, 0.15, 0.85);
+});
+applySizes();
+
+$('undo').addEventListener('click', () => store.undo());
+$('redo').addEventListener('click', () => store.redo());
+$('fit').addEventListener('click', () => view3d.fit());
+$('add-level').addEventListener('click', () => store.addLevel());
+plan.onCursor = (x, y) => ($('coords').textContent = `X ${mm(x)}  Y ${mm(-y)} mm`);
+
+// ---- project ------------------------------------------------------------
+
+const nameInput = $<HTMLInputElement>('name');
+nameInput.addEventListener('change', () => {
+  const name = nameInput.value.trim() || 'Untitled house';
+  store.edit((p) => (p.name = name));
+});
+
+$('new').addEventListener('click', () => {
+  if (store.project.walls.length && !confirm('Start a new project? The current one will be replaced.')) return;
+  store.load(emptyProject());
+});
+
+function download(data: BlobPart, extension: string, type: string): void {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data], { type }));
+  a.download = `${store.project.name.replace(/[^\w\- ]+/g, '').trim() || 'project'}.${extension}`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+$('save').addEventListener('click', () =>
+  download(JSON.stringify(store.project, null, 2), 'bim.json', 'application/json'),
+);
+
+// ---- exchange -----------------------------------------------------------
+
+function hasModel(): boolean {
+  if (store.project.walls.length || store.project.slabs.length) return true;
+  status('There is nothing to export yet: draw a wall, floor or roof first.', true);
+  return false;
+}
+
+$('export-ifc').addEventListener('click', () => {
+  if (!hasModel()) return;
+  download(toIfc(store.project), 'ifc', 'application/x-step');
+  status('Exported IFC4.');
+});
+
+$('export-glb').addEventListener('click', async () => {
+  if (!hasModel()) return;
+  try {
+    download(await view3d.exportGlb(), 'glb', 'model/gltf-binary');
+    status('Exported glTF.');
+  } catch (err) {
+    status(`Could not export glTF. ${(err as Error).message}`, true);
+  }
+});
+
+let rvtWorker: Worker | null = null;
+
+/** Decode a Revit file and show it as the reference model. Resolves with a line about it. */
+function openRvt(bytes: Uint8Array, fileName: string): Promise<string> {
+  rvtWorker?.terminate(); // a newer file replaces one still decoding
+  const worker = (rvtWorker = new Worker(new URL('./rvt-worker.ts', import.meta.url), { type: 'module' }));
+  status(`Reading ${fileName}…`);
+  return new Promise<string>((resolve, reject) => {
+    worker.addEventListener('error', (e) => reject(new Error(e.message || 'the Revit reader failed to start')));
+    worker.addEventListener('message', async (ev) => {
+      const msg = ev.data;
+      if (msg.type === 'progress') {
+        const pct = msg.total ? ` ${Math.round((100 * msg.done) / msg.total)}%` : '';
+        status(`Reading ${fileName}: ${msg.stage}${pct}`);
+      } else if (msg.type === 'error') {
+        reject(new Error(msg.message));
+      } else if (msg.type === 'ready') {
+        try {
+          const glb = msg.glb as Uint8Array;
+          const segments = await view3d.setReference(
+            glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength) as ArrayBuffer,
+          );
+          if (!segments.length) {
+            view3d.clearReference();
+            plan.setUnderlay(null);
+            return reject(new Error('It opened, but no drawable geometry was recovered from it.'));
+          }
+          plan.setUnderlay(segments);
+          $<HTMLButtonElement>('clear-rvt').disabled = false;
+          const release = msg.release ? ` (Revit ${msg.release})` : '';
+          resolve(
+            `${fileName}${release} is shown as a reference: ${msg.entities} elements read. ` +
+              'It is not editable and is not saved with the project.',
+          );
+        } catch (err) {
+          reject(err);
+        }
+      }
+    });
+    worker.postMessage({ bytes }, [bytes.buffer]);
+  }).finally(() => {
+    worker.terminate();
+    if (rvtWorker === worker) rvtWorker = null;
+  });
+}
+
+const rvtInput = $<HTMLInputElement>('rvt-file');
+$('open-rvt').addEventListener('click', () => rvtInput.click());
+rvtInput.addEventListener('change', async () => {
+  const file = rvtInput.files?.[0];
+  rvtInput.value = '';
+  if (!file) return;
+  try {
+    status(await openRvt(new Uint8Array(await file.arrayBuffer()), file.name));
+  } catch (err) {
+    status(`Could not open ${file.name}. ${(err as Error).message}`, true);
+  }
+});
+
+$('clear-rvt').addEventListener('click', () => {
+  view3d.clearReference();
+  plan.setUnderlay(null);
+  $<HTMLButtonElement>('clear-rvt').disabled = true;
+  status('Reference model removed.');
+});
+
+const fileInput = $<HTMLInputElement>('file');
+$('open').addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', async () => {
+  const file = fileInput.files?.[0];
+  fileInput.value = '';
+  if (!file) return;
+  try {
+    store.load(parseProject(JSON.parse(await file.text())));
+    view3d.fit();
+    status(`Opened ${file.name}.`);
+  } catch (err) {
+    const reason = err instanceof SyntaxError ? 'It is not valid JSON.' : (err as Error).message;
+    status(`Could not open ${file.name}. ${reason}`, true);
+  }
+});
+
+// ---- keyboard -----------------------------------------------------------
+
+const SHORTCUTS: Record<string, Tool> = {
+  v: 'select', w: 'wall', d: 'door', n: 'window', f: 'floor', r: 'roof', c: 'column', s: 'stair', g: 'grid',
+};
+
+window.addEventListener('keydown', (e) => {
+  if (e.target instanceof HTMLInputElement) return;
+  if (plan.key(e)) return e.preventDefault();
+  const mod = e.metaKey || e.ctrlKey;
+  const key = e.key.toLowerCase();
+  if (mod && key === 'z') {
+    e.preventDefault();
+    if (e.shiftKey) store.redo();
+    else store.undo();
+  } else if (mod && key === 'y') {
+    e.preventDefault();
+    store.redo();
+  } else if (e.key === 'Delete' || e.key === 'Backspace') {
+    store.deleteSelection();
+  } else if (e.key === 'Escape') plan.setTool('select');
+  else if (!mod && SHORTCUTS[key]) plan.setTool(SHORTCUTS[key]);
+});
+
+// ---- panels -------------------------------------------------------------
+
+/** A labelled number field in a unit of its own, such as degrees. */
+function numField(label: string, value: number, min: number, max: number, apply: (value: number) => void): HTMLElement {
+  const row = document.createElement('label');
+  row.className = 'field';
+  const input = document.createElement('input');
+  input.type = 'number';
+  input.value = String(value);
+  input.addEventListener('change', () => {
+    const next = Number(input.value);
+    if (input.value === '' || !Number.isFinite(next) || next < min || next > max) {
+      input.value = String(value);
+      return status(`${label} must be between ${min} and ${max}.`, true);
+    }
+    apply(next);
+  });
+  row.append(label, input);
+  return row;
+}
+
+/** A labelled number field in millimetres over a value kept in metres. */
+function mmField(label: string, metres: number, min: number, apply: (metres: number) => void): HTMLElement {
+  const row = document.createElement('label');
+  row.className = 'field';
+  const input = document.createElement('input');
+  input.type = 'number';
+  input.step = '10';
+  input.value = String(mm(metres));
+  input.addEventListener('change', () => {
+    const value = Number(input.value);
+    if (input.value === '' || !Number.isFinite(value) || value < min) {
+      input.value = String(mm(metres));
+      return status(`${label} must be at least ${min} mm.`, true);
+    }
+    apply(value / 1000);
+  });
+  row.append(label, input);
+  return row;
+}
+
+function listButton(label: string, detail: string, pressed: boolean, onClick: () => void): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.setAttribute('aria-pressed', String(pressed));
+  const small = document.createElement('small');
+  small.textContent = detail;
+  b.append(label, small);
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+function branch(text: string, sub = false): HTMLElement {
+  const el = document.createElement('div');
+  el.className = sub ? 'branch sub' : 'branch';
+  el.textContent = text;
+  return el;
+}
+
+function renderBrowser(): void {
+  const { project, selection } = store;
+  const query = $<HTMLInputElement>('browser-search').value.trim().toLowerCase();
+  const shown = shownViews();
+  const rows: HTMLElement[] = [];
+  /** Add a group's rows that match the search, under its headings. */
+  const group = (headings: HTMLElement[], items: [label: string, detail: string, pressed: boolean, go: () => void][]) => {
+    const matching = items.filter(([label]) => !query || label.toLowerCase().includes(query));
+    if (!matching.length && (query || !headings.length)) return;
+    rows.push(...headings, ...matching.map((item) => listButton(...item)));
+  };
+
+  const levels = [...project.levels].sort((a, b) => b.elevation - a.elevation);
+  group(
+    [branch('Views (all)'), branch('Floor Plans', true)],
+    levels.map((l) => [
+      l.name,
+      `${l.elevation >= 0 ? '+' : ''}${mm(l.elevation)}`,
+      shown.plan && l.id === store.activeLevelId,
+      () => openView(planView(l.id)),
+    ]),
+  );
+  group([branch('3D Views', true)], [['{3D}', '', shown.view3d, () => openView('3d')]]);
+
+  const walls = project.walls.filter((w) => w.levelId === store.activeLevelId);
+  const wallIds = new Set(walls.map((w) => w.id));
+  const openings = project.openings.filter((o) => wallIds.has(o.wallId));
+  const slabs = project.slabs.filter((s) => s.levelId === store.activeLevelId);
+  rows.push(branch(`Model: ${store.activeLevel.name}`));
+  const before = rows.length;
+  group(
+    [branch('Walls', true)],
+    walls.map((w, i) => [`Wall ${i + 1}`, `${mm(wallLength(w))}`, selection?.id === w.id, () => store.select({ kind: 'wall', id: w.id })]),
+  );
+  for (const kind of ['door', 'window'] as const) {
+    group(
+      [branch(kind === 'door' ? 'Doors' : 'Windows', true)],
+      openings
+        .filter((o) => o.kind === kind)
+        .map((o, i) => [
+          `${kind === 'door' ? 'Door' : 'Window'} ${i + 1}`,
+          `${mm(o.width)} × ${mm(o.height)}`,
+          selection?.id === o.id,
+          () => store.select({ kind: 'opening', id: o.id }),
+        ]),
+    );
+  }
+  const onLevel = <T extends { levelId: string }>(all: T[]) => all.filter((x) => x.levelId === store.activeLevelId);
+  group(
+    [branch('Columns', true)],
+    onLevel(project.columns).map((c, i) => [`Column ${i + 1}`, `${mm(c.width)} × ${mm(c.depth)}`, selection?.id === c.id, () => store.select({ kind: 'column', id: c.id })]),
+  );
+  group(
+    [branch('Stairs', true)],
+    onLevel(project.stairs).map((t, i) => [`Stair ${i + 1}`, `${mm(Math.hypot(t.bx - t.ax, t.by - t.ay))}`, selection?.id === t.id, () => store.select({ kind: 'stair', id: t.id })]),
+  );
+  group(
+    [branch('Rooms', true)],
+    onLevel(project.rooms).map((r) => [r.name, `${polygonArea(r.points).toFixed(1)} m²`, selection?.id === r.id, () => store.select({ kind: 'room', id: r.id })]),
+  );
+  group(
+    [branch('Grids', true)],
+    project.grids.map((g) => [`Grid ${g.label}`, '', selection?.id === g.id, () => store.select({ kind: 'grid', id: g.id })]),
+  );
+  const SLAB_NAMES = { floor: ['Floors', 'Floor'], roof: ['Roofs', 'Roof'], ceiling: ['Ceilings', 'Ceiling'] };
+  for (const kind of ['floor', 'roof', 'ceiling'] as const) {
+    group(
+      [branch(SLAB_NAMES[kind][0], true)],
+      slabs
+        .filter((s) => s.kind === kind)
+        .map((s, i) => [
+          `${SLAB_NAMES[kind][1]} ${i + 1}`,
+          `${polygonArea(s.points).toFixed(1)} m²`,
+          selection?.id === s.id,
+          () => store.select({ kind: 'slab', id: s.id }),
+        ]),
+    );
+  }
+  // Headings of empty categories are left out; say so when nothing is under the level at all.
+  const kept = rows.splice(before).filter((el, i, all) => el.tagName === 'BUTTON' || all[i + 1]?.tagName === 'BUTTON');
+  rows.push(...kept);
+  if (!kept.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.textContent = query ? 'No matches.' : 'Nothing on this level yet.';
+    rows.push(empty);
+  }
+  $('browser').replaceChildren(...rows);
+  $('browser-title').textContent = `Project Browser - ${project.name}`;
+  $('plan-title').textContent = `Floor Plan: ${store.activeLevel.name}`;
+
+}
+$('browser-search').addEventListener('input', () => renderBrowser());
+
+
+function deleteButton(label: string): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.className = 'danger';
+  b.textContent = label;
+  b.addEventListener('click', () => store.deleteSelection());
+  return b;
+}
+
+function note(text: string): HTMLElement {
+  const p = document.createElement('p');
+  p.className = 'note';
+  p.textContent = text;
+  return p;
+}
+
+function wallProps(wall: Wall): HTMLElement[] {
+  const id = wall.id;
+  const edit = (change: (w: Wall) => void) =>
+    store.edit((p) => {
+      const w = p.walls.find((x) => x.id === id);
+      if (!w) return;
+      change(w);
+      // Keep its doors and windows inside it.
+      for (const o of p.openings) if (o.wallId === id) o.offset = clampOffset(w, o.offset, o.width);
+    });
+  return [
+    mmField('Length', wallLength(wall), 10, (v) =>
+      edit((w) => {
+        const k = v / wallLength(w);
+        w.bx = w.ax + (w.bx - w.ax) * k;
+        w.by = w.ay + (w.by - w.ay) * k;
+      }),
+    ),
+    mmField('Thickness', wall.thickness, 50, (v) => edit((w) => (w.thickness = v))),
+    mmField('Height', wall.height, 100, (v) => edit((w) => (w.height = v))),
+    deleteButton('Delete wall'),
+  ];
+}
+
+function openingProps(opening: Opening): HTMLElement[] {
+  const id = opening.id;
+  const edit = (change: (o: Opening) => void) =>
+    store.edit((p) => {
+      const o = p.openings.find((x) => x.id === id);
+      const w = o && p.walls.find((x) => x.id === o.wallId);
+      if (!o || !w) return;
+      change(o);
+      o.offset = clampOffset(w, o.offset, o.width);
+    });
+  return [
+    mmField('Width', opening.width, 100, (v) => edit((o) => (o.width = v))),
+    mmField('Height', opening.height, 100, (v) => edit((o) => (o.height = v))),
+    mmField('Sill height', opening.sill, 0, (v) => edit((o) => (o.sill = v))),
+    mmField('From wall start', opening.offset, 0, (v) => edit((o) => (o.offset = v))),
+    deleteButton(`Delete ${opening.kind}`),
+  ];
+}
+
+function textField(label: string, value: string, apply: (value: string) => void): HTMLElement {
+  const row = document.createElement('label');
+  row.className = 'field';
+  const input = document.createElement('input');
+  input.value = value;
+  input.addEventListener('change', () => {
+    const next = input.value.trim();
+    if (!next) {
+      input.value = value;
+      return status(`${label} cannot be empty.`, true);
+    }
+    apply(next);
+  });
+  row.append(label, input);
+  return row;
+}
+
+/** An editor for one element in a list of the project: changes it by id as an undoable step. */
+function editor<T extends { id: string }>(list: (p: Project) => T[], id: string) {
+  return (change: (item: T) => void) =>
+    store.edit((p) => {
+      const item = list(p).find((x) => x.id === id);
+      if (item) change(item);
+    });
+}
+
+function slabProps(slab: Slab): HTMLElement[] {
+  const edit = editor((p) => p.slabs, slab.id);
+  const rows = [mmField('Thickness', slab.thickness, 10, (v) => edit((s) => (s.thickness = v)))];
+  if (slab.kind === 'roof') {
+    rows.push(numField('Pitch (degrees)', slab.pitch, 0, 70, (v) => edit((s) => (s.pitch = v))));
+  }
+  if (slab.kind === 'ceiling') {
+    const height = slab.height ?? store.activeLevel.height - 0.3;
+    rows.push(mmField('Height above level', height, 500, (v) => edit((s) => (s.height = v))));
+  }
+  const where = {
+    floor: " Its top is at the level's elevation.",
+    roof: " A pitch of 0 is a flat roof; a rectangle gets a ridge, other shapes a single peak. It sits on top of this level's wall height.",
+    ceiling: ' Its underside is at the height above the level.',
+  }[slab.kind];
+  rows.push(note(`Area ${polygonArea(slab.points).toFixed(2)} m² in plan.${where}`), deleteButton(`Delete ${slab.kind}`));
+  return rows;
+}
+
+function columnProps(column: Column): HTMLElement[] {
+  const edit = editor((p) => p.columns, column.id);
+  return [
+    mmField('Width', column.width, 50, (v) => edit((c) => (c.width = v))),
+    mmField('Depth', column.depth, 50, (v) => edit((c) => (c.depth = v))),
+    mmField('Height', column.height, 100, (v) => edit((c) => (c.height = v))),
+    deleteButton('Delete column'),
+  ];
+}
+
+function stairProps(stair: Stair): HTMLElement[] {
+  const edit = editor((p) => p.stairs, stair.id);
+  const { count, going, riser } = stairSteps(stair, store.activeLevel.height);
+  return [
+    mmField('Width', stair.width, 300, (v) => edit((t) => (t.width = v))),
+    mmField('Run length', going * count, 300, (v) =>
+      edit((t) => {
+        const k = v / Math.hypot(t.bx - t.ax, t.by - t.ay);
+        t.bx = t.ax + (t.bx - t.ax) * k;
+        t.by = t.ay + (t.by - t.ay) * k;
+      }),
+    ),
+    note(`${count} risers of ${mm(riser)} mm, goings of ${mm(going)} mm. It climbs this level's wall height.`),
+    deleteButton('Delete stair'),
+  ];
+}
+
+function roomProps(room: Room): HTMLElement[] {
+  const edit = editor((p) => p.rooms, room.id);
+  return [
+    textField('Name', room.name, (v) => edit((r) => (r.name = v))),
+    note(`Area ${polygonArea(room.points).toFixed(2)} m².`),
+    deleteButton('Delete room'),
+  ];
+}
+
+function gridProps(grid: Grid): HTMLElement[] {
+  const edit = editor((p) => p.grids, grid.id);
+  return [
+    textField('Name', grid.label, (v) => edit((g) => (g.label = v))),
+    note(`${mm(Math.hypot(grid.bx - grid.ax, grid.by - grid.ay))} mm long. Grid lines show on every level.`),
+    deleteButton('Delete grid line'),
+  ];
+}
+
+function levelProps(level: Level): HTMLElement[] {
+  const id = level.id;
+  const edit = (change: (l: Level) => void) =>
+    store.edit((p) => {
+      const l = p.levels.find((x) => x.id === id);
+      if (l) change(l);
+    });
+  const nameRow = document.createElement('label');
+  nameRow.className = 'field';
+  const name = document.createElement('input');
+  name.value = level.name;
+  name.addEventListener('change', () => edit((l) => (l.name = name.value.trim() || l.name)));
+  nameRow.append('Name', name);
+  return [
+    nameRow,
+    mmField('Elevation', level.elevation, -100000, (v) => edit((l) => (l.elevation = v))),
+    mmField('Wall height', level.height, 100, (v) => edit((l) => (l.height = v))),
+    note('New walls on this level take this height. Select an element to edit it.'),
+  ];
+}
+
+const KIND_ICONS = {
+  wall: 'M3 6h18v12H3zM3 12h18M9 6v6M15 12v6',
+  door: 'M6 21V3h12v18M4 21h16M14.5 12h.01',
+  window: 'M4 4h16v16H4zM12 4v16M4 12h16',
+  floor: 'M3 11l9-5 9 5-9 5zM3 11v2l9 5 9-5v-2',
+  roof: 'M2 13l10-8 10 8M5 11v8h14v-8',
+  ceiling: 'M3 6h18M5 6v3M12 6v3M19 6v3M3 9h18M9 9v9l3 2 3-2V9',
+  column: 'M7 3h10v3H7zM9 6v12M15 6v12M7 18h10v3H7z',
+  stair: 'M3 20h4v-4h4v-4h4V8h4V4h2',
+  room: 'M4 4h16v16H4zM9 15l3-6 3 6M10 13h4',
+  grid: 'M8 3v18M16 3v18M3 8h18M3 16h18',
+  level: 'M3 17l9 4 9-4M3 12l9 4 9-4M12 3l9 4-9 4-9-4z',
+};
+
+function renderProps(): void {
+  const wall = store.selected('wall');
+  const opening = store.selected('opening');
+  const slab = store.selected('slab');
+  const column = store.selected('column');
+  const stair = store.selected('stair');
+  const room = store.selected('room');
+  const grid = store.selected('grid');
+  const kind = opening?.kind ?? slab?.kind ?? store.selection?.kind ?? 'level';
+  const iconKind = kind === 'opening' || kind === 'slab' ? 'level' : kind;
+  $('props-icon').replaceChildren(icon(KIND_ICONS[iconKind]));
+  $('props-sub').textContent = kind === 'level' ? 'Floor plan' : kind === 'grid' ? 'All levels' : store.activeLevel.name;
+  $('props-kind').textContent = room?.name ?? (grid ? `Grid ${grid.label}` : kind[0].toUpperCase() + kind.slice(1));
+  $('props').replaceChildren(
+    ...(wall
+      ? wallProps(wall)
+      : opening
+        ? openingProps(opening)
+        : slab
+          ? slabProps(slab)
+          : column
+            ? columnProps(column)
+            : stair
+              ? stairProps(stair)
+              : room
+                ? roomProps(room)
+                : grid
+                  ? gridProps(grid)
+                  : levelProps(store.activeLevel)),
+  );
+}
+
+function renderCounts(): void {
+  const p = store.project;
+  const doors = p.openings.filter((o) => o.kind === 'door').length;
+  const parts: [number, string][] = [
+    [p.walls.length, 'walls'],
+    [doors, 'doors'],
+    [p.openings.length - doors, 'windows'],
+    [p.slabs.length, 'slabs'],
+    [p.columns.length, 'columns'],
+    [p.stairs.length, 'stairs'],
+    [p.rooms.length, 'rooms'],
+    [p.grids.length, 'grids'],
+  ];
+  $('counts').textContent = parts.filter(([n]) => n).map(([n, name]) => `${n} ${name}`).join(' · ') || 'Empty model';
+}
+
+function render(): void {
+  if (document.activeElement !== nameInput) nameInput.value = store.project.name;
+  $<HTMLButtonElement>('undo').disabled = !store.canUndo;
+  $<HTMLButtonElement>('redo').disabled = !store.canRedo;
+  renderViews();
+  renderBrowser();
+  renderProps();
+  renderCounts();
+}
+
+store.subscribe(render);
+render();
+plan.setTool('select');
+plan.fit();
+view3d.fit();
+
+// For debugging from the browser console in development.
+if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
+  Object.assign(window, { bim: { store, plan, view3d, openRvt, toIfc } });
+}

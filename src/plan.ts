@@ -1,0 +1,702 @@
+/** The 2D plan view: draws the active level and handles the drawing and select tools. */
+
+import {
+  clampOffset,
+  OPENING_DEFAULTS,
+  OpeningKind,
+  Point,
+  pointInPolygon,
+  polygonArea,
+  Selection,
+  SlabKind,
+  Stair,
+  stairSteps,
+  Store,
+  Wall,
+  wallLength,
+} from './model';
+
+/** Tools that draw from one point to another. */
+type LineTool = 'wall' | 'stair' | 'grid';
+/** Tools that draw a closed boundary. */
+type AreaTool = SlabKind | 'room';
+export type Tool = 'select' | LineTool | OpeningKind | AreaTool | 'column';
+
+const isLine = (tool: Tool): tool is LineTool => tool === 'wall' || tool === 'stair' || tool === 'grid';
+const isOpening = (tool: Tool): tool is OpeningKind => tool === 'door' || tool === 'window';
+const isArea = (tool: Tool): tool is AreaTool =>
+  tool === 'floor' || tool === 'roof' || tool === 'ceiling' || tool === 'room';
+
+const GRID = 0.1; // metres
+const SNAP_PX = 10;
+
+const css = (name: string): string =>
+  getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+/** Distance from a point to a segment. */
+function toSegment(p: Point, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(p.x - (ax + t * dx), p.y - (ay + t * dy));
+}
+
+export class PlanView {
+  tool: Tool = 'select';
+  private ctx: CanvasRenderingContext2D;
+  private scale = 60; // pixels per metre
+  private cx = 0;
+  private cy = 0;
+  /** First point of the line being drawn. */
+  private start: Point | null = null;
+  private cursor: Point = { x: 0, y: 0 };
+  /** Length typed while drawing a line, in millimetres. */
+  private typed = '';
+  private pan: Point | null = null;
+  /** Where a door or window would go under the cursor. */
+  private ghost: { wall: Wall; offset: number } | null = null;
+  /** Corners placed so far of the boundary being drawn. */
+  private poly: Point[] = [];
+  /** Edges of a reference model, four numbers a segment (x1, y1, x2, y2), or null. */
+  private underlay: Float32Array | null = null;
+  onToolChange: () => void = () => {};
+  /** Called with the cursor's plan position in metres. */
+  onCursor: (x: number, y: number) => void = () => {};
+  /** Called when the plan is zoomed, with the zoom in percent (100 is 60 px to a metre). */
+  onZoom: (percent: number) => void = () => {};
+
+  constructor(
+    private canvas: HTMLCanvasElement,
+    private store: Store,
+  ) {
+    this.ctx = canvas.getContext('2d')!;
+    new ResizeObserver(() => this.draw()).observe(canvas);
+    canvas.addEventListener('pointerdown', (e) => this.down(e));
+    canvas.addEventListener('pointermove', (e) => this.move(e));
+    canvas.addEventListener('pointerup', () => (this.pan = null));
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    canvas.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
+    store.subscribe(() => this.draw());
+  }
+
+  setTool(tool: Tool): void {
+    this.tool = tool;
+    this.cancel();
+    this.canvas.style.cursor = tool === 'select' ? 'default' : 'crosshair';
+    this.onToolChange();
+  }
+
+  /** Show (or with null, remove) a reference model's edges under the plan, and zoom to them. */
+  setUnderlay(segments: Float32Array | null): void {
+    this.underlay = segments;
+    if (segments && segments.length) return this.fit();
+    this.draw();
+  }
+
+  /** Zoom to everything on the active level, or back to the origin when it is empty. */
+  fit(): void {
+    const { project, activeLevelId } = this.store;
+    const xs: number[] = [];
+    const ys: number[] = [];
+    const add = (x: number, y: number) => {
+      xs.push(x);
+      ys.push(y);
+    };
+    for (const w of this.levelWalls()) {
+      add(w.ax, w.ay);
+      add(w.bx, w.by);
+    }
+    for (const s of [...project.slabs, ...project.rooms]) {
+      if (s.levelId === activeLevelId) for (const p of s.points) add(p.x, p.y);
+    }
+    for (const c of project.columns) if (c.levelId === activeLevelId) add(c.x, c.y);
+    for (const t of project.stairs) {
+      if (t.levelId !== activeLevelId) continue;
+      add(t.ax, t.ay);
+      add(t.bx, t.by);
+    }
+    for (const g of project.grids) {
+      add(g.ax, g.ay);
+      add(g.bx, g.by);
+    }
+    const u = this.underlay;
+    if (u) for (let i = 0; i < u.length; i += 2) add(u[i], u[i + 1]);
+    if (!xs.length) {
+      this.cx = this.cy = 0;
+      this.scale = 60;
+    } else {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const x of xs) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+      }
+      for (const y of ys) {
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+      this.cx = (minX + maxX) / 2;
+      this.cy = (minY + maxY) / 2;
+      const fit = Math.min(
+        this.canvas.clientWidth / Math.max(maxX - minX, 1),
+        this.canvas.clientHeight / Math.max(maxY - minY, 1),
+      );
+      this.scale = Math.min(400, Math.max(8, fit * 0.8));
+    }
+    this.onZoom(Math.round((this.scale / 60) * 100));
+    this.draw();
+  }
+
+  /** Stop whatever is being drawn. */
+  cancel(): void {
+    this.ghost = null;
+    this.poly = [];
+    this.start = null;
+    this.typed = '';
+    this.draw();
+  }
+
+  /** Keys while drawing. True if the key was used. */
+  key(e: KeyboardEvent): boolean {
+    if (isArea(this.tool) && this.poly.length) {
+      if (e.key === 'Enter') this.closePoly();
+      else if (e.key === 'Escape') this.cancel();
+      else if (e.key === 'Backspace') this.poly.pop();
+      else return false;
+      this.draw();
+      return true;
+    }
+    if (!isLine(this.tool) || !this.start) return false;
+    if (/^[0-9]$/.test(e.key)) this.typed += e.key;
+    else if (e.key === 'Backspace') this.typed = this.typed.slice(0, -1);
+    else if (e.key === 'Enter' && this.typed) this.place(this.endPoint());
+    else if (e.key === 'Escape') this.cancel();
+    else return false;
+    this.draw();
+    return true;
+  }
+
+  // ---- coordinates ------------------------------------------------------
+
+  private toScreen(x: number, y: number): [number, number] {
+    return [
+      (x - this.cx) * this.scale + this.canvas.clientWidth / 2,
+      (y - this.cy) * this.scale + this.canvas.clientHeight / 2,
+    ];
+  }
+
+  /** An event's position in the plan, in metres. */
+  private world(e: MouseEvent): Point {
+    const rect = this.canvas.getBoundingClientRect();
+    return {
+      x: (e.clientX - rect.left - this.canvas.clientWidth / 2) / this.scale + this.cx,
+      y: (e.clientY - rect.top - this.canvas.clientHeight / 2) / this.scale + this.cy,
+    };
+  }
+
+  private levelWalls(): Wall[] {
+    return this.store.project.walls.filter((w) => w.levelId === this.store.activeLevelId);
+  }
+
+  private onLevel<T extends { levelId: string }>(list: T[]): T[] {
+    return list.filter((x) => x.levelId === this.store.activeLevelId);
+  }
+
+  /** Snap to a wall end if one is near, else to the grid; lock to 45° steps from `from` unless `free`. */
+  private snap(p: Point, free: boolean, from: Point | null = this.start): Point {
+    const reach = SNAP_PX / this.scale;
+    for (const w of this.levelWalls()) {
+      for (const [x, y] of [
+        [w.ax, w.ay],
+        [w.bx, w.by],
+      ]) {
+        if (Math.hypot(p.x - x, p.y - y) < reach) return { x, y };
+      }
+    }
+    const round = (v: number) => Math.round(v / GRID) * GRID;
+    if (from && !free) {
+      const dx = p.x - from.x;
+      const dy = p.y - from.y;
+      const step = Math.PI / 4;
+      const angle = Math.round(Math.atan2(dy, dx) / step) * step;
+      const len = round(Math.hypot(dx, dy));
+      return { x: from.x + Math.cos(angle) * len, y: from.y + Math.sin(angle) * len };
+    }
+    return { x: round(p.x), y: round(p.y) };
+  }
+
+  /** Where the line being drawn ends: the cursor, or the typed length along its direction. */
+  private endPoint(): Point {
+    const s = this.start!;
+    if (!this.typed) return this.cursor;
+    const dx = this.cursor.x - s.x;
+    const dy = this.cursor.y - s.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const len = Number(this.typed) / 1000;
+    return { x: s.x + (dx / d) * len, y: s.y + (dy / d) * len };
+  }
+
+  /** Snap a boundary corner: to the first corner (to close), else as lines snap. */
+  private polySnap(p: Point, free: boolean): Point {
+    const first = this.poly[0];
+    if (this.poly.length >= 3 && Math.hypot(p.x - first.x, p.y - first.y) < SNAP_PX / this.scale) {
+      return first;
+    }
+    return this.snap(p, free, this.poly[this.poly.length - 1] ?? null);
+  }
+
+  // ---- input ------------------------------------------------------------
+
+  /** Finish the line being drawn at `end`. Walls chain; stairs and grid lines do not. */
+  private place(end: Point): void {
+    const s = this.start!;
+    const tool = this.tool;
+    this.typed = '';
+    if (Math.hypot(end.x - s.x, end.y - s.y) < 0.01) return;
+    this.start = tool === 'wall' ? end : null;
+    if (tool === 'wall') this.store.addWall(s.x, s.y, end.x, end.y);
+    else if (tool === 'stair') this.store.addStair(s.x, s.y, end.x, end.y);
+    else if (tool === 'grid') this.store.addGrid(s.x, s.y, end.x, end.y);
+  }
+
+  /** Finish the boundary being drawn. */
+  private closePoly(): void {
+    const points = this.poly;
+    const tool = this.tool;
+    this.poly = [];
+    if (points.length < 3 || !isArea(tool)) return;
+    if (tool === 'room') this.store.addRoom(points);
+    else this.store.addSlab(tool, points);
+  }
+
+  private down(e: PointerEvent): void {
+    this.canvas.focus();
+    if (e.button === 1 || e.button === 2) {
+      if (e.button === 2 && (this.start || this.poly.length)) return this.cancel();
+      this.pan = { x: e.clientX, y: e.clientY };
+      this.canvas.setPointerCapture(e.pointerId);
+      return;
+    }
+    const tool = this.tool;
+    const world = this.world(e);
+    if (tool === 'select') {
+      this.store.select(this.hit(world));
+    } else if (isLine(tool)) {
+      const p = this.snap(world, e.altKey);
+      this.cursor = p;
+      if (!this.start) this.start = p;
+      else this.place(this.endPoint());
+    } else if (isOpening(tool)) {
+      this.ghost = this.host(world, tool);
+      if (this.ghost) this.store.addOpening(this.ghost.wall, tool, this.ghost.offset);
+    } else if (tool === 'column') {
+      const p = this.snap(world, true, null);
+      this.store.addColumn(p.x, p.y);
+    } else {
+      const p = this.polySnap(world, e.altKey);
+      this.cursor = p;
+      const first = this.poly[0];
+      if (this.poly.length >= 3 && first.x === p.x && first.y === p.y) this.closePoly();
+      else if (!this.poly.some((q) => q.x === p.x && q.y === p.y)) this.poly.push(p);
+    }
+    this.draw();
+  }
+
+  private move(e: PointerEvent): void {
+    if (this.pan) {
+      this.cx -= (e.clientX - this.pan.x) / this.scale;
+      this.cy -= (e.clientY - this.pan.y) / this.scale;
+      this.pan = { x: e.clientX, y: e.clientY };
+      return this.draw();
+    }
+    const tool = this.tool;
+    const world = this.world(e);
+    if (tool === 'select') return this.onCursor(world.x, world.y);
+    if (isOpening(tool)) {
+      this.ghost = this.host(world, tool);
+      this.cursor = world;
+    } else if (isLine(tool)) this.cursor = this.snap(world, e.altKey);
+    else if (tool === 'column') this.cursor = this.snap(world, true, null);
+    else this.cursor = this.polySnap(world, e.altKey);
+    this.onCursor(this.cursor.x, this.cursor.y);
+    this.draw();
+  }
+
+  private wheel(e: WheelEvent): void {
+    e.preventDefault();
+    const before = this.world(e);
+    this.scale = Math.min(400, Math.max(8, this.scale * Math.exp(-e.deltaY * 0.0015)));
+    const after = this.world(e);
+    this.cx += before.x - after.x;
+    this.cy += before.y - after.y;
+    this.onZoom(Math.round((this.scale / 60) * 100));
+    this.draw();
+  }
+
+  /** The wall a door or window dropped at `p` would sit in, and where along it. */
+  private host(p: Point, kind: OpeningKind): { wall: Wall; offset: number } | null {
+    let best: { wall: Wall; offset: number } | null = null;
+    let bestDist = Math.max(0.4, 24 / this.scale);
+    for (const wall of this.levelWalls()) {
+      const length = wallLength(wall);
+      if (length < 0.05) continue;
+      const ux = (wall.bx - wall.ax) / length;
+      const uy = (wall.by - wall.ay) / length;
+      const t = Math.max(0, Math.min(length, (p.x - wall.ax) * ux + (p.y - wall.ay) * uy));
+      const dist = Math.hypot(p.x - (wall.ax + ux * t), p.y - (wall.ay + uy * t));
+      if (dist < bestDist) {
+        bestDist = dist;
+        const snapped = Math.round(t / 0.05) * 0.05;
+        best = { wall, offset: clampOffset(wall, snapped, OPENING_DEFAULTS[kind].width) };
+      }
+    }
+    return best;
+  }
+
+  /** What a click at `p` selects: small things first, then lines, then areas. */
+  private hit(p: Point): Selection {
+    const { project } = this.store;
+    const near = 6 / this.scale;
+    const walls = new Map(this.levelWalls().map((w) => [w.id, w]));
+
+    for (const o of project.openings) {
+      const wall = walls.get(o.wallId);
+      if (!wall) continue;
+      const length = wallLength(wall) || 1;
+      const ux = (wall.bx - wall.ax) / length;
+      const uy = (wall.by - wall.ay) / length;
+      const along = (p.x - wall.ax) * ux + (p.y - wall.ay) * uy;
+      const across = Math.abs(-(p.x - wall.ax) * uy + (p.y - wall.ay) * ux);
+      if (Math.abs(along - o.offset) <= o.width / 2 && across <= Math.max(wall.thickness / 2, near)) {
+        return { kind: 'opening', id: o.id };
+      }
+    }
+    for (const c of this.onLevel(project.columns)) {
+      if (Math.abs(p.x - c.x) <= Math.max(c.width / 2, near) && Math.abs(p.y - c.y) <= Math.max(c.depth / 2, near)) {
+        return { kind: 'column', id: c.id };
+      }
+    }
+    let best: Selection = null;
+    let bestDist = Infinity;
+    for (const w of walls.values()) {
+      const d = toSegment(p, w.ax, w.ay, w.bx, w.by);
+      if (d < Math.max(w.thickness / 2, near) && d < bestDist) {
+        best = { kind: 'wall', id: w.id };
+        bestDist = d;
+      }
+    }
+    if (best) return best;
+    for (const t of this.onLevel(project.stairs)) {
+      if (toSegment(p, t.ax, t.ay, t.bx, t.by) <= Math.max(t.width / 2, near)) return { kind: 'stair', id: t.id };
+    }
+    for (const g of project.grids) {
+      if (toSegment(p, g.ax, g.ay, g.bx, g.by) <= near) return { kind: 'grid', id: g.id };
+    }
+    // Areas overlap (a room over a floor under a ceiling): each click picks the next one.
+    const under: NonNullable<Selection>[] = [
+      ...this.onLevel(project.rooms)
+        .filter((r) => pointInPolygon(p, r.points))
+        .map((r) => ({ kind: 'room' as const, id: r.id })),
+      ...this.onLevel(project.slabs)
+        .filter((s) => pointInPolygon(p, s.points))
+        .map((s) => ({ kind: 'slab' as const, id: s.id })),
+    ];
+    const current = under.findIndex((s) => s.id === this.store.selection?.id);
+    return under[(current + 1) % under.length] ?? null;
+  }
+
+  // ---- drawing ----------------------------------------------------------
+
+  draw(): void {
+    const { canvas, ctx } = this;
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    const dpr = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = css('--plan-bg');
+    ctx.fillRect(0, 0, w, h);
+    this.grid(w, h);
+
+    if (this.underlay) {
+      const u = this.underlay;
+      ctx.beginPath();
+      for (let i = 0; i < u.length; i += 4) {
+        const [x1, y1] = this.toScreen(u[i], u[i + 1]);
+        const [x2, y2] = this.toScreen(u[i + 2], u[i + 3]);
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+      }
+      ctx.strokeStyle = css('--reference');
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    const { project } = this.store;
+    const level = this.store.activeLevel;
+    const selectedId = this.store.selection?.id;
+    const slabs = this.onLevel(project.slabs);
+    const rooms = this.onLevel(project.rooms);
+    for (const s of slabs) if (s.kind === 'floor') this.area(s.points, 'floor', s.id === selectedId, true);
+    for (const r of rooms) this.area(r.points, 'room', r.id === selectedId, true);
+
+    const below = project.levels
+      .filter((l) => l.elevation < level.elevation)
+      .sort((a, b) => b.elevation - a.elevation)[0];
+    if (below) {
+      for (const wall of project.walls) {
+        if (wall.levelId === below.id) this.wall(wall, css('--wall-below'));
+      }
+    }
+    const walls = new Map(this.levelWalls().map((x) => [x.id, x]));
+    for (const wall of walls.values()) {
+      this.wall(wall, css(wall.id === selectedId ? '--accent' : '--wall'));
+    }
+    for (const o of project.openings) {
+      const wall = walls.get(o.wallId);
+      if (wall) this.opening(wall, o.kind, o.offset, o.width, o.id === selectedId, false);
+    }
+    for (const t of this.onLevel(project.stairs)) this.stair(t, level.height, t.id === selectedId);
+    for (const c of this.onLevel(project.columns)) this.column(c.x, c.y, c.width, c.depth, c.id === selectedId);
+    for (const s of slabs) if (s.kind !== 'floor') this.area(s.points, s.kind, s.id === selectedId, true);
+    for (const r of rooms) this.roomLabel(r.name, r.points);
+    for (const g of project.grids) this.gridLine(g.ax, g.ay, g.bx, g.by, g.label, g.id === selectedId);
+
+    this.preview();
+  }
+
+  private grid(w: number, h: number): void {
+    const { ctx } = this;
+    const step = this.scale >= 40 ? 0.5 : this.scale >= 15 ? 1 : 5;
+    const left = -w / 2 / this.scale + this.cx;
+    const top = -h / 2 / this.scale + this.cy;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = Math.floor(left / step) * step; ; x += step) {
+      const [sx] = this.toScreen(x, 0);
+      if (sx > w) break;
+      ctx.moveTo(Math.round(sx) + 0.5, 0);
+      ctx.lineTo(Math.round(sx) + 0.5, h);
+    }
+    for (let y = Math.floor(top / step) * step; ; y += step) {
+      const [, sy] = this.toScreen(0, y);
+      if (sy > h) break;
+      ctx.moveTo(0, Math.round(sy) + 0.5);
+      ctx.lineTo(w, Math.round(sy) + 0.5);
+    }
+    ctx.strokeStyle = css('--grid');
+    ctx.stroke();
+  }
+
+  private wall(wall: Wall, colour: string): void {
+    const { ctx } = this;
+    const [ax, ay] = this.toScreen(wall.ax, wall.ay);
+    const [bx, by] = this.toScreen(wall.bx, wall.by);
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = Math.max(2, wall.thickness * this.scale);
+    ctx.lineCap = 'square';
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
+    ctx.stroke();
+  }
+
+  /** A filled floor or room, or the dashed outline of a roof or ceiling. */
+  private area(points: Point[], kind: AreaTool, lit: boolean, closed: boolean): void {
+    const { ctx } = this;
+    ctx.beginPath();
+    points.forEach((p, i) => {
+      const [x, y] = this.toScreen(p.x, p.y);
+      if (i) ctx.lineTo(x, y);
+      else ctx.moveTo(x, y);
+    });
+    if (closed) ctx.closePath();
+    const filled = kind === 'floor' || kind === 'room';
+    ctx.fillStyle = css(`--${kind}`);
+    ctx.globalAlpha = lit ? 0.5 : 0.28;
+    if (filled || lit) ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = css(lit ? '--accent' : `--${kind}`);
+    ctx.lineWidth = lit ? 2 : 1.25;
+    ctx.setLineDash(kind === 'roof' ? [8, 5] : kind === 'ceiling' ? [2, 4] : []);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  /** A room's name and area at the middle of its boundary. */
+  private roomLabel(name: string, points: Point[]): void {
+    const { ctx } = this;
+    const cx = points.reduce((sum, p) => sum + p.x, 0) / points.length;
+    const cy = points.reduce((sum, p) => sum + p.y, 0) / points.length;
+    const [x, y] = this.toScreen(cx, cy);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = css('--text');
+    ctx.font = '600 12px system-ui, sans-serif';
+    ctx.fillText(name, x, y - 2);
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.fillText(`${polygonArea(points).toFixed(1)} m²`, x, y + 12);
+    ctx.textAlign = 'left';
+  }
+
+  private column(x: number, y: number, width: number, depth: number, lit: boolean): void {
+    const { ctx } = this;
+    const [sx, sy] = this.toScreen(x, y);
+    const w = Math.max(4, width * this.scale);
+    const d = Math.max(4, depth * this.scale);
+    ctx.fillStyle = css(lit ? '--accent' : '--wall');
+    ctx.fillRect(sx - w / 2, sy - d / 2, w, d);
+  }
+
+  /** A stair: its outline, a line per tread, and an arrow pointing up the flight. */
+  private stair(stair: Stair, rise: number, lit: boolean): void {
+    const { ctx } = this;
+    const [ax, ay] = this.toScreen(stair.ax, stair.ay);
+    const [bx, by] = this.toScreen(stair.bx, stair.by);
+    const length = Math.hypot(bx - ax, by - ay);
+    const half = (stair.width * this.scale) / 2;
+    const { count } = stairSteps(stair, rise);
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(Math.atan2(by - ay, bx - ax));
+    ctx.fillStyle = css('--plan-bg');
+    ctx.fillRect(0, -half, length, half * 2);
+    ctx.strokeStyle = css(lit ? '--accent' : '--wall');
+    ctx.lineWidth = lit ? 1.75 : 1;
+    ctx.lineCap = 'butt';
+    ctx.beginPath();
+    ctx.rect(0, -half, length, half * 2);
+    for (let i = 1; i < count; i++) {
+      const x = (length * i) / count;
+      ctx.moveTo(x, -half);
+      ctx.lineTo(x, half);
+    }
+    // Arrow up the flight.
+    ctx.moveTo(4, 0);
+    ctx.lineTo(length - 4, 0);
+    ctx.moveTo(length - 12, -5);
+    ctx.lineTo(length - 4, 0);
+    ctx.lineTo(length - 12, 5);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** A grid line: dash-dot, with its label in a bubble at the end. */
+  private gridLine(ax: number, ay: number, bx: number, by: number, label: string, lit: boolean): void {
+    const { ctx } = this;
+    const [x1, y1] = this.toScreen(ax, ay);
+    const [x2, y2] = this.toScreen(bx, by);
+    const colour = css(lit ? '--accent' : '--gridline');
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = lit ? 1.75 : 1;
+    ctx.lineCap = 'butt';
+    ctx.setLineDash([14, 4, 2, 4]);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const d = Math.hypot(x2 - x1, y2 - y1) || 1;
+    const r = 10;
+    const bubbleX = x2 + ((x2 - x1) / d) * r;
+    const bubbleY = y2 + ((y2 - y1) / d) * r;
+    ctx.fillStyle = css('--plan-bg');
+    ctx.beginPath();
+    ctx.arc(bubbleX, bubbleY, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = colour;
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, bubbleX, bubbleY + 0.5);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  /** A door (leaf and swing) or a window (glass lines) in its wall, drawn in the wall's frame. */
+  private opening(wall: Wall, kind: OpeningKind, offset: number, width: number, lit: boolean, ghost: boolean): void {
+    const { ctx } = this;
+    const length = wallLength(wall) || 1;
+    const [cx, cy] = this.toScreen(
+      wall.ax + ((wall.bx - wall.ax) / length) * offset,
+      wall.ay + ((wall.by - wall.ay) / length) * offset,
+    );
+    const w = width * this.scale;
+    const t = Math.max(2, wall.thickness * this.scale);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(Math.atan2(wall.by - wall.ay, wall.bx - wall.ax));
+    ctx.globalAlpha = ghost ? 0.75 : 1;
+    ctx.fillStyle = css('--plan-bg');
+    ctx.fillRect(-w / 2, -t / 2 - 1, w, t + 2);
+    ctx.strokeStyle = css(lit ? '--accent' : '--wall');
+    ctx.lineCap = 'butt';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    // Jambs.
+    ctx.moveTo(-w / 2, -t / 2);
+    ctx.lineTo(-w / 2, t / 2);
+    ctx.moveTo(w / 2, -t / 2);
+    ctx.lineTo(w / 2, t / 2);
+    if (kind === 'door') {
+      // Leaf open at 90° from the hinge, and its swing.
+      ctx.moveTo(-w / 2, t / 2);
+      ctx.lineTo(-w / 2, t / 2 + w);
+      ctx.moveTo(w / 2, t / 2);
+      ctx.arc(-w / 2, t / 2, w, 0, Math.PI / 2);
+    } else {
+      for (const y of [-t / 2, 0, t / 2]) {
+        ctx.moveTo(-w / 2, y);
+        ctx.lineTo(w / 2, y);
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** What the active tool would draw at the cursor. */
+  private preview(): void {
+    const { ctx } = this;
+    const tool = this.tool;
+    if (tool === 'select') return;
+    if (isOpening(tool)) {
+      if (this.ghost) {
+        this.opening(this.ghost.wall, tool, this.ghost.offset, OPENING_DEFAULTS[tool].width, true, true);
+      }
+      return;
+    }
+    if (tool === 'column') return this.column(this.cursor.x, this.cursor.y, 0.3, 0.3, true);
+    if (isArea(tool) && this.poly.length) this.area([...this.poly, this.cursor], tool, true, false);
+
+    const end = isLine(tool) && this.start ? this.endPoint() : this.cursor;
+    const [ex, ey] = this.toScreen(end.x, end.y);
+    ctx.fillStyle = css('--accent');
+    ctx.beginPath();
+    ctx.arc(ex, ey, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    if (!isLine(tool) || !this.start) return;
+
+    const [sx, sy] = this.toScreen(this.start.x, this.start.y);
+    ctx.strokeStyle = css('--accent');
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'butt';
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const mm = Math.round(Math.hypot(end.x - this.start.x, end.y - this.start.y) * 1000);
+    const label = this.typed ? `${this.typed} mm ⏎` : `${mm} mm`;
+    ctx.font = '12px system-ui, sans-serif';
+    const tw = ctx.measureText(label).width;
+    const lx = (sx + ex) / 2 - tw / 2;
+    const ly = (sy + ey) / 2 - 12;
+    ctx.fillStyle = css('--panel');
+    ctx.fillRect(lx - 5, ly - 13, tw + 10, 18);
+    ctx.fillStyle = css('--text');
+    ctx.fillText(label, lx, ly);
+  }
+}

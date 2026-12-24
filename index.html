@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Web BIM Editor</title>
+    <link rel="stylesheet" href="/src/app.css" />
+  </head>
+  <body>
+    <!-- Quick-access bar: our mark, then the commands used all the time. -->
+    <header class="quickbar">
+      <div class="brand" title="Web BIM Editor">
+        <svg class="logo" viewBox="0 0 28 28" aria-hidden="true">
+          <rect width="28" height="28" rx="6" />
+          <path d="M7 20.5V11l7-4.5 7 4.5v9.5M7 15.5h14M14 15.5v5" />
+        </svg>
+        <span>Web BIM Editor</span>
+      </div>
+      <div class="quick" role="toolbar" aria-label="Quick access">
+        <button id="new" title="New project"><svg viewBox="0 0 24 24"><path d="M6 21V3h8l4 4v14zM14 3v4h4" /></svg></button>
+        <button id="open" title="Open project"><svg viewBox="0 0 24 24"><path d="M3 19V5h6l2 3h10v11zM3 19l3-8h17l-2 8" /></svg></button>
+        <button id="save" title="Save project"><svg viewBox="0 0 24 24"><path d="M4 4h13l3 3v13H4zM8 4v5h7V4M8 20v-6h8v6" /></svg></button>
+        <span class="sep"></span>
+        <button id="undo" title="Undo (Ctrl/Cmd+Z)"><svg viewBox="0 0 24 24"><path d="M9 6L4 11l5 5M4 11h10a5 5 0 010 10h-3" /></svg></button>
+        <button id="redo" title="Redo (Ctrl/Cmd+Shift+Z)"><svg viewBox="0 0 24 24"><path d="M15 6l5 5-5 5M20 11H10a5 5 0 000 10h3" /></svg></button>
+        <span class="sep"></span>
+        <button id="quick-3d" title="Show the 3D view"><svg viewBox="0 0 24 24"><path d="M4 20V10l8-6 8 6v10h-5v-6H9v6z" /></svg></button>
+        <button id="quick-tile" title="Tile plan and 3D side by side"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM12 5v14" /></svg></button>
+        <input id="file" type="file" accept=".json,application/json" hidden />
+      </div>
+      <input id="name" aria-label="Project name" spellcheck="false" />
+    </header>
+
+    <nav class="ribbon" aria-label="Tools">
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="architecture" aria-selected="true">Architecture</button>
+        <button role="tab" data-tab="insert" aria-selected="false">Insert</button>
+        <button role="tab" data-tab="view" aria-selected="false">View</button>
+      </div>
+
+      <div class="tabpanel" data-panel="architecture">
+        <div class="group">
+          <div class="tools">
+            <button class="tool big" data-tool="select" title="Modify: select and edit elements (V)"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-2 6z" /></svg><span>Modify</span></button>
+          </div>
+          <div class="caption">Select</div>
+        </div>
+        <div class="group">
+          <div class="tools">
+            <button class="tool" data-tool="wall" title="Wall (W)"><svg viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 12h18M9 6v6M15 12v6" /></svg><span>Wall</span></button>
+            <button class="tool" data-tool="door" title="Door (D)"><svg viewBox="0 0 24 24"><path d="M6 21V3h12v18M4 21h16M14.5 12h.01" /></svg><span>Door</span></button>
+            <button class="tool" data-tool="window" title="Window (N)"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM12 4v16M4 12h16" /></svg><span>Window</span></button>
+            <button class="tool" data-tool="roof" title="Roof (R)"><svg viewBox="0 0 24 24"><path d="M2 13l10-8 10 8M5 11v8h14v-8" /></svg><span>Roof</span></button>
+            <button class="tool" data-tool="floor" title="Floor (F)"><svg viewBox="0 0 24 24"><path d="M3 11l9-5 9 5-9 5zM3 11v2l9 5 9-5v-2" /></svg><span>Floor</span></button>
+            <button class="tool" data-tool="ceiling" title="Ceiling: draw its boundary"><svg viewBox="0 0 24 24"><path d="M3 6h18M5 6v3M12 6v3M19 6v3M3 9h18M9 9v9l3 2 3-2V9" /></svg><span>Ceiling</span></button>
+            <button class="tool" data-tool="column" title="Column (C)"><svg viewBox="0 0 24 24"><path d="M7 3h10v3H7zM9 6v12M15 6v12M7 18h10v3H7z" /></svg><span>Column</span></button>
+          </div>
+          <div class="caption">Build</div>
+        </div>
+        <div class="group">
+          <div class="tools">
+            <button class="tool" data-tool="stair" title="Stair (S): click the foot, then the top"><svg viewBox="0 0 24 24"><path d="M3 20h4v-4h4v-4h4V8h4V4h2" /></svg><span>Stair</span></button>
+          </div>
+          <div class="caption">Circulation</div>
+        </div>
+        <div class="group">
+          <div class="tools">
+            <button class="tool" data-tool="room" title="Room: draw its boundary"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM9 15l3-6 3 6M10 13h4" /></svg><span>Room</span></button>
+          </div>
+          <div class="caption">Room &amp; Area</div>
+        </div>
+        <div class="group">
+          <div class="tools">
+            <button class="tool" id="add-level" title="Add a level above the top one"><svg viewBox="0 0 24 24"><path d="M3 17l9 4 9-4M3 12l9 4 9-4M12 3l9 4-9 4-9-4z" /></svg><span>Level</span></button>
+            <button class="tool" data-tool="grid" title="Grid line (G)"><svg viewBox="0 0 24 24"><path d="M8 3v18M16 3v18M3 8h18M3 16h18" /><circle cx="8" cy="3" r="1.6" /><circle cx="3" cy="8" r="1.6" /></svg><span>Grid</span></button>
+          </div>
+          <div class="caption">Datum</div>
+        </div>
+      </div>
+
+      <div class="tabpanel" data-panel="insert" hidden>
+        <div class="group">
+          <div class="tools">
+            <button class="tool big" data-tool="select" title="Modify: select and edit elements (V)"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-2 6z" /></svg><span>Modify</span></button>
+          </div>
+          <div class="caption">Select</div>
+        </div>
+        <div class="group">
+          <div class="tools">
+            <button class="tool" id="open-rvt" title="Open a Revit file as a reference model to design around"><svg viewBox="0 0 24 24"><path d="M4 20V4h10l6 6v10zM14 4v6h6M12 18v-6M9 15l3-3 3 3" /></svg><span>Link RVT</span></button>
+            <button class="tool" id="clear-rvt" title="Remove the reference model" disabled><svg viewBox="0 0 24 24"><path d="M4 20V4h10l6 6v10zM14 4v6h6M9.5 13l5 5M14.5 13l-5 5" /></svg><span>Remove link</span></button>
+            <input id="rvt-file" type="file" accept=".rvt,.rfa,.rte,.rft" hidden />
+          </div>
+          <div class="caption">Reference</div>
+        </div>
+        <div class="group">
+          <div class="tools">
+            <button class="tool" id="export-ifc" title="Export the model as IFC4, which Revit and other BIM tools import"><svg viewBox="0 0 24 24"><path d="M4 20V4h10l6 6v10zM14 4v6h6M12 12v6M9 15l3 3 3-3" /></svg><span>IFC</span></button>
+            <button class="tool" id="export-glb" title="Export the model as glTF binary for viewers and renderers"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5" /></svg><span>glTF</span></button>
+          </div>
+          <div class="caption">Export</div>
+        </div>
+      </div>
+
+      <div class="tabpanel" data-panel="view" hidden>
+        <div class="group">
+          <div class="tools">
+            <button class="tool big" data-tool="select" title="Modify: select and edit elements (V)"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-2 6z" /></svg><span>Modify</span></button>
+          </div>
+          <div class="caption">Select</div>
+        </div>
+        <div class="group">
+          <div class="tools">
+            <button class="tool" data-layout="split" title="Plan and 3D side by side"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM12 5v14" /></svg><span>Tile</span></button>
+            <button class="tool" data-layout="plan" title="Plan view only"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 11h8v8M15 5v6h6" /></svg><span>Plan</span></button>
+            <button class="tool" data-layout="3d" title="3D view only"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5" /></svg><span>3D</span></button>
+          </div>
+          <div class="caption">Windows</div>
+        </div>
+        <div class="group">
+          <div class="tools">
+            <button class="tool" id="fit-all" title="Zoom every view to the model"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg><span>Zoom all</span></button>
+          </div>
+          <div class="caption">Navigate</div>
+        </div>
+      </div>
+    </nav>
+
+    <main id="workspace">
+      <aside class="dock">
+        <section class="panel" id="properties">
+          <h2>Properties</h2>
+          <div class="type">
+            <div class="swatch" id="props-icon"></div>
+            <div><div id="props-kind" class="kind"></div><div id="props-sub" class="sub"></div></div>
+          </div>
+          <div id="props"></div>
+        </section>
+        <div class="splitter row" id="split-panels" role="separator" aria-orientation="horizontal" aria-label="Resize Properties and Project Browser" tabindex="0"></div>
+        <section class="panel" id="browser-panel">
+          <h2 id="browser-title">Project Browser</h2>
+          <input id="browser-search" type="search" placeholder="Search" aria-label="Search the project browser" />
+          <div id="browser" class="tree"></div>
+        </section>
+      </aside>
+      <div class="splitter col" id="split-dock" role="separator" aria-orientation="vertical" aria-label="Resize the side panels" tabindex="0"></div>
+
+      <div class="viewarea">
+        <div class="viewtabs" id="viewtabs" role="tablist" aria-label="Open views"></div>
+        <div class="panes" id="panes" data-layout="split">
+          <section class="view" data-pane="plan">
+            <div class="canvas"><canvas id="plan" tabindex="0"></canvas></div>
+            <footer>
+              <span id="plan-title">Floor Plan</span>
+              <span id="plan-zoom" title="Zoom">100%</span>
+              <button id="plan-fit" title="Zoom the plan to the model"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg></button>
+              <span class="spacer"></span>
+              <span id="coords">X 0  Y 0 mm</span>
+            </footer>
+          </section>
+          <div class="splitter col" id="split-views" role="separator" aria-orientation="vertical" aria-label="Resize the plan and 3D views" tabindex="0"></div>
+          <section class="view" data-pane="3d">
+            <div class="canvas"><canvas id="view3d"></canvas></div>
+            <footer>
+              <span>{3D} · Shaded</span>
+              <button id="fit" title="Zoom the 3D view to the model"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg></button>
+              <span class="spacer"></span>
+              <span>Drag to orbit · scroll to zoom</span>
+            </footer>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <footer class="statusbar">
+      <span id="status"></span>
+      <span class="cell" id="counts"></span>
+      <span class="cell">Units: mm</span>
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

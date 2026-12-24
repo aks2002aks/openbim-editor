@@ -1,0 +1,334 @@
+/** The 3D view: rebuilt from the project on every change. Plan (x, y) maps to three (x, z). */
+
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { Opening, stairSteps, Store, wallLength } from './model';
+import { roofTriangles } from './roof';
+
+export class View3D {
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(45, 1, 0.1, 2000);
+  private controls: OrbitControls;
+  private group = new THREE.Group();
+  private wallMaterial = new THREE.MeshStandardMaterial({ color: 0xd9d4cb, roughness: 0.9 });
+  private fadedMaterial = new THREE.MeshStandardMaterial({
+    color: 0xd9d4cb,
+    roughness: 0.9,
+    transparent: true,
+    opacity: 0.35,
+  });
+  private selectedMaterial = new THREE.MeshStandardMaterial({
+    color: 0x3b8cff,
+    roughness: 0.7,
+    side: THREE.DoubleSide,
+  });
+  private floorMaterial = new THREE.MeshStandardMaterial({ color: 0x8d949e, roughness: 0.95 });
+  private ceilingMaterial = new THREE.MeshStandardMaterial({ color: 0xe9e6df, roughness: 1 });
+  private structureMaterial = new THREE.MeshStandardMaterial({ color: 0xb9bdc4, roughness: 0.85 });
+  private roofMaterial = new THREE.MeshStandardMaterial({
+    color: 0xa65a44,
+    roughness: 0.85,
+    side: THREE.DoubleSide,
+  });
+  private doorMaterial = new THREE.MeshStandardMaterial({ color: 0x9a6b3f, roughness: 0.8 });
+  private glassMaterial = new THREE.MeshStandardMaterial({
+    color: 0x8fc7ea,
+    roughness: 0.15,
+    transparent: true,
+    opacity: 0.45,
+  });
+  private unit = new THREE.BoxGeometry(1, 1, 1);
+  private dirty = true;
+  /** While true, the model is built without selection or level fading. */
+  private exporting = false;
+  /** An opened Revit model, shown for reference: not part of the project, not selectable. */
+  private reference: THREE.Object3D | null = null;
+
+  constructor(
+    private canvas: HTMLCanvasElement,
+    private store: Store,
+  ) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.scene.background = new THREE.Color(0xf3f5f8);
+    this.camera.position.set(12, 10, 14);
+    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.enableDamping = true;
+    this.controls.target.set(0, 1.5, 0);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f98, 1.1));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+    sun.position.set(20, 40, 15);
+    this.scene.add(sun);
+    const grid = new THREE.GridHelper(60, 60, 0xaab3bf, 0xd5dae1);
+    grid.position.y = -0.001;
+    this.scene.add(grid, this.group);
+
+    let down: [number, number] | null = null;
+    canvas.addEventListener('pointerdown', (e) => (down = [e.clientX, e.clientY]));
+    canvas.addEventListener('pointerup', (e) => {
+      if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 4) this.pick(e);
+      down = null;
+    });
+    store.subscribe(() => (this.dirty = true));
+    const tick = () => {
+      requestAnimationFrame(tick);
+      this.resize();
+      if (this.dirty) this.rebuild();
+      this.controls.update();
+      this.renderer.render(this.scene, this.camera);
+    };
+    tick();
+  }
+
+  private resize(): void {
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    if (!w || !h) return;
+    const size = this.renderer.getSize(new THREE.Vector2());
+    if (size.x === w && size.y === h) return;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private rebuild(): void {
+    this.dirty = false;
+    this.group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh && mesh.geometry !== this.unit) mesh.geometry.dispose();
+    });
+    this.group.clear();
+    const { project, activeLevelId } = this.store;
+    const selection = this.exporting ? null : this.store.selection;
+    const elevation = new Map(project.levels.map((l) => [l.id, l.elevation]));
+    const hosted = new Map<string, Opening[]>();
+    for (const o of project.openings) {
+      const list = hosted.get(o.wallId);
+      if (list) list.push(o);
+      else hosted.set(o.wallId, [o]);
+    }
+    for (const wall of project.walls) {
+      const length = wallLength(wall);
+      if (length < 0.001) continue;
+      const wallSelected = selection?.kind === 'wall' && selection.id === wall.id;
+      const material = wallSelected
+        ? this.selectedMaterial
+        : wall.levelId === activeLevelId || this.exporting
+          ? this.wallMaterial
+          : this.fadedMaterial;
+      // The wall's own frame: x along it from its start, y up, z across it.
+      const frame = new THREE.Group();
+      frame.position.set(wall.ax, elevation.get(wall.levelId) ?? 0, wall.ay);
+      frame.rotation.y = -Math.atan2(wall.by - wall.ay, wall.bx - wall.ax);
+      const box = (
+        x0: number,
+        x1: number,
+        y0: number,
+        y1: number,
+        depth: number,
+        mat: THREE.Material,
+        data: Record<string, string>,
+      ): void => {
+        if (x1 - x0 < 0.001 || y1 - y0 < 0.001) return;
+        const mesh = new THREE.Mesh(this.unit, mat);
+        mesh.scale.set(x1 - x0, y1 - y0, depth);
+        mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, 0);
+        Object.assign(mesh.userData, data);
+        frame.add(mesh);
+      };
+      const t = wall.thickness;
+      const wallData = { wallId: wall.id };
+      // Extend past each end by half the thickness so that walls meeting at a corner close it.
+      let cursor = -t / 2;
+      const openings = (hosted.get(wall.id) ?? []).sort((a, b) => a.offset - b.offset);
+      for (const o of openings) {
+        const x0 = Math.max(0, o.offset - o.width / 2);
+        const x1 = Math.min(length, o.offset + o.width / 2);
+        if (x0 < cursor || x1 <= x0) continue; // overlaps the one before it
+        const top = Math.min(wall.height, o.sill + o.height);
+        box(cursor, x0, 0, wall.height, t, material, wallData);
+        box(x0, x1, 0, o.sill, t, material, wallData);
+        box(x0, x1, top, wall.height, t, material, wallData);
+        const lit = selection?.kind === 'opening' && selection.id === o.id;
+        const fill = lit ? this.selectedMaterial : o.kind === 'door' ? this.doorMaterial : this.glassMaterial;
+        box(x0, x1, o.sill, top, o.kind === 'door' ? 0.045 : 0.02, fill, { openingId: o.id });
+        cursor = x1;
+      }
+      box(cursor, length + t / 2, 0, wall.height, t, material, wallData);
+      this.group.add(frame);
+    }
+
+    const levels = new Map(project.levels.map((l) => [l.id, l]));
+    for (const slab of project.slabs) {
+      const level = levels.get(slab.levelId);
+      if (!level) continue;
+      const lit = selection?.kind === 'slab' && selection.id === slab.id;
+      const isFloor = slab.kind === 'floor';
+      const material = lit
+        ? this.selectedMaterial
+        : isFloor
+          ? this.floorMaterial
+          : slab.kind === 'ceiling'
+            ? this.ceilingMaterial
+            : this.roofMaterial;
+      // A floor's top is at the level; a roof sits on the level's walls; a ceiling hangs below them.
+      const base =
+        level.elevation +
+        (isFloor ? 0 : slab.kind === 'ceiling' ? (slab.height ?? level.height - 0.3) : level.height);
+      let mesh: THREE.Mesh;
+      if (slab.kind === 'roof' && slab.pitch > 0) {
+        const geometry = new THREE.BufferGeometry();
+        const tris = roofTriangles(slab.points, slab.pitch);
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(tris, 3));
+        geometry.computeVertexNormals();
+        mesh = new THREE.Mesh(geometry, material);
+        mesh.position.y = base;
+      } else {
+        const shape = new THREE.Shape(slab.points.map((p) => new THREE.Vector2(p.x, p.y)));
+        const geometry = new THREE.ExtrudeGeometry(shape, { depth: slab.thickness, bevelEnabled: false });
+        geometry.rotateX(Math.PI / 2); // plan (x, y) becomes (x, z); the depth runs downward
+        mesh = new THREE.Mesh(geometry, material);
+        mesh.position.y = isFloor ? base : base + slab.thickness;
+      }
+      mesh.userData.slabId = slab.id;
+      this.group.add(mesh);
+    }
+
+    for (const column of project.columns) {
+      const level = levels.get(column.levelId);
+      if (!level) continue;
+      const lit = selection?.kind === 'column' && selection.id === column.id;
+      const mesh = new THREE.Mesh(this.unit, lit ? this.selectedMaterial : this.structureMaterial);
+      mesh.scale.set(column.width, column.height, column.depth);
+      mesh.position.set(column.x, level.elevation + column.height / 2, column.y);
+      mesh.userData.columnId = column.id;
+      this.group.add(mesh);
+    }
+
+    for (const stair of project.stairs) {
+      const level = levels.get(stair.levelId);
+      if (!level) continue;
+      const lit = selection?.kind === 'stair' && selection.id === stair.id;
+      const material = lit ? this.selectedMaterial : this.structureMaterial;
+      const { count, going, riser } = stairSteps(stair, level.height);
+      const flight = new THREE.Group();
+      flight.position.set(stair.ax, level.elevation, stair.ay);
+      flight.rotation.y = -Math.atan2(stair.by - stair.ay, stair.bx - stair.ax);
+      for (let i = 0; i < count; i++) {
+        // Each step is a block from the floor up to its tread.
+        const height = (i + 1) * riser;
+        const step = new THREE.Mesh(this.unit, material);
+        step.scale.set(going, height, stair.width);
+        step.position.set((i + 0.5) * going, height / 2, 0);
+        step.userData.stairId = stair.id;
+        flight.add(step);
+      }
+      this.group.add(flight);
+    }
+  }
+
+  private pick(e: PointerEvent): void {
+    const rect = this.canvas.getBoundingClientRect();
+    const point = new THREE.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(point, this.camera);
+    const data = ray.intersectObjects(this.group.children, true)[0]?.object.userData ?? {};
+    const { project } = this.store;
+    const opening = project.openings.find((o) => o.id === data.openingId);
+    const wall = project.walls.find((w) => w.id === (opening ? opening.wallId : data.wallId));
+    const slab = project.slabs.find((x) => x.id === data.slabId);
+    const column = project.columns.find((x) => x.id === data.columnId);
+    const stair = project.stairs.find((x) => x.id === data.stairId);
+    const levelId = wall?.levelId ?? slab?.levelId ?? column?.levelId ?? stair?.levelId;
+    if (levelId && levelId !== this.store.activeLevelId) this.store.setActiveLevel(levelId);
+    this.store.select(
+      opening
+        ? { kind: 'opening', id: opening.id }
+        : wall
+          ? { kind: 'wall', id: wall.id }
+          : slab
+            ? { kind: 'slab', id: slab.id }
+            : column
+              ? { kind: 'column', id: column.id }
+              : stair
+                ? { kind: 'stair', id: stair.id }
+                : null,
+    );
+  }
+
+  /** The project's model as glTF binary (metres, +Y up). The reference model is not included. */
+  async exportGlb(): Promise<ArrayBuffer> {
+    this.exporting = true;
+    this.rebuild();
+    try {
+      return (await new GLTFExporter().parseAsync(this.group, { binary: true })) as ArrayBuffer;
+    } finally {
+      this.exporting = false;
+      this.dirty = true;
+    }
+  }
+
+  /**
+   * Show a glTF binary as the reference model. Returns its visible edges in
+   * plan, four numbers a segment (x1, y1, x2, y2), for the plan view's underlay.
+   */
+  async setReference(glb: ArrayBuffer): Promise<Float32Array> {
+    const gltf = await new GLTFLoader().parseAsync(glb, '');
+    this.clearReference();
+    const ghost = new THREE.MeshStandardMaterial({
+      color: 0x3f7fd6,
+      roughness: 0.9,
+      transparent: true,
+      opacity: 0.3,
+      depthWrite: false,
+    });
+    const segments: number[] = [];
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    gltf.scene.updateMatrixWorld(true);
+    gltf.scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.material = ghost;
+      if (segments.length > 4 * 60000) return; // enough for an underlay
+      const edges = new THREE.EdgesGeometry(mesh.geometry, 30).attributes.position;
+      for (let i = 0; i < edges.count; i += 2) {
+        a.fromBufferAttribute(edges, i).applyMatrix4(mesh.matrixWorld);
+        b.fromBufferAttribute(edges, i + 1).applyMatrix4(mesh.matrixWorld);
+        // An edge seen end-on from above is a dot in plan.
+        if (Math.hypot(a.x - b.x, a.z - b.z) > 0.01) segments.push(a.x, a.z, b.x, b.z);
+      }
+    });
+    this.reference = gltf.scene;
+    this.scene.add(gltf.scene);
+    this.fit();
+    return new Float32Array(segments);
+  }
+
+  clearReference(): void {
+    if (!this.reference) return;
+    this.scene.remove(this.reference);
+    this.reference.traverse((obj) => (obj as THREE.Mesh).geometry?.dispose());
+    this.reference = null;
+  }
+
+  /** Frame everything drawn. */
+  fit(): void {
+    if (this.dirty) this.rebuild();
+    const box = new THREE.Box3().setFromObject(this.group);
+    if (this.reference) box.expandByObject(this.reference);
+    if (box.isEmpty()) return;
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    const distance = Math.max(sphere.radius, 2) / Math.sin((this.camera.fov * Math.PI) / 360);
+    this.camera.position
+      .copy(sphere.center)
+      .addScaledVector(new THREE.Vector3(1, 0.8, 1).normalize(), distance * 1.1);
+    this.controls.target.copy(sphere.center);
+  }
+}
