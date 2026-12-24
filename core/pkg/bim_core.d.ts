@@ -17,6 +17,22 @@ export function componentParts(family: string, width: number, depth: number, hei
 export function coreVersion(): string;
 
 /**
+ * The lists the interface offers (families, patterns, categories and so on), as JSON.
+ */
+export function library(): string;
+
+/**
+ * A new, empty project as JSON, its one level given this id.
+ */
+export function newProject(level_id: string): string;
+
+/**
+ * Check a saved project and bring it up to date. Returns it as JSON; the
+ * error says why the file cannot be opened.
+ */
+export function parseProject(json: string): string;
+
+/**
  * A pitched roof's faces over a boundary given as `[x, y, x, y, …]`: nine
  * numbers a triangle, three corners of (plan x, height above the eaves, plan y).
  */
@@ -50,6 +66,9 @@ export interface InitOutput {
     readonly buildSchedule: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly componentParts: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly coreVersion: (a: number) => void;
+    readonly library: (a: number) => void;
+    readonly newProject: (a: number, b: number, c: number) => void;
+    readonly parseProject: (a: number, b: number, c: number) => void;
     readonly roofTriangles: (a: number, b: number, c: number, d: number) => void;
     readonly scheduleCsv: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly scheduleNames: (a: number) => void;

@@ -1,6 +1,7 @@
 //! The project: plain data, metres throughout. Plan x runs right, y runs down
 //! the screen. The field names are the ones the editor saves in `.bim.json`.
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
@@ -9,7 +10,68 @@ pub struct Point {
     pub y: f64,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+impl Point {
+    pub fn new(x: f64, y: f64) -> Self {
+        Point { x, y }
+    }
+    pub fn distance(self, other: Point) -> f64 {
+        (self.x - other.x).hypot(self.y - other.y)
+    }
+}
+
+/// The kinds of element a project holds, as the editor names them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Wall,
+    Opening,
+    Slab,
+    Column,
+    Stair,
+    Room,
+    Grid,
+    Dimension,
+    Text,
+    Tag,
+    Railing,
+    Ramp,
+    Component,
+}
+
+impl Kind {
+    pub fn word(self) -> &'static str {
+        match self {
+            Kind::Wall => "wall",
+            Kind::Opening => "opening",
+            Kind::Slab => "slab",
+            Kind::Column => "column",
+            Kind::Stair => "stair",
+            Kind::Room => "room",
+            Kind::Grid => "grid",
+            Kind::Dimension => "dimension",
+            Kind::Text => "text",
+            Kind::Tag => "tag",
+            Kind::Railing => "railing",
+            Kind::Ramp => "ramp",
+            Kind::Component => "component",
+        }
+    }
+}
+
+/// One element, by kind and id: what a selection or a tag points at.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize, Serialize)]
+pub struct Sel {
+    pub kind: Kind,
+    pub id: String,
+}
+
+impl Sel {
+    pub fn new(kind: Kind, id: impl Into<String>) -> Self {
+        Sel { kind, id: id.into() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Level {
     pub id: String,
     pub name: String,
@@ -19,7 +81,7 @@ pub struct Level {
     pub height: f64,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Wall {
     pub id: String,
@@ -31,18 +93,18 @@ pub struct Wall {
     pub thickness: f64,
     pub height: f64,
     /// The id of a wall type in the project; walls without one are the first wall type.
-    #[serde(default, rename = "type")]
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
     pub type_id: Option<String>,
     /// A material that overrides the type's, as when a wall is painted.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material_id: Option<String>,
     /// Which face the drawn line is: 0 the centreline, 1 the exterior face, 2 the interior face.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub location: Option<u8>,
     /// Height of the wall's base above its level.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_offset: Option<f64>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structural: Option<String>,
 }
 
@@ -50,10 +112,16 @@ impl Wall {
     pub fn length(&self) -> f64 {
         (self.bx - self.ax).hypot(self.by - self.ay)
     }
+    pub fn a(&self) -> Point {
+        Point::new(self.ax, self.ay)
+    }
+    pub fn b(&self) -> Point {
+        Point::new(self.bx, self.by)
+    }
 }
 
 /// A door or window hosted in a wall.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Opening {
     pub id: String,
@@ -69,7 +137,7 @@ pub struct Opening {
 }
 
 /// A floor, roof or ceiling, drawn as a boundary on a level.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Slab {
     pub id: String,
@@ -82,15 +150,16 @@ pub struct Slab {
     #[serde(default)]
     pub pitch: f64,
     /// Ceilings only: height of the underside above the level.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<f64>,
-    #[serde(default, rename = "type")]
+    /// Floors only: the id of a floor type in the project.
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
     pub type_id: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Column {
     pub id: String,
@@ -100,10 +169,12 @@ pub struct Column {
     pub width: f64,
     pub depth: f64,
     pub height: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material_id: Option<String>,
 }
 
 /// A straight stair from its start up to its end, rising one level height.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Stair {
     pub id: String,
@@ -113,9 +184,11 @@ pub struct Stair {
     pub bx: f64,
     pub by: f64,
     pub width: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Room {
     pub id: String,
@@ -124,7 +197,67 @@ pub struct Room {
     pub points: Vec<Point>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+/// A grid line, shown on every level.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct Grid {
+    pub id: String,
+    pub label: String,
+    pub ax: f64,
+    pub ay: f64,
+    pub bx: f64,
+    pub by: f64,
+}
+
+/// A dimension between two points, its line drawn `offset` metres to one side.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Dimension {
+    pub id: String,
+    pub level_id: String,
+    pub ax: f64,
+    pub ay: f64,
+    pub bx: f64,
+    pub by: f64,
+    pub offset: f64,
+}
+
+impl Dimension {
+    /// The two ends of the dimension's own line: its points moved `offset` to one side.
+    pub fn line(&self) -> (Point, Point) {
+        let len = match (self.bx - self.ax).hypot(self.by - self.ay) {
+            l if l > 0.0 => l,
+            _ => 1.0,
+        };
+        let nx = (self.by - self.ay) / len * self.offset;
+        let ny = -(self.bx - self.ax) / len * self.offset;
+        (Point::new(self.ax + nx, self.ay + ny), Point::new(self.bx + nx, self.by + ny))
+    }
+}
+
+/// A line of text in plan. `size` is the letter height in metres.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextNote {
+    pub id: String,
+    pub level_id: String,
+    pub x: f64,
+    pub y: f64,
+    pub text: String,
+    pub size: f64,
+}
+
+/// A label that names another element and points at it.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tag {
+    pub id: String,
+    pub level_id: String,
+    pub target: Sel,
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Railing {
     pub id: String,
@@ -134,10 +267,12 @@ pub struct Railing {
     pub bx: f64,
     pub by: f64,
     pub height: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material_id: Option<String>,
 }
 
 /// A straight ramp from its foot up to its top, climbing `rise` metres.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Ramp {
     pub id: String,
@@ -148,10 +283,12 @@ pub struct Ramp {
     pub by: f64,
     pub width: f64,
     pub rise: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material_id: Option<String>,
 }
 
 /// A placed component: furniture, casework or a fixture, from a family.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Component {
     pub id: String,
@@ -164,40 +301,75 @@ pub struct Component {
     pub width: f64,
     pub depth: f64,
     pub height: f64,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material_id: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mark: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manufacturer: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+fn solid() -> String {
+    "solid".into()
+}
+fn none() -> String {
+    "none".into()
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Material {
     pub id: String,
     pub name: String,
     #[serde(default)]
     pub category: String,
-    /// kg/m³
     #[serde(default)]
-    pub density: f64,
+    pub description: String,
+    #[serde(default)]
+    pub manufacturer: String,
+    #[serde(default)]
+    pub model: String,
     /// Per cubic metre.
     #[serde(default)]
     pub cost: f64,
+    #[serde(default)]
+    pub url: String,
+    /// Shading colour, as 0xRRGGBB.
+    pub color: u32,
+    /// 0 is opaque, 100 is invisible.
+    #[serde(default)]
+    pub transparency: f64,
+    #[serde(default = "none")]
+    pub surface_pattern: String,
+    #[serde(default = "solid")]
+    pub cut_pattern: String,
+    /// kg/m³
+    #[serde(default)]
+    pub density: f64,
+    /// W/(m·K)
+    #[serde(default)]
+    pub conductivity: f64,
 }
 
 /// One layer of a compound wall or floor, listed from the exterior (or top) inward.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Layer {
+    #[serde(default)]
+    pub function: String,
     pub material_id: String,
     pub thickness: f64,
+    /// Inside the core boundary: the structural part of the assembly.
+    #[serde(default)]
+    pub core: bool,
 }
 
 /// A wall or floor type: a named stack of layers.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct AssemblyType {
     pub id: String,
     /// "wall" or "floor".
@@ -208,9 +380,21 @@ pub struct AssemblyType {
     pub layers: Vec<Layer>,
 }
 
+impl AssemblyType {
+    pub fn thickness(&self) -> f64 {
+        self.layers.iter().map(|l| l.thickness).sum()
+    }
+}
+
+fn one() -> u32 {
+    1
+}
+
 /// A project as the editor saves it. Lists a saved file leaves out are empty.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Project {
+    #[serde(default = "one")]
+    pub version: u32,
     pub name: String,
     pub levels: Vec<Level>,
     #[serde(default)]
@@ -226,32 +410,336 @@ pub struct Project {
     #[serde(default)]
     pub rooms: Vec<Room>,
     #[serde(default)]
+    pub grids: Vec<Grid>,
+    #[serde(default)]
+    pub dimensions: Vec<Dimension>,
+    #[serde(default)]
+    pub texts: Vec<TextNote>,
+    #[serde(default)]
+    pub tags: Vec<Tag>,
+    #[serde(default)]
     pub railings: Vec<Railing>,
     #[serde(default)]
     pub ramps: Vec<Ramp>,
     #[serde(default)]
     pub components: Vec<Component>,
+    /// The project's own materials and wall and floor types, seeded from the library.
     #[serde(default)]
     pub materials: Vec<Material>,
     #[serde(default)]
     pub types: Vec<AssemblyType>,
 }
 
+/// What every kind of element can do, so that commands work on any of them.
+pub trait Element: Clone + Serialize + DeserializeOwned {
+    fn id(&self) -> &str;
+    fn set_id(&mut self, id: String);
+    /// The level it is on. None for elements that are not on one of their own.
+    fn level(&self) -> Option<&str>;
+    fn set_level(&mut self, _level: &str) {}
+    /// Move every point of it by a plan transform. `quarter_turn` says the transform turns things by 90°.
+    fn transform(&mut self, _f: &dyn Fn(Point) -> Point, _quarter_turn: bool) {}
+    /// The middle of it, where it can say so on its own.
+    fn anchor(&self) -> Option<Point> {
+        None
+    }
+    /// Give it a material (or take its own away). False if its kind takes none.
+    fn set_material(&mut self, _material: Option<String>) -> bool {
+        false
+    }
+}
+
+fn middle(points: &[Point]) -> Option<Point> {
+    if points.is_empty() {
+        return None;
+    }
+    let n = points.len() as f64;
+    Some(Point::new(points.iter().map(|p| p.x).sum::<f64>() / n, points.iter().map(|p| p.y).sum::<f64>() / n))
+}
+
+/// The parts of `Element` every kind shares, for a struct with `id` and `level_id`.
+macro_rules! on_level {
+    () => {
+        fn id(&self) -> &str {
+            &self.id
+        }
+        fn set_id(&mut self, id: String) {
+            self.id = id;
+        }
+        fn level(&self) -> Option<&str> {
+            Some(&self.level_id)
+        }
+        fn set_level(&mut self, level: &str) {
+            self.level_id = level.to_string();
+        }
+    };
+}
+
+/// `transform` and `anchor` for a struct with two ends (`ax`, `ay`, `bx`, `by`).
+macro_rules! two_ends {
+    () => {
+        fn transform(&mut self, f: &dyn Fn(Point) -> Point, _quarter_turn: bool) {
+            let (a, b) = (f(Point::new(self.ax, self.ay)), f(Point::new(self.bx, self.by)));
+            (self.ax, self.ay, self.bx, self.by) = (a.x, a.y, b.x, b.y);
+        }
+        fn anchor(&self) -> Option<Point> {
+            Some(Point::new((self.ax + self.bx) / 2.0, (self.ay + self.by) / 2.0))
+        }
+    };
+}
+
+macro_rules! paintable {
+    () => {
+        fn set_material(&mut self, material: Option<String>) -> bool {
+            self.material_id = material;
+            true
+        }
+    };
+}
+
+impl Element for Wall {
+    on_level!();
+    two_ends!();
+    paintable!();
+}
+impl Element for Stair {
+    on_level!();
+    two_ends!();
+    paintable!();
+}
+impl Element for Railing {
+    on_level!();
+    two_ends!();
+    paintable!();
+}
+impl Element for Ramp {
+    on_level!();
+    two_ends!();
+    paintable!();
+}
+impl Element for Dimension {
+    on_level!();
+    two_ends!();
+}
+impl Element for Grid {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn set_id(&mut self, id: String) {
+        self.id = id;
+    }
+    fn level(&self) -> Option<&str> {
+        None
+    }
+    two_ends!();
+}
+impl Element for Opening {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn set_id(&mut self, id: String) {
+        self.id = id;
+    }
+    /// A door or window is on its wall's level; ask the project.
+    fn level(&self) -> Option<&str> {
+        None
+    }
+}
+impl Element for Slab {
+    on_level!();
+    paintable!();
+    fn transform(&mut self, f: &dyn Fn(Point) -> Point, _quarter_turn: bool) {
+        self.points.iter_mut().for_each(|p| *p = f(*p));
+    }
+    fn anchor(&self) -> Option<Point> {
+        middle(&self.points)
+    }
+}
+impl Element for Room {
+    on_level!();
+    fn transform(&mut self, f: &dyn Fn(Point) -> Point, _quarter_turn: bool) {
+        self.points.iter_mut().for_each(|p| *p = f(*p));
+    }
+    fn anchor(&self) -> Option<Point> {
+        middle(&self.points)
+    }
+}
+impl Element for Column {
+    on_level!();
+    paintable!();
+    fn transform(&mut self, f: &dyn Fn(Point) -> Point, quarter_turn: bool) {
+        let p = f(Point::new(self.x, self.y));
+        (self.x, self.y) = (p.x, p.y);
+        if quarter_turn {
+            std::mem::swap(&mut self.width, &mut self.depth);
+        }
+    }
+    fn anchor(&self) -> Option<Point> {
+        Some(Point::new(self.x, self.y))
+    }
+}
+impl Element for Component {
+    on_level!();
+    paintable!();
+    fn transform(&mut self, f: &dyn Fn(Point) -> Point, quarter_turn: bool) {
+        let p = f(Point::new(self.x, self.y));
+        (self.x, self.y) = (p.x, p.y);
+        if quarter_turn {
+            self.rotation = (self.rotation + 90.0) % 360.0;
+        }
+    }
+    fn anchor(&self) -> Option<Point> {
+        Some(Point::new(self.x, self.y))
+    }
+}
+impl Element for TextNote {
+    on_level!();
+    fn transform(&mut self, f: &dyn Fn(Point) -> Point, _quarter_turn: bool) {
+        let p = f(Point::new(self.x, self.y));
+        (self.x, self.y) = (p.x, p.y);
+    }
+    fn anchor(&self) -> Option<Point> {
+        Some(Point::new(self.x, self.y))
+    }
+}
+impl Element for Tag {
+    on_level!();
+    fn transform(&mut self, f: &dyn Fn(Point) -> Point, _quarter_turn: bool) {
+        let p = f(Point::new(self.x, self.y));
+        (self.x, self.y) = (p.x, p.y);
+    }
+    fn anchor(&self) -> Option<Point> {
+        Some(Point::new(self.x, self.y))
+    }
+}
+
+/// A list of elements of one kind, whatever the kind: what commands that take
+/// "the selected elements" work through.
+pub trait ElementList {
+    fn has(&self, id: &str) -> bool;
+    fn remove(&mut self, id: &str) -> bool;
+    /// The element as JSON.
+    fn json(&self, id: &str) -> Option<String>;
+    /// Replace an element with the one in `json`. Its id cannot change.
+    fn put(&mut self, id: &str, json: &str) -> Result<(), String>;
+    /// Add the element in `json` under a new id, moved to `level` if one is given.
+    fn push(&mut self, json: &str, new_id: String, level: Option<&str>) -> Result<(), String>;
+    fn transform(&mut self, id: &str, f: &dyn Fn(Point) -> Point, quarter_turn: bool);
+    fn anchor(&self, id: &str) -> Option<Point>;
+    fn level(&self, id: &str) -> Option<String>;
+    fn set_material(&mut self, id: &str, material: Option<String>) -> bool;
+    /// Ids on a level, in order; all of them when `level` is None.
+    fn ids(&self, level: Option<&str>) -> Vec<String>;
+}
+
+impl<T: Element> ElementList for Vec<T> {
+    fn has(&self, id: &str) -> bool {
+        self.iter().any(|x| x.id() == id)
+    }
+    fn remove(&mut self, id: &str) -> bool {
+        let before = self.len();
+        self.retain(|x| x.id() != id);
+        self.len() != before
+    }
+    fn json(&self, id: &str) -> Option<String> {
+        self.iter().find(|x| x.id() == id).and_then(|x| serde_json::to_string(x).ok())
+    }
+    fn put(&mut self, id: &str, json: &str) -> Result<(), String> {
+        let slot = self.iter_mut().find(|x| x.id() == id).ok_or("That element is no longer in the project.")?;
+        let mut next: T = serde_json::from_str(json).map_err(|e| format!("That change is not valid: {e}"))?;
+        next.set_id(id.to_string());
+        *slot = next;
+        Ok(())
+    }
+    fn push(&mut self, json: &str, new_id: String, level: Option<&str>) -> Result<(), String> {
+        let mut item: T = serde_json::from_str(json).map_err(|e| format!("That element is not valid: {e}"))?;
+        item.set_id(new_id);
+        if let Some(level) = level {
+            item.set_level(level);
+        }
+        self.push(item);
+        Ok(())
+    }
+    fn transform(&mut self, id: &str, f: &dyn Fn(Point) -> Point, quarter_turn: bool) {
+        if let Some(x) = self.iter_mut().find(|x| x.id() == id) {
+            x.transform(f, quarter_turn);
+        }
+    }
+    fn anchor(&self, id: &str) -> Option<Point> {
+        self.iter().find(|x| x.id() == id).and_then(Element::anchor)
+    }
+    fn level(&self, id: &str) -> Option<String> {
+        self.iter().find(|x| x.id() == id).and_then(|x| x.level().map(str::to_string))
+    }
+    fn set_material(&mut self, id: &str, material: Option<String>) -> bool {
+        self.iter_mut().find(|x| x.id() == id).is_some_and(|x| x.set_material(material))
+    }
+    fn ids(&self, level: Option<&str>) -> Vec<String> {
+        self.iter().filter(|x| level.is_none() || x.level() == level).map(|x| x.id().to_string()).collect()
+    }
+}
+
 impl Project {
+    pub fn list(&self, kind: Kind) -> &dyn ElementList {
+        match kind {
+            Kind::Wall => &self.walls,
+            Kind::Opening => &self.openings,
+            Kind::Slab => &self.slabs,
+            Kind::Column => &self.columns,
+            Kind::Stair => &self.stairs,
+            Kind::Room => &self.rooms,
+            Kind::Grid => &self.grids,
+            Kind::Dimension => &self.dimensions,
+            Kind::Text => &self.texts,
+            Kind::Tag => &self.tags,
+            Kind::Railing => &self.railings,
+            Kind::Ramp => &self.ramps,
+            Kind::Component => &self.components,
+        }
+    }
+
+    pub fn list_mut(&mut self, kind: Kind) -> &mut dyn ElementList {
+        match kind {
+            Kind::Wall => &mut self.walls,
+            Kind::Opening => &mut self.openings,
+            Kind::Slab => &mut self.slabs,
+            Kind::Column => &mut self.columns,
+            Kind::Stair => &mut self.stairs,
+            Kind::Room => &mut self.rooms,
+            Kind::Grid => &mut self.grids,
+            Kind::Dimension => &mut self.dimensions,
+            Kind::Text => &mut self.texts,
+            Kind::Tag => &mut self.tags,
+            Kind::Railing => &mut self.railings,
+            Kind::Ramp => &mut self.ramps,
+            Kind::Component => &mut self.components,
+        }
+    }
+
+    pub fn has(&self, sel: &Sel) -> bool {
+        self.list(sel.kind).has(&sel.id)
+    }
+
     pub fn level(&self, id: &str) -> Option<&Level> {
         self.levels.iter().find(|l| l.id == id)
+    }
+
+    pub fn wall(&self, id: &str) -> Option<&Wall> {
+        self.walls.iter().find(|w| w.id == id)
     }
 
     pub fn material(&self, id: &str) -> Option<&Material> {
         self.materials.iter().find(|m| m.id == id)
     }
 
+    /// A wall or floor type by id, or the project's first of that kind.
+    pub fn assembly(&self, kind: &str, id: Option<&str>) -> Option<&AssemblyType> {
+        let mut of_kind = self.types.iter().filter(|t| t.kind == kind);
+        id.and_then(|id| self.types.iter().find(|t| t.kind == kind && t.id == id)).or_else(|| of_kind.next())
+    }
+
     /// A wall's type, or the project's first wall type when it names none.
     pub fn wall_type(&self, wall: &Wall) -> Option<&AssemblyType> {
-        let mut of_kind = self.types.iter().filter(|t| t.kind == "wall");
-        match &wall.type_id {
-            Some(id) => self.types.iter().find(|t| t.kind == "wall" && &t.id == id).or_else(|| of_kind.next()),
-            None => of_kind.next(),
-        }
+        self.assembly("wall", wall.type_id.as_deref())
     }
 }

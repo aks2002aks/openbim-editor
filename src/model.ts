@@ -1,5 +1,5 @@
 import * as core from './core';
-import { AssemblyType, DEFAULT_MATERIALS, DEFAULT_TYPES, FAMILIES, Material, typeThickness } from './library';
+import { AssemblyType, FAMILIES, Material, typeThickness } from './library';
 
 /** The project: plain data, metres throughout. Plan x runs right, y runs down the screen. */
 
@@ -36,7 +36,7 @@ export interface Wall {
 /** A project's wall or floor type by id, or its first of that kind. */
 export function assemblyType(p: Project, kind: 'wall' | 'floor', id: string | undefined): AssemblyType {
   const ofKind = p.types.filter((t) => t.kind === kind);
-  return ofKind.find((t) => t.id === id) ?? ofKind[0] ?? DEFAULT_TYPES.find((t) => t.kind === kind)!;
+  return ofKind.find((t) => t.id === id) ?? ofKind[0];
 }
 export const wallType = (p: Project, wall: Wall): AssemblyType => assemblyType(p, 'wall', wall.type);
 export const materialOf = (p: Project, id: string | undefined): Material | undefined =>
@@ -323,101 +323,13 @@ let counter = 0;
 export const newId = (prefix: string): string =>
   `${prefix}-${Date.now().toString(36)}-${(counter++).toString(36)}`;
 
-export function emptyProject(): Project {
-  return {
-    version: 1,
-    name: 'Untitled house',
-    levels: [{ id: newId('level'), name: 'Ground floor', elevation: 0, height: 3 }],
-    walls: [],
-    openings: [],
-    slabs: [],
-    columns: [],
-    stairs: [],
-    rooms: [],
-    grids: [],
-    dimensions: [],
-    texts: [],
-    tags: [],
-    railings: [],
-    ramps: [],
-    components: [],
-    materials: structuredClone(DEFAULT_MATERIALS),
-    types: structuredClone(DEFAULT_TYPES),
-  };
-}
+/** A new, empty project with one level and the library's materials and types. */
+export const emptyProject = (): Project => core.newProject(newId('level'));
 
 export const wallLength = (w: Wall): number => Math.hypot(w.bx - w.ax, w.by - w.ay);
 
 /** Throws with a readable reason when `data` is not a project this version can open. */
-export function parseProject(data: unknown): Project {
-  const p = data as Project;
-  if (!p || p.version !== 1 || !Array.isArray(p.levels) || !Array.isArray(p.walls)) {
-    throw new Error('This is not a web-bim-editor project file.');
-  }
-  if (!p.levels.length) throw new Error('The project has no levels.');
-  const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
-  for (const l of p.levels) {
-    if (typeof l.id !== 'string' || !num(l.elevation) || !num(l.height)) {
-      throw new Error('The project has a damaged level.');
-    }
-  }
-  const levelIds = new Set(p.levels.map((l) => l.id));
-  for (const w of p.walls) {
-    if (![w.ax, w.ay, w.bx, w.by, w.thickness, w.height].every(num) || !levelIds.has(w.levelId)) {
-      throw new Error('The project has a damaged wall.');
-    }
-  }
-  if (p.openings === undefined) p.openings = []; // projects saved before doors and windows
-  if (!Array.isArray(p.openings)) throw new Error('The project has damaged doors or windows.');
-  const wallIds = new Set(p.walls.map((w) => w.id));
-  for (const o of p.openings) {
-    const known = o.kind === 'door' || o.kind === 'window';
-    if (!known || ![o.offset, o.width, o.height, o.sill].every(num) || !wallIds.has(o.wallId)) {
-      throw new Error('The project has a damaged door or window.');
-    }
-  }
-  if (p.slabs === undefined) p.slabs = []; // projects saved before floors and roofs
-  if (!Array.isArray(p.slabs)) throw new Error('The project has damaged floors or roofs.');
-  for (const s of p.slabs) {
-    const ok =
-      (s.kind === 'floor' || s.kind === 'roof' || s.kind === 'ceiling') &&
-      (s.height === undefined || num(s.height)) &&
-      levelIds.has(s.levelId) &&
-      num(s.thickness) &&
-      num(s.pitch) &&
-      Array.isArray(s.points) &&
-      s.points.length >= 3 &&
-      s.points.every((q) => q && num(q.x) && num(q.y));
-    if (!ok) throw new Error('The project has a damaged floor or roof.');
-  }
-  // Projects saved before materials and types existed get the library's.
-  if (!Array.isArray(p.materials) || !p.materials.length) p.materials = structuredClone(DEFAULT_MATERIALS);
-  if (!Array.isArray(p.types) || !p.types.some((t) => t.kind === 'wall')) p.types = structuredClone(DEFAULT_TYPES);
-  // Projects saved before these existed have none.
-  for (const key of ['columns', 'stairs', 'rooms', 'grids', 'dimensions', 'texts', 'tags', 'railings', 'ramps', 'components'] as const) {
-    if (p[key] === undefined) (p[key] as unknown[]) = [];
-    if (!Array.isArray(p[key])) throw new Error(`The project has damaged ${key}.`);
-  }
-  const onLevel = (e: { levelId: string }) => levelIds.has(e.levelId);
-  const fine =
-    p.columns.every((c) => onLevel(c) && [c.x, c.y, c.width, c.depth, c.height].every(num)) &&
-    p.stairs.every((t) => onLevel(t) && [t.ax, t.ay, t.bx, t.by, t.width].every(num)) &&
-    p.rooms.every(
-      (r) => onLevel(r) && typeof r.name === 'string' && Array.isArray(r.points) &&
-        r.points.length >= 3 && r.points.every((q) => q && num(q.x) && num(q.y)),
-    ) &&
-    p.grids.every((g) => typeof g.label === 'string' && [g.ax, g.ay, g.bx, g.by].every(num)) &&
-    p.dimensions.every((d) => onLevel(d) && [d.ax, d.ay, d.bx, d.by, d.offset].every(num)) &&
-    p.texts.every((t) => onLevel(t) && typeof t.text === 'string' && [t.x, t.y, t.size].every(num)) &&
-    p.tags.every((t) => onLevel(t) && typeof t.target?.id === 'string' && [t.x, t.y].every(num)) &&
-    p.railings.every((r) => onLevel(r) && [r.ax, r.ay, r.bx, r.by, r.height].every(num)) &&
-    p.ramps.every((r) => onLevel(r) && [r.ax, r.ay, r.bx, r.by, r.width, r.rise].every(num)) &&
-    p.components.every((c) => onLevel(c) && [c.x, c.y, c.rotation, c.width, c.depth, c.height].every(num)) &&
-    p.materials.every((m) => typeof m.id === 'string' && typeof m.name === 'string' && num(m.color)) &&
-    p.types.every((t) => typeof t.id === 'string' && Array.isArray(t.layers) && t.layers.every((l) => num(l.thickness)));
-  if (!fine) throw new Error('The project has a damaged column, stair, room, grid or annotation.');
-  return p;
-}
+export const parseProject = (data: unknown): Project => core.parseProject(data);
 
 /** The level an element is on, or null for a grid line (every level) or a missing element. */
 function levelOf(p: Project, sel: NonNullable<Selection>): string | null {

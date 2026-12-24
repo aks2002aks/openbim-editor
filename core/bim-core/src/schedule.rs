@@ -212,7 +212,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
             }
             for s in p.slabs.iter().filter(|s| s.kind == "floor") {
                 let area = polygon_area(&s.points);
-                let ty = s.type_id.as_ref().and_then(|id| p.types.iter().find(|t| &t.id == id));
+                let ty = s.type_id.as_ref().and_then(|id| p.types.iter().find(|t| t.kind == "floor" && &t.id == id));
                 match (&s.material_id, ty) {
                     (Some(id), _) => add(id, area * s.thickness),
                     (None, Some(ty)) => ty.layers.iter().for_each(|l| add(&l.material_id, area * l.thickness)),
@@ -302,9 +302,9 @@ mod tests {
                      {"id":"b","levelId":"l","ax":4,"ay":0,"bx":4,"by":3,"thickness":0.23,"height":3,"type":"brick","materialId":"paint"}],
             "openings":[{"id":"d","wallId":"a","kind":"door","offset":2,"width":0.9,"height":2.1,"sill":0}],
             "slabs":[{"id":"f","levelId":"l","kind":"floor","points":[{"x":0,"y":0},{"x":4,"y":0},{"x":4,"y":3},{"x":0,"y":3}],"thickness":0.15,"pitch":0}],
-            "materials":[{"id":"brick","name":"Brick","category":"Masonry","density":1900,"cost":100},
-                         {"id":"plaster","name":"Plaster, \"fine\"","category":"Plaster","density":1300},
-                         {"id":"paint","name":"Paint","category":"Paint","density":1200}],
+            "materials":[{"id":"brick","name":"Brick","category":"Masonry","color":1,"density":1900,"cost":100},
+                         {"id":"plaster","name":"Plaster, \"fine\"","category":"Plaster","color":1,"density":1300},
+                         {"id":"paint","name":"Paint","category":"Paint","color":1,"density":1200}],
             "types":[{"id":"brick","kind":"wall","name":"Brick 230","function":"Exterior",
                       "layers":[{"materialId":"plaster","thickness":0.03},{"materialId":"brick","thickness":0.2}]}]}"#,
         )

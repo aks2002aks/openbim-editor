@@ -15,6 +15,34 @@ await init();
 /** The version of the Rust core in use. */
 export const coreVersion: string = wasm.coreVersion();
 
+/** The lists the interface offers, from the core's library. */
+export const library: {
+  patterns: string[];
+  materialCategories: string[];
+  layerFunctions: string[];
+  wallFunctions: string[];
+  structuralUsages: string[];
+  locationLines: string[];
+  families: { id: string; name: string; category: string; width: number; depth: number; height: number; materialId: string }[];
+} = JSON.parse(wasm.library());
+
+/**
+ * Check a saved project and bring it up to date. Throws with a reason a user
+ * can act on when `data` is not a project this version can open.
+ */
+export function parseProject(data: unknown): Project {
+  try {
+    return JSON.parse(wasm.parseProject(JSON.stringify(data))) as Project;
+  } catch (err) {
+    throw new Error(err instanceof Error ? err.message : String(err));
+  }
+}
+
+/** A new, empty project with one level and the library's materials and types. */
+export function newProject(levelId: string): Project {
+  return JSON.parse(wasm.newProject(levelId)) as Project;
+}
+
 /** The project as an IFC4 STEP file. */
 export function toIfc(project: Project): string {
   // The core has no clock or randomness of its own: the page supplies both.

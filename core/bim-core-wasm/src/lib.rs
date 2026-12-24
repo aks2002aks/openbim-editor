@@ -3,11 +3,31 @@
 //! Projects cross the boundary as the JSON the editor saves; geometry comes
 //! back as flat arrays of numbers.
 
-use bim_core::{geometry, ifc, model::Point, schedule, Project};
+use bim_core::{geometry, ifc, library, model::Point, parse, schedule, Project};
 use wasm_bindgen::prelude::*;
 
 fn project(json: &str) -> Result<Project, JsError> {
     serde_json::from_str(json).map_err(|e| JsError::new(&format!("the project could not be read: {e}")))
+}
+
+/// Check a saved project and bring it up to date. Returns it as JSON; the
+/// error says why the file cannot be opened.
+#[wasm_bindgen(js_name = parseProject)]
+pub fn parse_project(json: &str) -> Result<String, JsError> {
+    let p = parse::parse_project(json).map_err(|e| JsError::new(&e))?;
+    serde_json::to_string(&p).map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// A new, empty project as JSON, its one level given this id.
+#[wasm_bindgen(js_name = newProject)]
+pub fn new_project(level_id: &str) -> String {
+    serde_json::to_string(&parse::new_project(level_id)).unwrap_or_default()
+}
+
+/// The lists the interface offers (families, patterns, categories and so on), as JSON.
+#[wasm_bindgen(js_name = library)]
+pub fn library_json() -> String {
+    library::library_json()
 }
 
 /// The version of the core, for the editor's About line.

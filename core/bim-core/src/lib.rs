@@ -9,6 +9,8 @@ pub mod geometry;
 pub mod ifc;
 pub mod library;
 pub mod model;
+pub mod parse;
+pub mod query;
 pub mod schedule;
 
 pub use model::Project;
