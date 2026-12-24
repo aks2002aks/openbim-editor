@@ -756,7 +756,11 @@ pub fn scene(project: &Project) -> Scene {
         let start = b.mark();
         for k in &blocks {
             // Each step or landing is a block from the floor up to its tread.
-            b.boxed(&Frame::new(k.origin, level.elevation, k.angle), k.x0, k.x1, 0.0, k.top, k.z0, k.z1);
+            match &k.outline {
+                // A winder is a block of its own shape.
+                Some(outline) => b.prism(outline, level.elevation, level.elevation + k.top),
+                None => b.boxed(&Frame::new(k.origin, level.elevation, k.angle), k.x0, k.x1, 0.0, k.top, k.z0, k.z1),
+            }
         }
         for rail in &rails {
             // A handrail 900 above the line of the treads, on posts.

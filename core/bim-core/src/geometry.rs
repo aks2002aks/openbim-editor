@@ -374,11 +374,16 @@ pub struct StairBlock {
     pub z0: f64,
     pub z1: f64,
     pub top: f64,
+    /// A tread that is not a rectangle (a winder): its outline in plan, used in place of the box.
+    pub outline: Option<Vec<Point>>,
 }
 
 impl StairBlock {
     /// Its four corners in plan.
     pub fn corners(&self) -> Vec<Point> {
+        if let Some(outline) = &self.outline {
+            return outline.clone();
+        }
         let (c, s) = (self.angle.cos(), self.angle.sin());
         let at = |x: f64, z: f64| Point { x: self.origin.x + x * c - z * s, y: self.origin.y + x * s + z * c };
         vec![at(self.x0, self.z0), at(self.x1, self.z0), at(self.x1, self.z1), at(self.x0, self.z1)]
@@ -418,7 +423,7 @@ pub fn stair_shape(stair: &crate::model::Stair, rise: f64) -> (Vec<StairBlock>, 
     // Level rails round the open edges of a landing: frame, from x to x, at a height, to one side.
     let mut landing_rails: Vec<StairRail> = vec![];
     let quarter = std::f64::consts::FRAC_PI_2;
-    let step = |origin: Point, angle: f64, x0: f64, x1: f64, k: usize| StairBlock { origin, angle, x0, x1, z0: -half, z1: half, top: (k + 1) as f64 * r };
+    let step = |origin: Point, angle: f64, x0: f64, x1: f64, k: usize| StairBlock { origin, angle, x0, x1, z0: -half, z1: half, top: (k + 1) as f64 * r, outline: None };
     match shape {
         "landing" if n >= 4 => {
             // One line of travel, with a landing as deep as the stair is wide in place of the middle step.
@@ -447,9 +452,9 @@ pub fn stair_shape(stair: &crate::model::Stair, rise: f64) -> (Vec<StairBlock>, 
             let chord = length * (turn / 2.0).tan();
             for k in 0..n {
                 let facing = angle + sign * (k as f64 + 0.5) * turn;
-                blocks.push(StairBlock { origin: a, angle: facing, x0: inner, x1: length, z0: -chord, z1: chord, top: (k + 1) as f64 * r });
+                blocks.push(StairBlock { origin: a, angle: facing, x0: inner, x1: length, z0: -chord, z1: chord, top: (k + 1) as f64 * r, outline: None });
             }
-            blocks.push(StairBlock { origin: a, angle, x0: -inner, x1: inner, z0: -inner, z1: inner, top: rise + 0.9 });
+            blocks.push(StairBlock { origin: a, angle, x0: -inner, x1: inner, z0: -inner, z1: inner, top: rise + 0.9, outline: None });
             // A handrail round the outside, a straight piece from each tread's edge to the next, climbing with them.
             let out = length - 0.04;
             let at = |k: usize| {
@@ -460,6 +465,39 @@ pub fn stair_shape(stair: &crate::model::Stair, rise: f64) -> (Vec<StairBlock>, 
                 let (p, q) = (at(k), at(k + 1));
                 landing_rails.push(StairRail { origin: p, angle: (q.y - p.y).atan2(q.x - p.x), x0: 0.0, x1: p.distance(q), y0: k as f64 * r, y1: (k + 1) as f64 * r, z: 0.0 });
             }
+        }
+        "winder" if n >= 7 => {
+            // A quarter turn with no landing: three treads fan round the inner corner, then the second flight.
+            let first = (n - 3) / 2;
+            let going = length / first as f64;
+            for k in 0..first {
+                blocks.push(step(a, angle, k as f64 * going, (k + 1) as f64 * going, k));
+            }
+            flights.push((a, angle, 0.0, length, 0.0, first as f64 * r));
+            // The corner square, in the first flight's frame: it is entered along x = length and left by the
+            // side the stair turns to. The winders meet at the corner between those two edges.
+            let t = (std::f64::consts::PI / 6.0).tan();
+            let (inner, outer) = (sign * half, -sign * half);
+            let corner = in_first(length, inner);
+            let fan = [
+                vec![corner, in_first(length, outer), in_first(length + w * t, outer)],
+                vec![corner, in_first(length + w * t, outer), in_first(length + w, outer), in_first(length + w, inner - sign * w * t)],
+                vec![corner, in_first(length + w, inner - sign * w * t), in_first(length + w, inner)],
+            ];
+            for (j, outline) in fan.into_iter().enumerate() {
+                blocks.push(StairBlock { origin: a, angle, x0: length, x1: length + w, z0: -half, z1: half, top: (first + 1 + j) as f64 * r, outline: Some(outline) });
+            }
+            // The handrail carries on round the outside of the turn, climbing with the winders.
+            let (low, high) = (first as f64 * r, (first + 3) as f64 * r);
+            landing_rails.push(StairRail { origin: a, angle, x0: length, x1: length + w, y0: low, y1: (low + high) / 2.0, z: -sign * (half - 0.04) });
+            landing_rails.push(StairRail { origin: in_first(length + w - 0.04, 0.0), angle: angle + sign * quarter, x0: -half, x1: half, y0: (low + high) / 2.0, y1: high, z: 0.0 });
+            let origin = in_first(length + half, 0.0);
+            let turned = angle + sign * quarter;
+            let rest = n - first - 3;
+            for j in 0..rest {
+                blocks.push(step(origin, turned, half + j as f64 * going, half + (j + 1) as f64 * going, first + 3 + j));
+            }
+            flights.push((origin, turned, half, half + rest as f64 * going, high, rise));
         }
         "l" | "u" if n >= 4 => {
             // The first flight runs from a to b; the landing is past b; the second flight leaves it turned.
@@ -472,7 +510,7 @@ pub fn stair_shape(stair: &crate::model::Stair, rise: f64) -> (Vec<StairBlock>, 
             let landing_top = (first + 1) as f64 * r;
             let rest = n - first - 1;
             if shape == "l" {
-                blocks.push(StairBlock { origin: a, angle, x0: length, x1: length + w, z0: -half, z1: half, top: landing_top });
+                blocks.push(StairBlock { origin: a, angle, x0: length, x1: length + w, z0: -half, z1: half, top: landing_top, outline: None });
                 // The landing's far edge, and its side away from the turn.
                 landing_rails.push(StairRail { origin: in_first(length + w - 0.04, 0.0), angle: angle + quarter, x0: -half, x1: half, y0: landing_top, y1: landing_top, z: 0.0 });
                 landing_rails.push(StairRail { origin: a, angle, x0: length, x1: length + w, y0: landing_top, y1: landing_top, z: -sign * (half - 0.04) });
@@ -485,7 +523,7 @@ pub fn stair_shape(stair: &crate::model::Stair, rise: f64) -> (Vec<StairBlock>, 
             } else {
                 let gap = 0.1;
                 let (z0, z1) = if sign > 0.0 { (-half, half + gap + w) } else { (-half - gap - w, half) };
-                blocks.push(StairBlock { origin: a, angle, x0: length, x1: length + w, z0, z1, top: landing_top });
+                blocks.push(StairBlock { origin: a, angle, x0: length, x1: length + w, z0, z1, top: landing_top, outline: None });
                 // The landing's far edge and its two outer sides.
                 landing_rails.push(StairRail { origin: in_first(length + w - 0.04, (z0 + z1) / 2.0), angle: angle + quarter, x0: -(z1 - z0) / 2.0, x1: (z1 - z0) / 2.0, y0: landing_top, y1: landing_top, z: 0.0 });
                 landing_rails.push(StairRail { origin: a, angle, x0: length, x1: length + w, y0: landing_top, y1: landing_top, z: -sign * (half - 0.04) });
@@ -826,6 +864,23 @@ mod tests {
 
     fn rect(w: f64, h: f64) -> Vec<Point> {
         vec![Point { x: 0.0, y: 0.0 }, Point { x: w, y: 0.0 }, Point { x: w, y: h }, Point { x: 0.0, y: h }]
+    }
+
+    #[test]
+    fn a_winder_stair_turns_on_three_treads_that_fill_the_corner() {
+        let stair = crate::model::Stair { shape: Some("winder".into()), ..serde_json::from_str(r#"{"id":"s","levelId":"l","ax":0,"ay":0,"bx":2,"by":0,"width":1.0}"#).unwrap() };
+        let (blocks, _) = stair_shape(&stair, 3.0);
+        let winders: Vec<&StairBlock> = blocks.iter().filter(|b| b.outline.is_some()).collect();
+        assert_eq!(winders.len(), 3);
+        // Together they are the corner square, one metre each way, and each is a step higher than the last.
+        let area = |p: &[Point]| (0..p.len()).map(|i| p[i].x * p[(i + 1) % p.len()].y - p[(i + 1) % p.len()].x * p[i].y).sum::<f64>().abs() / 2.0;
+        assert!((winders.iter().map(|b| area(&b.corners())).sum::<f64>() - 1.0).abs() < 1e-9);
+        let riser = winders[1].top - winders[0].top;
+        assert!(riser > 0.1 && (winders[2].top - winders[1].top - riser).abs() < 1e-9);
+        // Every riser is the same, and the last tread is at the top.
+        let mut tops: Vec<f64> = blocks.iter().map(|b| b.top).collect();
+        tops.sort_by(f64::total_cmp);
+        assert!(tops.windows(2).all(|t| (t[1] - t[0] - riser).abs() < 1e-9) && (tops[tops.len() - 1] - 3.0).abs() < 1e-9, "{tops:?}");
     }
 
     #[test]
