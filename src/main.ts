@@ -1171,6 +1171,8 @@ const scheduleSelect = $<HTMLSelectElement>('schedule-name');
 scheduleSelect.replaceChildren(...SCHEDULES.map((name) => new Option(name, name)));
 
 const scheduleFilter = $<HTMLInputElement>('schedule-filter');
+/** The column each schedule's rows are gathered by, by the schedule's name. */
+const scheduleGroup = new Map<string, string>();
 /** The column a schedule is ordered by, if a heading was clicked. */
 let scheduleSort: { name: string; column: number; descending: boolean } | null = null;
 /** The columns turned off in each schedule, by schedule name. */
@@ -1239,6 +1241,25 @@ function renderSchedule(): void {
       const [x, y] = [a[column], b[column]];
       const order = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true });
       return descending ? -order : order;
+    });
+  }
+  // Rows can be gathered by a column: those that share its value sit together under a heading, with subtotals.
+  const groupSelect = $<HTMLSelectElement>('schedule-group');
+  const groupName = scheduleGroup.get(scheduleSelect.value) ?? '';
+  groupSelect.replaceChildren(new Option('Nothing', ''), ...schedule.columns.map((name) => new Option(name.replace(' (mm)', ''), name)));
+  groupSelect.value = schedule.columns.includes(groupName) ? groupName : '';
+  groupSelect.onchange = () => {
+    scheduleGroup.set(scheduleSelect.value, groupSelect.value);
+    renderSchedule();
+  };
+  const groupBy = schedule.columns.indexOf(groupSelect.value);
+  if (groupBy >= 0) {
+    // Groups in the order of their value; within a group, the order the rows already have.
+    const place = new Map(rows.map((row, i) => [row, i]));
+    rows.sort((a, b) => {
+      const [x, y] = [a[groupBy], b[groupBy]];
+      const order = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true });
+      return order || place.get(a)! - place.get(b)!;
     });
   }
   const table = document.createElement('table');
@@ -1327,6 +1348,32 @@ function renderSchedule(): void {
       return tr;
     }),
   );
+  if (groupBy >= 0) {
+    // A heading before each group and its subtotals after it: numbers are added up, but not the grouping
+    // column itself nor a column that is not a quantity all the way down.
+    const body = table.tBodies[0];
+    const made = [...body.rows];
+    const summed = schedule.columns.map((name, i) => i !== groupBy && rows.every((r) => typeof r[i] === 'number') && !/^(Level|Mark|Number)$/i.test(name));
+    let from = 0;
+    while (from < rows.length) {
+      let to = from;
+      while (to < rows.length && String(rows[to][groupBy]) === String(rows[from][groupBy])) to++;
+      const members = rows.slice(from, to);
+      const shown = isLength[groupBy] && typeof rows[from][groupBy] === 'number' ? lengthText((rows[from][groupBy] as number) / 1000) : String(rows[from][groupBy]);
+      const heading = document.createElement('tr');
+      heading.className = 'group';
+      const cell = document.createElement('td');
+      cell.colSpan = schedule.columns.length;
+      cell.className = 'text';
+      cell.textContent = `${schedule.columns[groupBy].replace(' (mm)', '')}: ${shown || 'none'} (${members.length})`;
+      heading.append(cell);
+      body.insertBefore(heading, made[from]);
+      const sub = line(schedule.columns.map((_, i) => (i === 0 ? 'Subtotal' : summed[i] ? Math.round(members.reduce((t, r) => t + (r[i] as number), 0) * 100) / 100 : '')), 'td');
+      sub.className = 'subtotal';
+      made[to - 1].after(sub);
+      from = to;
+    }
+  }
   // The totals are the whole schedule's, so a filtered table says how much of it is shown instead.
   if (wanted || filteredByView) table.createTFoot().append(line([`${rows.length} of ${schedule.rows.length} rows shown${filteredByView ? ' (the phase or design option shown leaves the rest out)' : ''}`, ...schedule.columns.slice(1).map(() => '')], 'td'));
   else table.createTFoot().append(line(schedule.totals, 'td'));

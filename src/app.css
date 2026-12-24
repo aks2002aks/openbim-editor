@@ -277,3 +277,7 @@ h2 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 8px; font-siz
 .sheet .titleblock.corner { width: 58%; justify-self: end; border-left: calc(var(--mm) * 0.5) solid #111; grid-template-columns: repeat(4, 1fr) !important; font-size: calc(var(--mm) * 2.6); }
 .sheet .titleblock.corner > div { padding: calc(var(--mm) * 0.8) calc(var(--mm) * 2); border-top: calc(var(--mm) * 0.25) solid #111; }
 .sheet .titleblock.corner strong { font-size: calc(var(--mm) * 3); }
+
+/* A schedule gathered by a column: a heading over each group, its subtotals under it. */
+.table tr.group td { font-weight: 600; background: var(--panel-2, #eef1f6); border-top: 1px solid var(--line, #d5dae3); }
+.table tr.subtotal td { font-style: italic; border-bottom: 1px solid var(--line, #d5dae3); }
