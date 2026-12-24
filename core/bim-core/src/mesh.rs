@@ -284,19 +284,67 @@ pub fn scene(project: &Project) -> Scene {
         frame.slant = wall.slant.unwrap_or(0.0).clamp(-80.0, 80.0).to_radians().tan();
         let half = wall.thickness / 2.0;
         if let Some(grid) = wall.curtain {
-            // A curtain wall: a sheet of glass, and mullions on its grid lines.
+            // A curtain wall: glass and mullions on its grid lines, left open where a door or window stands in it.
+            let mut gaps: Vec<(f64, f64, f64, f64, &crate::model::Opening)> = p
+                .openings
+                .iter()
+                .filter(|o| o.wall_id == wall.id)
+                .map(|o| ((o.offset - o.width / 2.0).max(0.0), (o.offset + o.width / 2.0).min(length), o.sill, (o.sill + o.height).min(wall.height), o))
+                .collect();
+            gaps.sort_by(|x, y| x.0.total_cmp(&y.0));
+            // The stretches of the wall with nothing set in them.
+            let mut clear = vec![];
+            let mut cursor = 0.0;
+            for g in &gaps {
+                if g.0 > cursor {
+                    clear.push((cursor, g.0));
+                }
+                cursor = cursor.max(g.1);
+            }
+            clear.push((cursor, length));
             let start = b.mark();
-            b.boxed(&frame, 0.0, length, 0.0, wall.height, -0.012, 0.012);
+            for &(x0, x1) in &clear {
+                b.boxed(&frame, x0, x1, 0.0, wall.height, -0.012, 0.012);
+            }
+            for g in &gaps {
+                b.boxed(&frame, g.0, g.1, 0.0, g.2, -0.012, 0.012);
+                b.boxed(&frame, g.0, g.1, g.3, wall.height, -0.012, 0.012);
+            }
             b.item(start, Kind::Wall, &wall.id, &wall.level_id, "glass", false);
             let start = b.mark();
             let m = grid.mullion / 2.0;
             for x in Wall::grid_lines(length, grid.u) {
-                b.boxed(&frame, x - m, x + m, 0.0, wall.height, -half, half);
+                // A mullion stops at an opening it would cross, and carries on above it.
+                match gaps.iter().find(|g| x > g.0 + 1e-6 && x < g.1 - 1e-6) {
+                    Some(g) => {
+                        b.boxed(&frame, x - m, x + m, 0.0, g.2, -half, half);
+                        b.boxed(&frame, x - m, x + m, g.3, wall.height, -half, half);
+                    }
+                    None => b.boxed(&frame, x - m, x + m, 0.0, wall.height, -half, half),
+                }
             }
             for y in Wall::grid_lines(wall.height, grid.v) {
-                b.boxed(&frame, 0.0, length, (y - m).max(0.0), (y + m).min(wall.height), -half, half);
+                let (y0, y1) = ((y - m).max(0.0), (y + m).min(wall.height));
+                let mut from = 0.0;
+                for g in gaps.iter().filter(|g| y > g.2 + 1e-6 && y < g.3 - 1e-6) {
+                    b.boxed(&frame, from, g.0, y0, y1, -half, half);
+                    from = g.1;
+                }
+                b.boxed(&frame, from, length, y0, y1, -half, half);
+            }
+            // A frame round each opening.
+            for g in &gaps {
+                b.boxed(&frame, g.0 - m, g.0 + m, g.2, g.3, -half, half);
+                b.boxed(&frame, g.1 - m, g.1 + m, g.2, g.3, -half, half);
+                b.boxed(&frame, g.0, g.1, g.3 - m, g.3 + m, -half, half);
             }
             b.item(start, Kind::Wall, &wall.id, &wall.level_id, "mullion", false);
+            for g in &gaps {
+                let start = b.mark();
+                let (depth, role) = if g.4.kind == "door" { (0.045, "door") } else { (0.02, "glass") };
+                b.boxed(&frame, g.0 + m, g.1 - m, g.2, g.3 - m, -depth / 2.0, depth / 2.0);
+                b.item(start, Kind::Opening, &g.4.id, &wall.level_id, role, false);
+            }
             continue;
         }
         if let Some(arc) = wall_arc(wall) {
@@ -312,25 +360,61 @@ pub fn scene(project: &Project) -> Scene {
         }
         // Half the thickness at the top, for a tapered wall, and the height it is reached at.
         let taper = (wall.taper.map_or(half, |t| t.max(0.02) / 2.0), wall.height);
-        let mut openings: Vec<_> = p.openings.iter().filter(|o| o.wall_id == wall.id).collect();
-        openings.sort_by(|x, y| x.offset.total_cmp(&y.offset));
+        // What is cut out of the wall: its doors and windows, and any void extrusion that passes through it.
+        let mut cuts: Vec<(f64, f64, f64, f64, Option<&crate::model::Opening>)> = p
+            .openings
+            .iter()
+            .filter(|o| o.wall_id == wall.id)
+            .map(|o| ((o.offset - o.width / 2.0).max(0.0), (o.offset + o.width / 2.0).min(length), o.sill, (o.sill + o.height).min(wall.height), Some(o)))
+            .collect();
+        let (ux, uy) = ((cbx - cax) / length, (cby - cay) / length);
+        let on_line = |x: f64| Point::new(cax + ux * x, cay + uy * x);
+        for void in p.extrusions.iter().filter(|x| x.void && x.points.len() >= 3) {
+            let Some(base) = p.level(&void.level_id).map(|l| l.elevation) else { continue };
+            let (low, high) = (base + void.start.min(void.end) - frame.base, base + void.start.max(void.end) - frame.base);
+            let (sill, top) = (low.max(0.0), high.min(wall.height));
+            if top - sill < 0.01 {
+                continue;
+            }
+            // Where the wall's line crosses the void's boundary, and so which stretches of it are inside.
+            let n = void.points.len();
+            let mut crossings = vec![0.0, length];
+            for i in 0..n {
+                let (a, z) = (void.points[i], void.points[(i + 1) % n]);
+                let den = ux * (z.y - a.y) - uy * (z.x - a.x);
+                if den.abs() < 1e-12 {
+                    continue;
+                }
+                let t = ((a.x - cax) * (z.y - a.y) - (a.y - cay) * (z.x - a.x)) / den;
+                let s = ((a.x - cax) * uy - (a.y - cay) * ux) / den;
+                if (0.0..=1.0).contains(&s) && t > 0.0 && t < length {
+                    crossings.push(t);
+                }
+            }
+            crossings.sort_by(f64::total_cmp);
+            for w in crossings.windows(2) {
+                if w[1] - w[0] > 0.01 && in_polygon(on_line((w[0] + w[1]) / 2.0), &void.points) {
+                    cuts.push((w[0], w[1], sill, top, None));
+                }
+            }
+        }
+        cuts.sort_by(|x, y| x.0.total_cmp(&y.0));
 
         // The wall itself: solid between its openings, with a piece under and over each.
         let start = b.mark();
         let mut fills = vec![];
         // Past each end by half the thickness, so that walls meeting at a corner close it.
         let mut cursor = -half;
-        for o in openings {
-            let x0 = (o.offset - o.width / 2.0).max(0.0);
-            let x1 = (o.offset + o.width / 2.0).min(length);
+        for (x0, x1, sill, top, opening) in cuts {
             if x0 < cursor || x1 <= x0 {
                 continue; // overlaps the one before it
             }
-            let top = (o.sill + o.height).min(wall.height);
             b.rising(&frame, &p.wall_tops(wall, cursor, x0), 0.0, half, taper);
-            b.rising(&frame, &[(x0, x1, o.sill, o.sill)], 0.0, half, taper);
+            b.rising(&frame, &[(x0, x1, sill, sill)], 0.0, half, taper);
             b.rising(&frame, &p.wall_tops(wall, x0, x1), top, half, taper);
-            fills.push((o, x0, x1, top));
+            if let Some(o) = opening {
+                fills.push((o, x0, x1, top));
+            }
             cursor = x1;
         }
         b.rising(&frame, &p.wall_tops(wall, cursor, length + half), 0.0, half, taper);
@@ -833,5 +917,29 @@ mod tests {
         p.walls[0].profile = None;
         p.walls[0].bulge = Some(2.0);
         assert!((extent(&p).2 + 2.2).abs() < 0.02, "curved 2 m to its left, plus half its thickness: {}", extent(&p).2);
+    }
+
+    #[test]
+    fn a_door_stands_in_a_curtain_wall_and_a_void_cuts_through_a_wall() {
+        let p = crate::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"c","levelId":"l","ax":0,"ay":0,"bx":6,"by":0,"thickness":0.1,"height":3,"curtain":{"u":1.5,"v":1.5,"mullion":0.05}},
+                     {"id":"w","levelId":"l","ax":0,"ay":4,"bx":6,"by":4,"thickness":0.2,"height":3}],
+            "openings":[{"id":"d","wallId":"c","kind":"door","offset":3,"width":1,"height":2.1,"sill":0}],
+            "extrusions":[{"id":"v","levelId":"l","points":[{"x":2,"y":3},{"x":3,"y":3},{"x":3,"y":5},{"x":2,"y":5}],"start":1,"end":2,"void":true}]}"#,
+        )
+        .unwrap();
+        let s = scene(&p);
+        let volume = |id: &str, role: &str| {
+            let item = s.items.iter().find(|i| i.id == id && i.role == role).unwrap();
+            let v = &s.positions[item.start * 3..(item.start + item.count) * 3];
+            // The volume of a closed mesh, from its triangles.
+            v.chunks_exact(9).map(|t| (t[0] * (t[4] * t[8] - t[5] * t[7]) - t[1] * (t[3] * t[8] - t[5] * t[6]) + t[2] * (t[3] * t[7] - t[4] * t[6])) / 6.0).sum::<f32>().abs()
+        };
+        // The glass has a door-sized piece missing; the door is its own item.
+        assert!((volume("c", "glass") - (6.0 * 3.0 - 1.0 * 2.1) * 0.024).abs() < 1e-3, "{}", volume("c", "glass"));
+        assert!(s.items.iter().any(|i| i.id == "d" && i.role == "door"));
+        // The solid wall has lost the void's metre by a metre through its thickness.
+        assert!((volume("w", "wall") - (6.2 * 3.0 - 1.0) * 0.2).abs() < 1e-3, "{}", volume("w", "wall"));
     }
 }

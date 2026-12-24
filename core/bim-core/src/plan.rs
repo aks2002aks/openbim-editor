@@ -272,8 +272,8 @@ impl Project {
     /// The wall a door or window of `width` dropped at `p` would sit in, and where along it.
     pub fn host(&self, level: &str, p: Point, width: f64, reach: f64) -> Option<Host> {
         let mut best: Option<(Host, f64)> = None;
-        // A curtain wall hosts no doors or windows, and nor does a curved one.
-        for w in self.walls.iter().filter(|w| w.level_id == level && w.length() >= 0.05 && w.curtain.is_none() && w.bulge.is_none_or(|s| s.abs() < 1e-4)) {
+        // A curved wall hosts no doors or windows.
+        for w in self.walls.iter().filter(|w| w.level_id == level && w.length() >= 0.05 && w.bulge.is_none_or(|s| s.abs() < 1e-4)) {
             let (a, b) = body(w);
             let length = w.length();
             let (ux, uy) = ((b.x - a.x) / length, (b.y - a.y) / length);

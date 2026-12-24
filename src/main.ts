@@ -1649,7 +1649,7 @@ function wallProps(wall: Wall): HTMLElement[] {
         }),
       ),
       mmField('Height', wall.height, 100, (v) => edit((w) => (w.height = v))),
-      note('A curtain wall: glass in a grid of mullions, spaced evenly at about these distances. It hosts no doors or windows yet.'),
+      note('A curtain wall: glass in a grid of mullions, spaced evenly at about these distances. Doors and windows placed in it stand in the grid, framed by mullions.'),
       deleteButton('Delete curtain wall'),
     ];
   }

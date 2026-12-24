@@ -1919,7 +1919,7 @@ mod tests {
     }
 
     #[test]
-    fn a_door_takes_its_types_size_and_a_curtain_wall_hosts_none() {
+    fn a_door_takes_its_types_size_and_a_curtain_wall_hosts_one_too() {
         let (mut e, level, walls) = room();
         let id = e.add_opening(&walls[2], "door", 2.0, Some("door-double-1500")).unwrap();
         let door = e.project.openings.iter().find(|o| o.id == id).unwrap();
@@ -1929,7 +1929,8 @@ mod tests {
         assert_eq!(window.type_id.as_deref(), Some("window-1200"), "an unknown type falls back to the first of its kind");
         let glass = e.add_curtain_wall(&level, p(0.0, 6.0), p(6.0, 6.0));
         assert!(e.project.wall(&glass).unwrap().curtain.is_some());
-        assert!(e.project.host(&level, p(3.0, 6.0), 0.9, 0.4).is_none());
+        // A curtain wall takes doors too: they stand in its grid.
+        assert!(e.project.host(&level, p(3.0, 6.0), 0.9, 0.4).is_some());
         let draw = e.project.plan(&level);
         assert!(draw.iter().any(|d| matches!(d, crate::plan::Draw::Wall { curtain: true, ticks, .. } if ticks == &[0.0, 1.5, 3.0, 4.5, 6.0])));
         assert!(draw.iter().any(|d| matches!(d, crate::plan::Draw::Opening { leaves: 2, style, .. } if style == "swing")));
