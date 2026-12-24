@@ -76,6 +76,7 @@ export class View3D {
     roughness: 0.7,
     side: THREE.DoubleSide,
   });
+  private topoMaterial = new THREE.MeshStandardMaterial({ color: 0x7d9b62, roughness: 1 });
   private floorMaterial = new THREE.MeshStandardMaterial({ color: 0x8d949e, roughness: 0.95 });
   private ceilingMaterial = new THREE.MeshStandardMaterial({ color: 0xe9e6df, roughness: 1 });
   private structureMaterial = new THREE.MeshStandardMaterial({ color: 0xb9bdc4, roughness: 0.85 });
@@ -175,6 +176,7 @@ export class View3D {
       door: this.doorMaterial,
       glass: this.glassMaterial,
       floor: this.floorMaterial,
+      topo: this.topoMaterial,
       roof: this.roofMaterial,
       ceiling: this.ceilingMaterial,
       structure: this.structureMaterial,

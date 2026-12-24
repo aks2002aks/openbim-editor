@@ -251,6 +251,13 @@ impl Editor {
     pub fn add_detail(&mut self, level: &str, shape: &str, boundary: &[f64]) -> String {
         self.inner.add_detail(level, shape, points(boundary))
     }
+    /// A toposurface from `[x, y, height, …]`, three numbers a point.
+    #[wasm_bindgen(js_name = addTopo)]
+    pub fn add_topo(&mut self, level: &str, xyz: &[f64]) -> Result<String, JsError> {
+        let points = xyz.chunks_exact(3).map(|c| Point::new(c[0], c[1])).collect();
+        let heights = xyz.chunks_exact(3).map(|c| c[2]).collect();
+        self.inner.add_topo(level, points, heights).map_err(refused)
+    }
     #[wasm_bindgen(js_name = addShaft)]
     pub fn add_shaft(&mut self, level: &str, boundary: &[f64]) -> String {
         self.inner.add_shaft(level, points(boundary))

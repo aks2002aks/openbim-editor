@@ -89,7 +89,7 @@ export interface Opening {
 /** The width a new door or window has, for the preview under the pointer. */
 export const OPENING_WIDTH: Record<OpeningKind, number> = { door: 0.9, window: 1.2 };
 
-export type SlabKind = 'floor' | 'roof' | 'ceiling';
+export type SlabKind = 'floor' | 'roof' | 'ceiling' | 'pad';
 
 /** A floor, roof or ceiling, drawn as a boundary on a level. */
 export interface Slab {
@@ -212,11 +212,23 @@ export interface Footing {
   materialId?: string;
 }
 
+/** A toposurface: the ground, as points with a height each. */
+export interface Topo {
+  id: string;
+  levelId: string;
+  points: Point[];
+  /** The height of each point above the level, in the order of `points`. */
+  heights: number[];
+  materialId?: string;
+}
+
 /** Drafting on a plan that is not part of the building: a detail line, a filled or masking region, or a revision cloud. */
 export interface Detail {
   id: string;
   levelId: string;
-  shape: 'line' | 'region' | 'mask' | 'cloud';
+  shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout';
+  /** Callouts: the name of the view. */
+  name?: string;
   points: Point[];
   /** Lines: 'solid', 'dashed' or 'centre'. */
   style?: string;
@@ -341,6 +353,7 @@ export interface Project {
   sections: Section[];
   shafts: Shaft[];
   details: Detail[];
+  topos: Topo[];
   /** The ids of elements pinned in place. */
   pinned?: string[];
   /** The project's own door and window types. The first of each kind is what a new one is unless another is chosen. */
@@ -357,7 +370,7 @@ export interface Project {
 export type SelectionKind =
   | 'wall' | 'opening' | 'slab' | 'column' | 'stair' | 'room' | 'grid'
   | 'dimension' | 'text' | 'tag' | 'railing' | 'ramp' | 'component'
-  | 'member' | 'footing' | 'extrusion' | 'section' | 'shaft' | 'detail';
+  | 'member' | 'footing' | 'extrusion' | 'section' | 'shaft' | 'detail' | 'topo';
 export type Selection = { kind: SelectionKind; id: string } | null;
 type Picked = NonNullable<Selection>;
 
@@ -382,6 +395,7 @@ const LISTS = {
   section: 'sections',
   shaft: 'shafts',
   detail: 'details',
+  topo: 'topos',
 } as const satisfies Record<SelectionKind, keyof Project>;
 type ElementOf<K extends SelectionKind> = Project[(typeof LISTS)[K]][number];
 
@@ -868,6 +882,12 @@ export class Store {
     const made = this.editor.addWallFoundations(this.picked);
     if (made) this.changed();
     return made;
+  }
+
+  /** Add a toposurface from points and the height of each above the level. */
+  addTopo(points: Point[], heights: number[]): void {
+    this.editor.addTopo(this.activeLevelId, Float64Array.from(points.flatMap((p, i) => [p.x, p.y, heights[i] ?? 0])));
+    this.changed();
   }
 
   /** Add drafting to the active level's plan. */

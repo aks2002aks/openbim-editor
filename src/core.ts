@@ -90,8 +90,9 @@ export interface SceneItem {
 
 /** One thing for the plan view to paint, worked out by the core: in plan metres, in painting order. */
 export type PlanItem =
-  | { t: 'detail'; id: string; shape: 'line' | 'region' | 'mask' | 'cloud'; points: Point[]; style: string }
-  | { t: 'area'; id: string; kind: 'floor' | 'room' | 'roof' | 'ceiling' | 'extrusion' | 'void' | 'shaft'; points: Point[] }
+  | { t: 'topo'; id: string; points: Point[]; heights: number[]; triangles: [number, number, number][] }
+  | { t: 'detail'; id: string; shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout'; points: Point[]; style: string }
+  | { t: 'area'; id: string; kind: 'floor' | 'room' | 'roof' | 'ceiling' | 'pad' | 'extrusion' | 'void' | 'shaft'; points: Point[] }
   | { t: 'wallBelow'; ax: number; ay: number; bx: number; by: number; thickness: number }
   | { t: 'wall'; id: string; ax: number; ay: number; bx: number; by: number; thickness: number; pattern: string; curtain: boolean; ticks: number[] }
   | { t: 'opening'; id: string; kind: 'door' | 'window'; x: number; y: number; angle: number; width: number; thickness: number; leaves: number; style: string; hingeRight: boolean; flipped: boolean }

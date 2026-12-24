@@ -41,6 +41,10 @@ export class Editor {
     addStair(level: string, ax: number, ay: number, bx: number, by: number): string;
     addTag(level: string, target_kind: string, target_id: string, x: number, y: number): string;
     addText(level: string, x: number, y: number): string;
+    /**
+     * A toposurface from `[x, y, height, …]`, three numbers a point.
+     */
+    addTopo(level: string, xyz: Float64Array): string;
     addWall(level: string, ax: number, ay: number, bx: number, by: number, type_id?: string | null): string;
     /**
      * A strip foundation under each selected wall. Returns how many were made.
@@ -316,6 +320,7 @@ export interface InitOutput {
     readonly editor_addStair: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_addTag: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
     readonly editor_addText: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly editor_addTopo: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_addWall: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
     readonly editor_addWallFoundations: (a: number, b: number, c: number, d: number) => void;
     readonly editor_alignWalls: (a: number, b: number, c: number, d: number, e: number, f: number) => void;

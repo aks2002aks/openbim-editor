@@ -31,6 +31,7 @@ pub fn new_project(level_id: &str) -> Project {
         sections: vec![],
         shafts: vec![],
         details: vec![],
+        topos: vec![],
         pinned: vec![],
         opening_types: crate::library::default_opening_types(),
         phases: crate::model::default_phases(),
@@ -65,7 +66,7 @@ pub fn parse_project(json: &str) -> Result<Project, String> {
     if !p.openings.iter().all(|o| (o.kind == "door" || o.kind == "window") && walls.contains(o.wall_id.as_str())) {
         return damaged("door or window");
     }
-    if !p.slabs.iter().all(|s| on_level(&s.level_id) && s.points.len() >= 3 && ["floor", "roof", "ceiling"].contains(&s.kind.as_str())) {
+    if !p.slabs.iter().all(|s| on_level(&s.level_id) && s.points.len() >= 3 && ["floor", "roof", "ceiling", "pad"].contains(&s.kind.as_str())) {
         return damaged("floor, roof or ceiling");
     }
     if !p.rooms.iter().all(|r| on_level(&r.level_id) && r.points.len() >= 3) {
@@ -80,7 +81,8 @@ pub fn parse_project(json: &str) -> Result<Project, String> {
         && p.footings.iter().all(|x| on_level(&x.level_id))
         && p.extrusions.iter().all(|x| on_level(&x.level_id) && x.points.len() >= 3)
         && p.shafts.iter().all(|x| on_level(&x.level_id) && x.points.len() >= 3)
-        && p.details.iter().all(|x| on_level(&x.level_id) && x.points.len() >= 2 && ["line", "region", "mask", "cloud"].contains(&x.shape.as_str()))
+        && p.details.iter().all(|x| on_level(&x.level_id) && x.points.len() >= 2 && ["line", "region", "mask", "cloud", "property", "callout"].contains(&x.shape.as_str()))
+        && p.topos.iter().all(|x| on_level(&x.level_id) && x.points.len() >= 3 && x.heights.len() == x.points.len())
         && p.dimensions.iter().all(|x| on_level(&x.level_id))
         && p.texts.iter().all(|x| on_level(&x.level_id))
         && p.tags.iter().all(|x| on_level(&x.level_id));

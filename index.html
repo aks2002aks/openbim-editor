@@ -37,6 +37,7 @@
         <button role="tab" data-tab="structure" aria-selected="false">Structure</button>
         <button role="tab" data-tab="systems" aria-selected="false">Systems</button>
         <button role="tab" data-tab="annotate" aria-selected="false">Annotate</button>
+        <button role="tab" data-tab="site" aria-selected="false">Site</button>
         <button role="tab" data-tab="insert" aria-selected="false">Insert</button>
         <button role="tab" data-tab="view" aria-selected="false">View</button>
         <button role="tab" data-tab="manage" aria-selected="false">Manage</button>
@@ -176,6 +177,28 @@
         </div>
       </div>
 
+      <div class="tabpanel" data-panel="site" hidden>
+        <div class="group">
+          <div class="tools">
+            <button class="tool big" data-tool="select" title="Modify: select and edit elements (V)"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-2 6z" /></svg><span>Modify</span></button>
+          </div>
+          <div class="caption">Select</div>
+        </div>
+        <div class="group">
+          <div class="tools">
+            <button class="tool" data-tool="topo" title="Toposurface: click points on the ground, each at the height set in Properties; Enter finishes"><svg viewBox="0 0 24 24"><path d="M2 18l6-7 4 4 4-8 6 11z" /><path d="M2 21h20" /></svg><span>Toposurface</span></button>
+            <button class="tool" data-tool="pad" title="Building pad: sketch the level platform the building sits on"><svg viewBox="0 0 24 24"><path d="M3 13l9-4 9 4-9 4zM3 13v3l9 4 9-4v-3" /></svg><span>Building pad</span></button>
+            <button class="tool" data-tool="property" title="Property line: sketch the boundary of the plot"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z" stroke-dasharray="7 2 1 2" /></svg><span>Property line</span></button>
+          </div>
+          <div class="caption">Model Site</div>
+        </div>
+        <div class="group">
+          <div class="tools">
+            <button class="tool" data-tool="component" title="Site component: place trees, cars and parking spaces; choose the family in Properties"><svg viewBox="0 0 24 24"><path d="M12 21v-7M12 14a5 5 0 10-4-8 4 4 0 004 8z" /></svg><span>Site component</span></button>
+          </div>
+          <div class="caption">Components</div>
+        </div>
+      </div>
       <div class="tabpanel" data-panel="insert" hidden>
         <div class="group">
           <div class="tools">

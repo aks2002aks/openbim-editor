@@ -49,7 +49,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Bidirectional associativity across views | partial | plan, 3D, schedules and properties share one model; dimensions are not associative |
 | Phasing | partial | named phases, created and demolished per element, a phase to view by (existing greyed, demolition red, future hidden); schedules and exports ignore it |
 | Design options | todo | |
-| Worksets / multi-user worksharing | todo | needs a server |
+| Worksets / multi-user worksharing | todo | buildable: the machine the editor is installed on is to be the server |
 | Units and project settings | partial | Properties lengths in mm, cm, m, inches or feet (per browser); lists and ribbon fields stay in mm; no feet-and-inches entry |
 | Selection: multi-select, window select | done | shift-click and a selection box; group move, copy, rotate, mirror, delete |
 | Selection filters, select all instances | partial | Select all instances on the level, by kind and type; no filter dialog |
@@ -188,14 +188,14 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Conceptual mass, mass floors, model by face | todo | |
-| Toposolid / toposurface, building pad, property line | todo | |
+| Toposolid / toposurface, building pad, property line | partial | toposurface from points with heights (plan, 3D, IFC), building pad, property line; the pad does not cut the ground; no contours, grading or subregions |
 | Site and parking components | partial | tree, car and parking space families; no site-specific tools |
 
 ## Collaborate, Analyze, Manage, Add-ins
 
 | Feature | Status | Notes |
 |---|---|---|
-| Worksharing, sync with central, coordination review | todo | needs a server |
+| Worksharing, sync with central, coordination review | todo | buildable: the machine the editor is installed on is to be the server |
 | Clash detection | partial | Interference check between two groups by bounding boxes; click a result to select the pair |
 | Energy, daylight, heating and cooling loads, carbon | todo | |
 | Material Browser | partial | project materials with Identity, Graphics, Physical and Thermal properties; search, categories, new, duplicate, delete; no appearance assets or external libraries |

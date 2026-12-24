@@ -107,6 +107,58 @@ pub fn roof_faces(slab: &crate::model::Slab) -> Vec<f64> {
     tris
 }
 
+/// Join scattered points into triangles so that no point lies inside another
+/// triangle's circle (a Delaunay triangulation). Each triangle is three
+/// indices, counter-clockwise with y up.
+pub fn delaunay(points: &[Point]) -> Vec<[usize; 3]> {
+    let n = points.len();
+    if n < 3 {
+        return vec![];
+    }
+    let (mut lo, mut hi) = (points[0], points[0]);
+    for p in points {
+        lo = Point { x: lo.x.min(p.x), y: lo.y.min(p.y) };
+        hi = Point { x: hi.x.max(p.x), y: hi.y.max(p.y) };
+    }
+    let span = (hi.x - lo.x).max(hi.y - lo.y).max(1.0) * 20.0;
+    let mid = Point { x: (lo.x + hi.x) / 2.0, y: (lo.y + hi.y) / 2.0 };
+    // A triangle around everything, taken away at the end.
+    let mut all: Vec<Point> = points.to_vec();
+    all.extend([Point { x: mid.x - span, y: mid.y - span }, Point { x: mid.x + span, y: mid.y - span }, Point { x: mid.x, y: mid.y + span }]);
+    let cross = |a: Point, b: Point, c: Point| (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    let in_circle = |t: &[usize; 3], p: Point| {
+        let (a, b, c) = (all[t[0]], all[t[1]], all[t[2]]);
+        let (ax, ay, bx, by, cx, cy) = (a.x - p.x, a.y - p.y, b.x - p.x, b.y - p.y, c.x - p.x, c.y - p.y);
+        (ax * ax + ay * ay) * (bx * cy - cx * by) - (bx * bx + by * by) * (ax * cy - cx * ay) + (cx * cx + cy * cy) * (ax * by - bx * ay) > 1e-12
+    };
+    let mut tris: Vec<[usize; 3]> = vec![[n, n + 1, n + 2]];
+    for i in 0..n {
+        let p = all[i];
+        let (bad, keep): (Vec<[usize; 3]>, Vec<[usize; 3]>) = tris.into_iter().partition(|t| in_circle(t, p));
+        tris = keep;
+        // The edges of the hole: those that belong to only one of the triangles taken out.
+        let mut edges: Vec<(usize, usize)> = vec![];
+        for t in &bad {
+            for k in 0..3 {
+                let e = (t[k], t[(k + 1) % 3]);
+                match edges.iter().position(|&(a, b)| a == e.1 && b == e.0) {
+                    Some(at) => {
+                        edges.swap_remove(at);
+                    }
+                    None => edges.push(e),
+                }
+            }
+        }
+        for (a, b) in edges {
+            if cross(all[a], all[b], p).abs() > 1e-12 {
+                tris.push(if cross(all[a], all[b], p) > 0.0 { [a, b, i] } else { [b, a, i] });
+            }
+        }
+    }
+    tris.retain(|t| t.iter().all(|&k| k < n));
+    tris
+}
+
 /// Whether a plan point is inside a boundary.
 pub fn in_polygon(p: Point, points: &[Point]) -> bool {
     let n = points.len();
@@ -383,6 +435,17 @@ mod tests {
         let (plain, wide) = (roof_faces(&slab(None)), roof_faces(&slab(Some(0.5))));
         assert!((top(&plain) - top(&wide)).abs() < 1e-9, "the ridge stays where it was");
         assert!((low(&wide) + 0.5).abs() < 1e-9, "the eaves drop by the overhang at 45 degrees");
+    }
+
+    #[test]
+    fn scattered_points_join_into_triangles_that_cover_them() {
+        let mut pts = rect(4.0, 4.0);
+        pts.push(Point { x: 2.0, y: 2.0 });
+        let tris = delaunay(&pts);
+        assert_eq!(tris.len(), 4, "a square with its middle is four triangles");
+        let area: f64 = tris.iter().map(|t| polygon_area(&[pts[t[0]], pts[t[1]], pts[t[2]]])).sum();
+        assert!((area - 16.0).abs() < 1e-9);
+        assert!(delaunay(&pts[..2]).is_empty());
     }
 
     #[test]

@@ -267,6 +267,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                 let word = match s.kind.as_str() {
                     "floor" => "Floor",
                     "roof" => "Roof",
+                    "pad" => "Pad",
                     _ => "Ceiling",
                 };
                 let kind = if pitched { format!("Roof, {}° pitch", s.pitch) } else { word.to_string() };

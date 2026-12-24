@@ -14,12 +14,14 @@ type LineTool = 'measure' | 'wall' | 'curtain' | 'stair' | 'grid' | 'dimension' 
 /** Tools that act on walls already drawn. */
 type WallTool = 'split' | 'trim' | 'align';
 /** Tools that draw a closed boundary. */
-type AreaTool = SlabKind | 'room' | 'extrusion' | 'shaft' | 'beamsystem' | DetailTool;
+type AreaTool = SlabKind | 'room' | 'extrusion' | 'shaft' | 'beamsystem' | 'topo' | DetailTool;
 /** Tools that draft on the plan: a detail line, a filled region, a masking region, a revision cloud. */
-type DetailTool = 'detail' | 'region' | 'mask' | 'cloud';
+type DetailTool = 'detail' | 'region' | 'mask' | 'cloud' | 'property';
+/** The height the Toposurface tool gives the next point, in metres above the level. */
+export const topoTool = { elevation: 0 };
 /** Spacing of the beams the Beam system tool lays, in metres. */
 export const beamSystem = { spacing: 0.6 };
-const isDetail = (tool: Tool): tool is DetailTool => tool === 'detail' || tool === 'region' || tool === 'mask' || tool === 'cloud';
+const isDetail = (tool: Tool): tool is DetailTool => tool === 'detail' || tool === 'region' || tool === 'mask' || tool === 'cloud' || tool === 'property';
 export type Tool =
   | 'select' | LineTool | OpeningKind | AreaTool | WallTool
   | 'column' | 'footing' | 'text' | 'tag' | 'component' | 'paint';
@@ -29,7 +31,7 @@ const isLine = (tool: Tool): tool is LineTool =>
 const isWallTool = (tool: Tool): tool is WallTool => tool === 'split' || tool === 'trim' || tool === 'align';
 const isOpening = (tool: Tool): tool is OpeningKind => tool === 'door' || tool === 'window';
 const isArea = (tool: Tool): tool is AreaTool =>
-  tool === 'floor' || tool === 'roof' || tool === 'ceiling' || tool === 'room' || tool === 'extrusion' || tool === 'shaft' || tool === 'beamsystem' || isDetail(tool);
+  tool === 'floor' || tool === 'roof' || tool === 'ceiling' || tool === 'pad' || tool === 'topo' || tool === 'room' || tool === 'extrusion' || tool === 'shaft' || tool === 'beamsystem' || isDetail(tool);
 
 /** How near, in pixels, the pointer must be to a wall end or a handle to catch it. */
 const SNAP_PX = 10;
@@ -84,6 +86,8 @@ export class PlanView {
   onMessage: (text: string, isError?: boolean) => void = () => {};
   /** The last distance measured, shown until the tool changes. */
   private measured: [Point, Point] | null = null;
+  /** The height each sketched point was clicked at, for the Toposurface tool. */
+  private polyHeights: number[] = [];
   onToolChange: () => void = () => {};
   /** Called with the cursor's plan position in metres. */
   onCursor: (x: number, y: number) => void = () => {};
@@ -318,11 +322,16 @@ export class PlanView {
   /** Finish the boundary being drawn. */
   private closePoly(): void {
     const points = this.poly;
+    const heights = this.polyHeights.slice(-points.length);
     const tool = this.tool;
     this.poly = [];
+    this.polyHeights = [];
     // A detail line is an open run and needs only two points; everything else is a boundary.
     if (!isArea(tool) || points.length < (tool === 'detail' ? 2 : 3)) return;
-    if (isDetail(tool)) this.store.addDetail(tool === 'detail' ? 'line' : tool, points);
+    if (tool === 'topo') {
+      // A sketched shape (rectangle, polygon) has no clicked heights: it is level at the current one.
+      this.store.addTopo(points, heights.length === points.length ? heights : points.map(() => topoTool.elevation));
+    } else if (isDetail(tool)) this.store.addDetail(tool === 'detail' ? 'line' : tool, points);
     else if (tool === 'beamsystem') this.onMessage(`Beam system: ${this.store.addBeamSystem(points, beamSystem.spacing)} beams at about ${Math.round(beamSystem.spacing * 1000)} mm.`);
     else if (tool === 'room') this.store.addRoom(points);
     else if (tool === 'extrusion') this.store.addExtrusion(points);
@@ -407,7 +416,11 @@ export class PlanView {
       this.cursor = p;
       const first = this.poly[0];
       if (this.poly.length >= 3 && first.x === p.x && first.y === p.y) this.closePoly();
-      else if (!this.poly.some((q) => q.x === p.x && q.y === p.y)) this.poly.push(p);
+      else if (!this.poly.some((q) => q.x === p.x && q.y === p.y)) {
+        this.poly.push(p);
+        // A toposurface point takes the height set in Properties when it is clicked.
+        this.polyHeights.push(topoTool.elevation);
+      }
     }
     this.draw();
   }
@@ -642,6 +655,8 @@ export class PlanView {
         return this.area(item.points, item.kind, lit, true);
       case 'detail':
         return this.detail(item.shape, item.points, item.style, lit);
+      case 'topo':
+        return this.topo(item.points, item.heights, item.triangles, lit);
       case 'wallBelow':
         return this.wall(item, css('--wall-below'), null);
       case 'wall':
@@ -801,7 +816,34 @@ export class PlanView {
 
   /** A filled floor or room, or the dashed outline of a roof or ceiling. */
   /** Drafting: a detail line, a hatched or masking region, or a revision cloud. */
-  private detail(shape: 'line' | 'region' | 'mask' | 'cloud', points: Point[], style: string, lit: boolean): void {
+  /** The ground: its triangles faintly, and each point with its height. */
+  private topo(points: Point[], heights: number[], triangles: [number, number, number][], lit: boolean): void {
+    const { ctx } = this;
+    const screen = points.map((p) => this.toScreen(p.x, p.y));
+    ctx.beginPath();
+    for (const [a, b, c] of triangles) {
+      ctx.moveTo(...screen[a]);
+      ctx.lineTo(...screen[b]);
+      ctx.lineTo(...screen[c]);
+      ctx.closePath();
+    }
+    ctx.fillStyle = css('--topo');
+    ctx.globalAlpha = lit ? 0.3 : 0.14;
+    ctx.fill();
+    ctx.globalAlpha = lit ? 0.9 : 0.45;
+    ctx.strokeStyle = css(lit ? '--accent' : '--topo');
+    ctx.lineWidth = 0.75;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = css('--topo');
+    ctx.font = '10px system-ui, sans-serif';
+    screen.forEach(([x, y], i) => {
+      ctx.fillRect(x - 2, y - 2, 4, 4);
+      ctx.fillText(`${heights[i] >= 0 ? '+' : ''}${Math.round((heights[i] ?? 0) * 1000)}`, x + 5, y - 4);
+    });
+  }
+
+  private detail(shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout', points: Point[], style: string, lit: boolean): void {
     const { ctx } = this;
     const screen = points.map((p) => this.toScreen(p.x, p.y));
     const trace = (closed: boolean) => {
@@ -816,6 +858,21 @@ export class PlanView {
       trace(false);
       ctx.stroke();
       ctx.setLineDash([]);
+      return;
+    }
+    if (shape === 'property' || shape === 'callout') {
+      // A property line: long dash, two short. A callout: a dashed frame.
+      ctx.strokeStyle = css(lit ? '--accent' : shape === 'property' ? '--property' : '--annotation');
+      ctx.setLineDash(shape === 'property' ? [16, 4, 3, 4, 3, 4] : [6, 4]);
+      trace(true);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (shape === 'callout' && style) {
+        const [x, y] = screen.reduce((m, p) => (p[1] < m[1] ? p : m));
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.font = '600 11px system-ui, sans-serif';
+        ctx.fillText(style, x + 4, y - 5);
+      }
       return;
     }
     if (shape === 'cloud') {

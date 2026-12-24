@@ -42,6 +42,7 @@ pub enum Kind {
     Section,
     Shaft,
     Detail,
+    Topo,
 }
 
 impl Kind {
@@ -66,6 +67,7 @@ impl Kind {
             Kind::Section => "section",
             Kind::Shaft => "shaft",
             Kind::Detail => "detail",
+            Kind::Topo => "topo",
         }
     }
 }
@@ -197,7 +199,7 @@ pub struct Opening {
 pub struct Slab {
     pub id: String,
     pub level_id: String,
-    /// "floor", "roof" or "ceiling".
+    /// "floor", "roof", "ceiling" or "pad" (a building pad on the site).
     pub kind: String,
     pub points: Vec<Point>,
     pub thickness: f64,
@@ -445,6 +447,19 @@ pub struct Shaft {
     pub through: bool,
 }
 
+/// A toposurface: the ground, as points with a height each, joined into triangles.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Topo {
+    pub id: String,
+    pub level_id: String,
+    pub points: Vec<Point>,
+    /// The height of each point above the level, in the order of `points`.
+    pub heights: Vec<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material_id: Option<String>,
+}
+
 /// Drafting on a plan that is not part of the building: a detail line, a
 /// filled or masking region, or a revision cloud.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -452,7 +467,7 @@ pub struct Shaft {
 pub struct Detail {
     pub id: String,
     pub level_id: String,
-    /// "line" (an open run of segments), "region" (filled), "mask" (blanks out what is under it) or "cloud".
+    /// "line" (an open run of segments), "region" (filled), "mask" (blanks out what is under it), "cloud" or "property" (a property line).
     pub shape: String,
     pub points: Vec<Point>,
     /// Lines: "solid", "dashed" or "centre".
@@ -635,6 +650,8 @@ pub struct Project {
     pub shafts: Vec<Shaft>,
     #[serde(default)]
     pub details: Vec<Detail>,
+    #[serde(default)]
+    pub topos: Vec<Topo>,
     /// The ids of elements pinned in place: they are not dragged, turned, mirrored or deleted until unpinned.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pinned: Vec<String>,
@@ -784,6 +801,15 @@ impl Element for Shaft {
     }
 }
 impl Element for Detail {
+    on_level!();
+    fn transform(&mut self, f: &dyn Fn(Point) -> Point, _quarter_turn: bool) {
+        self.points.iter_mut().for_each(|p| *p = f(*p));
+    }
+    fn anchor(&self) -> Option<Point> {
+        middle(&self.points)
+    }
+}
+impl Element for Topo {
     on_level!();
     fn transform(&mut self, f: &dyn Fn(Point) -> Point, _quarter_turn: bool) {
         self.points.iter_mut().for_each(|p| *p = f(*p));
@@ -984,6 +1010,7 @@ impl Project {
             Kind::Section => &self.sections,
             Kind::Shaft => &self.shafts,
             Kind::Detail => &self.details,
+            Kind::Topo => &self.topos,
         }
     }
 
@@ -1008,6 +1035,7 @@ impl Project {
             Kind::Section => &mut self.sections,
             Kind::Shaft => &mut self.shafts,
             Kind::Detail => &mut self.details,
+            Kind::Topo => &mut self.topos,
         }
     }
 

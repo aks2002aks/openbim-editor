@@ -274,9 +274,32 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             }
         }
 
+        for (i, topo) in project.topos.iter().filter(|t| t.level_id == level.id).enumerate() {
+            // The ground as a surface of triangles.
+            let mut faces: Vec<String> = Vec::new();
+            for t in crate::geometry::delaunay(&topo.points) {
+                let corners: Vec<String> = t.iter().map(|&k| w.point(&[topo.points[k].x, -topo.points[k].y, topo.heights.get(k).copied().unwrap_or(0.0)])).collect();
+                let lp = w.add(format!("IFCPOLYLOOP(({}))", corners.join(",")));
+                let bound = w.add(format!("IFCFACEOUTERBOUND({lp},.T.)"));
+                faces.push(w.add(format!("IFCFACE(({bound}))")));
+            }
+            if faces.is_empty() {
+                continue;
+            }
+            let shell = w.add(format!("IFCOPENSHELL(({}))", faces.join(",")));
+            let surface = w.add(format!("IFCSHELLBASEDSURFACEMODEL(({shell}))"));
+            let frame = w.axis(0.0, 0.0, 0.0, 1.0, 0.0);
+            let placement = w.placement(Some(&storey_placement), &frame);
+            let shape = w.shape(&[surface], "SurfaceModel");
+            let name = text(&format!("Toposurface {}", i + 1));
+            let id = w.guid();
+            contained.push(w.add(format!("IFCGEOGRAPHICELEMENT('{id}',$,{name},$,$,{placement},{shape},$,.TERRAIN.)")));
+        }
+
         let slabs = project.slabs.iter().filter(|s| s.level_id == level.id && s.points.len() >= 3);
         for (i, slab) in slabs.enumerate() {
-            let is_floor = slab.kind == "floor";
+            let is_pad = slab.kind == "pad";
+            let is_floor = slab.kind == "floor" || is_pad;
             let is_ceiling = slab.kind == "ceiling";
             let name = text(&format!("{} {}", if is_floor { "Floor" } else if is_ceiling { "Ceiling" } else { "Roof" }, i + 1));
             if slab.kind == "roof" && slab.pitch > 0.0 {
@@ -304,7 +327,9 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             let voids: Vec<Vec<(f64, f64)>> = project.slab_holes(slab).iter().map(|h| h.iter().map(|p| (p.x, -p.y)).collect()).collect();
             let profile = w.outline_with_voids(&corners, &voids);
             // A floor's top is at the level; a flat roof sits on the level's walls; a ceiling hangs below them.
-            let bottom = if is_floor {
+            let bottom = if is_pad {
+                slab.height.unwrap_or(0.0) - slab.thickness
+            } else if is_floor {
                 -slab.thickness
             } else if is_ceiling {
                 slab.height.unwrap_or(level.height - 0.3)

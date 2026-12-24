@@ -106,6 +106,7 @@ impl Project {
             Kind::Member => self.members.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
             Kind::Footing => self.footings.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
             Kind::Extrusion => self.extrusions.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
+            Kind::Topo => self.topos.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
             _ => None,
         }
     }

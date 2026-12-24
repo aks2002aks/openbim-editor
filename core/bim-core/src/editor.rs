@@ -151,6 +151,7 @@ impl Project {
             Kind::Extrusion => self.extrusions.iter().find(|x| x.id == sel.id).map(|x| &x.points),
             Kind::Shaft => self.shafts.iter().find(|x| x.id == sel.id).map(|x| &x.points),
             Kind::Detail => self.details.iter().find(|x| x.id == sel.id).map(|x| &x.points),
+            Kind::Topo => self.topos.iter().find(|x| x.id == sel.id).map(|x| &x.points),
             _ => None,
         }
     }
@@ -162,6 +163,7 @@ impl Project {
             Kind::Extrusion => self.extrusions.iter_mut().find(|x| x.id == sel.id).map(|x| &mut x.points),
             Kind::Shaft => self.shafts.iter_mut().find(|x| x.id == sel.id).map(|x| &mut x.points),
             Kind::Detail => self.details.iter_mut().find(|x| x.id == sel.id).map(|x| &mut x.points),
+            Kind::Topo => self.topos.iter_mut().find(|x| x.id == sel.id).map(|x| &mut x.points),
             _ => None,
         }
     }
@@ -373,6 +375,7 @@ impl Editor {
                 (Some(t), _) => t.thickness(),
                 (None, "floor") => 0.15,
                 (None, "roof") => 0.2,
+                (None, "pad") => 0.3,
                 _ => 0.02,
             },
             pitch: 0.0,
@@ -612,6 +615,17 @@ impl Editor {
         self.checkpoint();
         self.project.extrusions.push(Extrusion { id: id.clone(), level_id: level.into(), points, start: 0.0, end: 1.0, void: false, material_id: None });
         id
+    }
+
+    /// Add a toposurface from points and the height of each above the level.
+    pub fn add_topo(&mut self, level: &str, points: Vec<Point>, heights: Vec<f64>) -> Result<String, String> {
+        if points.len() < 3 || points.len() != heights.len() {
+            return Err("A toposurface needs at least three points, each with a height.".into());
+        }
+        let id = self.new_id("topo");
+        self.checkpoint();
+        self.project.topos.push(Topo { id: id.clone(), level_id: level.into(), points, heights, material_id: None });
+        Ok(id)
     }
 
     /// Add drafting to a plan: `shape` is "line", "region", "mask" or "cloud".
@@ -1219,7 +1233,7 @@ impl Editor {
                     self.project.list_mut(sel.kind).transform(&sel.id, &|q| Point::new(q.x + fx, q.y + fy), false);
                 }
             }
-            Kind::Slab | Kind::Room | Kind::Extrusion | Kind::Shaft | Kind::Detail => {
+            Kind::Slab | Kind::Room | Kind::Extrusion | Kind::Shaft | Kind::Detail | Kind::Topo => {
                 if !self.restore(base, sel) {
                     return;
                 }

@@ -5,6 +5,7 @@ import {
   Detail,
   Extrusion,
   Shaft,
+  Topo,
   Footing,
   Member,
   Section,
@@ -39,7 +40,7 @@ import { readIfc } from './ifc-link';
 import { PLAN_TYPES, ViewSettings } from './visibility';
 import { readDxf } from './dxf';
 import { currentUnit, fromUnit, setUnit, toUnit, Unit, UNIT_NAMES, unitStep } from './units';
-import { beamSystem, PlanView, Tool } from './plan';
+import { beamSystem, PlanView, Tool, topoTool } from './plan';
 import { buildSchedule, coreVersion, scheduleCsv, SCHEDULES, toIfc } from './core';
 import { View3D, ViewName, VisualStyle } from './view3d';
 
@@ -81,6 +82,9 @@ const HINTS: Record<Tool, string> = {
   conduit: 'Conduit: click its two ends. Set its diameter and height in Properties.',
   beamsystem: 'Beam system: sketch a bay. Beams fill the box around it, spanning its shorter side, at the spacing in Properties.',
   footing: 'Isolated footing: click to place a pad under the level.',
+  topo: 'Toposurface: click points on the ground. Each takes the height set in Properties, so change it as you go. Enter or double-click finishes.',
+  pad: 'Building pad: sketch its boundary. Set its offset from the level and its thickness in Properties.',
+  property: 'Property line: sketch the boundary of the plot; Enter or double-click finishes.',
   detail: 'Detail line: click along a run of lines; Enter or double-click finishes. It is drafting, not part of the building.',
   region: 'Filled region: sketch its boundary; Enter or double-click finishes. Set its pattern in Properties.',
   mask: 'Masking region: sketch its boundary to blank out the floors and rooms under it.',
@@ -1141,7 +1145,11 @@ function renderBrowser(): void {
     [branch('Footings', true)],
     onLevel(project.footings).map((t, i) => [`Footing ${i + 1}`, `${mm(t.width)} × ${mm(t.depth)}`, selection?.id === t.id, () => store.select({ kind: 'footing', id: t.id })]),
   );
-  const DETAIL_NAMES = { line: 'Detail line', region: 'Filled region', mask: 'Masking region', cloud: 'Revision cloud' };
+  const DETAIL_NAMES = { line: 'Detail line', region: 'Filled region', mask: 'Masking region', cloud: 'Revision cloud', property: 'Property line', callout: 'Callout' };
+  group(
+    [branch('Toposurfaces', true)],
+    onLevel(project.topos).map((x, i) => [`Toposurface ${i + 1}`, `${x.points.length} points`, selection?.id === x.id, () => store.select({ kind: 'topo', id: x.id })]),
+  );
   group(
     [branch('Drafting', true)],
     onLevel(project.details).map((x, i) => [`${DETAIL_NAMES[x.shape]} ${i + 1}`, '', selection?.id === x.id, () => store.select({ kind: 'detail', id: x.id })]),
@@ -1182,8 +1190,8 @@ function renderBrowser(): void {
     [branch('Tags', true)],
     onLevel(project.tags).map((t) => [`Tag: ${store.label(t.target) ?? 'missing'}`, '', selection?.id === t.id, () => store.select({ kind: 'tag', id: t.id })]),
   );
-  const SLAB_NAMES = { floor: ['Floors', 'Floor'], roof: ['Roofs', 'Roof'], ceiling: ['Ceilings', 'Ceiling'] };
-  for (const kind of ['floor', 'roof', 'ceiling'] as const) {
+  const SLAB_NAMES = { floor: ['Floors', 'Floor'], roof: ['Roofs', 'Roof'], ceiling: ['Ceilings', 'Ceiling'], pad: ['Building pads', 'Pad'] };
+  for (const kind of ['floor', 'roof', 'ceiling', 'pad'] as const) {
     group(
       [branch(SLAB_NAMES[kind][0], true)],
       slabs
@@ -1407,6 +1415,7 @@ function slabProps(slab: Slab): HTMLElement[] {
       );
     }
   }
+  if (slab.kind === 'pad') rows.push(mmField('Offset from level', slab.height ?? 0, -50000, (v) => edit((s) => (s.height = v))));
   if (slab.kind === 'ceiling') {
     const height = slab.height ?? store.activeLevel.height - 0.3;
     rows.push(mmField('Height above level', height, 500, (v) => edit((s) => (s.height = v))));
@@ -1415,6 +1424,7 @@ function slabProps(slab: Slab): HTMLElement[] {
     floor: " Its top is at the level's elevation.",
     roof: " A pitch of 0 is a flat roof; a rectangle gets a ridge (hip or gable), other shapes a single peak. It sits on top of this level's wall height.",
     ceiling: ' Its underside is at the height above the level.',
+    pad: ' Its top is at its offset from the level. It does not cut the toposurface.',
   }[slab.kind];
   rows.push(note(`Area ${polygonArea(slab.points).toFixed(2)} m² in plan.${where}`), deleteButton(`Delete ${slab.kind}`));
   return rows;
@@ -1504,6 +1514,9 @@ const KIND_ICONS = {
   extrusion: 'M4 9l8-4 8 4-8 4zM4 9v7l8 4 8-4V9M12 13v7',
   shaft: 'M4 8l8-4 8 4-8 4zM9 7.5l3-1.5 3 1.5-3 1.5zM4 8v8l8 4 8-4V8',
   detail: 'M4 19l6-9 5 5 5-10',
+  topo: 'M2 18l6-7 4 4 4-8 6 11zM2 21h20',
+  pad: 'M3 13l9-4 9 4-9 4zM3 13v3l9 4 9-4v-3',
+  property: 'M4 5h16v14H4z',
   region: 'M4 5h16v14H4zM4 13l8-8M4 19L18 5M10 19l10-10',
   mask: 'M4 5h16v14H4z',
   cloud: 'M7 18a4 4 0 01-.5-8A5 5 0 0116 8.5a4 4 0 012 7.5 3 3 0 01-3 2z',
@@ -1591,6 +1604,7 @@ function renderProps(): void {
   const section = store.selected('section');
   const shaft = store.selected('shaft');
   const detail = store.selected('detail');
+  const topo = store.selected('topo');
   const kind = opening?.kind ?? slab?.kind ?? store.selection?.kind ?? 'level';
   const iconKind = kind === 'opening' || kind === 'slab' ? 'level' : kind;
   $('props-icon').replaceChildren(icon(KIND_ICONS[iconKind]));
@@ -1608,6 +1622,8 @@ function renderProps(): void {
     ? memberProps(member)
     : footing
       ? footingProps(footing)
+      : topo
+        ? topoProps(topo)
       : detail
         ? detailProps(detail)
       : shaft
@@ -1724,6 +1740,19 @@ function toolProps(): { title: string; icon: keyof typeof KIND_ICONS; rows: HTML
         }),
         note(`${mm(typeThickness(type))} mm thick, in ${type.layers.length} layer${type.layers.length === 1 ? '' : 's'}.`),
         linkButton('Edit type…', () => openAssemblyEditor(store, status, type.id)),
+      ],
+    };
+  }
+  if (plan.tool === 'topo') {
+    return {
+      title: 'New toposurface',
+      icon: 'topo',
+      rows: [
+        mmField('Height of the next point', topoTool.elevation, -500000, (v) => {
+          topoTool.elevation = v;
+          renderProps();
+        }),
+        note('Click points on the ground in the plan. Each takes this height when it is clicked, so change it between clicks. Enter or double-click finishes.'),
       ],
     };
   }
@@ -1861,6 +1890,17 @@ function checkField(label: string, value: boolean, apply: (value: boolean) => vo
   return row;
 }
 
+function topoProps(x: Topo): HTMLElement[] {
+  const edit = editor('topo', x.id);
+  const low = Math.min(...x.heights);
+  const high = Math.max(...x.heights);
+  return [
+    ...x.points.map((_, i) => mmField(`Point ${i + 1} height`, x.heights[i] ?? 0, -500000, (v) => edit((t) => (t.heights[i] = v)))),
+    note(`${x.points.length} points, from ${mm(low)} to ${mm(high)} mm above the level. Drag a point in the plan to move it; its height is set here.`),
+    deleteButton('Delete toposurface'),
+  ];
+}
+
 function detailProps(x: Detail): HTMLElement[] {
   const edit = editor('detail', x.id);
   const rows: HTMLElement[] = [];
@@ -1869,7 +1909,7 @@ function detailProps(x: Detail): HTMLElement[] {
   } else if (x.shape === 'region') {
     rows.push(selectField('Fill pattern', [['hatch', 'Diagonal hatch'], ['cross', 'Crosshatch'], ['solid', 'Solid fill']], x.pattern ?? 'hatch', (v) => edit((d) => (d.pattern = v))));
   }
-  const what = { line: 'A detail line', region: 'A filled region', mask: 'A masking region', cloud: 'A revision cloud' }[x.shape];
+  const what = { line: 'A detail line', region: 'A filled region', mask: 'A masking region', cloud: 'A revision cloud', property: 'A property line around a plot', callout: 'A callout' }[x.shape];
   const size = x.shape === 'line' ? '' : ` of ${polygonArea(x.points).toFixed(2)} m²`;
   rows.push(note(`${what}${size}. It is drafting on this level's plan: it is not in the 3D view, the schedules or the IFC export. Drag its corners to reshape it.`), deleteButton('Delete'));
   return rows;
@@ -1958,6 +1998,7 @@ function renderCounts(): void {
     [p.extrusions.length, 'extrusions'],
     [p.shafts.length, 'shaft openings'],
     [p.details.length, 'drafting items'],
+    [p.topos.length, 'toposurfaces'],
     [p.sections.length, 'sections'],
     [p.railings.length, 'railings'],
     [p.ramps.length, 'ramps'],

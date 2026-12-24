@@ -5,7 +5,7 @@
 //! line of facts beside it saying whose it is and how to shade it. Triangles
 //! wind counter-clockwise seen from outside.
 
-use crate::geometry::{component_parts, offset_polygon, roof_faces, stair_steps, wall_centre};
+use crate::geometry::{component_parts, delaunay, offset_polygon, roof_faces, stair_steps, wall_centre};
 use crate::model::{Kind, Point, Project, Sel, Wall};
 use serde::Serialize;
 
@@ -336,7 +336,7 @@ pub fn scene(project: &Project) -> Scene {
         }
         let start = b.mark();
         let role = match slab.kind.as_str() {
-            "floor" => "floor",
+            "floor" | "pad" => "floor",
             "ceiling" => "ceiling",
             _ => "roof",
         };
@@ -347,7 +347,12 @@ pub fn scene(project: &Project) -> Scene {
             }
         } else {
             // A floor's top is at the level; a roof sits on the level's walls; a ceiling hangs below them.
-            let (y0, y1) = match role {
+            let (y0, y1) = match slab.kind.as_str() {
+                // A building pad sits at its offset from the level.
+                "pad" => {
+                    let top = level.elevation + slab.height.unwrap_or(0.0);
+                    (top - slab.thickness, top)
+                }
                 "floor" => (level.elevation - slab.thickness, level.elevation),
                 "ceiling" => {
                     let under = level.elevation + slab.height.unwrap_or(level.height - 0.3);
@@ -360,6 +365,18 @@ pub fn scene(project: &Project) -> Scene {
             b.prism_with_holes(&outline, &p.slab_holes(slab), y0, y1);
         }
         b.item(start, Kind::Slab, &slab.id, &slab.level_id, role, true);
+    }
+
+    for t in &p.topos {
+        let Some(level) = p.level(&t.level_id) else { continue };
+        let start = b.mark();
+        let at = |i: usize| [t.points[i].x, level.elevation + t.heights.get(i).copied().unwrap_or(0.0), t.points[i].y];
+        for [i, j, k] in delaunay(&t.points) {
+            // Seen from above and from below.
+            b.tri(at(i), at(k), at(j));
+            b.tri(at(i), at(j), at(k));
+        }
+        b.item(start, Kind::Topo, &t.id, &t.level_id, "topo", true);
     }
 
     for c in &p.columns {

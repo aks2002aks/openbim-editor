@@ -13,13 +13,13 @@ export const CATEGORIES: [id: string, name: string][] = [
   ['wall', 'Walls'], ['door', 'Doors'], ['window', 'Windows'], ['floor', 'Floors'], ['roof', 'Roofs'],
   ['ceiling', 'Ceilings'], ['room', 'Rooms'], ['column', 'Columns'], ['stair', 'Stairs'], ['railing', 'Railings'],
   ['ramp', 'Ramps'], ['component', 'Components'], ['structure', 'Beams and footings'], ['services', 'Ducts and pipes'],
-  ['extrusion', 'Extrusions'], ['shaft', 'Shaft openings'], ['detail', 'Detail lines and regions'], ['grid', 'Grids'], ['section', 'Sections'], ['dimension', 'Dimensions'],
+  ['extrusion', 'Extrusions'], ['shaft', 'Shaft openings'], ['topo', 'Toposurfaces'], ['pad', 'Building pads'], ['detail', 'Detail lines and regions'], ['grid', 'Grids'], ['section', 'Sections'], ['dimension', 'Dimensions'],
   ['text', 'Text'], ['tag', 'Tags'], ['underlay', 'Level below'],
 ];
 /** The categories that have something to show in 3D. */
 export const CATEGORIES_3D = new Set([
   'wall', 'door', 'window', 'floor', 'roof', 'ceiling', 'column', 'stair', 'railing', 'ramp', 'component',
-  'structure', 'services', 'extrusion',
+  'structure', 'services', 'extrusion', 'topo',
 ]);
 
 const STORAGE_KEY = 'web-bim-editor.view';

@@ -14,6 +14,8 @@ use serde::Serialize;
 pub enum Draw {
     /// A boundary: `kind` is "floor", "room", "roof", "ceiling", "extrusion", "void" or "shaft".
     Area { id: String, kind: String, points: Vec<Point> },
+    /// A toposurface: its points, the height of each, and the triangles that join them.
+    Topo { id: String, points: Vec<Point>, heights: Vec<f64>, triangles: Vec<[usize; 3]> },
     /// Drafting: `shape` is "line", "region", "mask" or "cloud"; `style` is the line style or the fill pattern.
     Detail { id: String, shape: String, points: Vec<Point>, style: String },
     /// A wall of the level below, shown faintly for reference.
@@ -65,6 +67,11 @@ fn to_segment(p: Point, a: Point, b: Point) -> f64 {
     p.distance(Point::new(a.x + t * dx, a.y + t * dy))
 }
 
+/// Whether a plan point is over a toposurface.
+fn on_topo(t: &crate::model::Topo, p: Point) -> bool {
+    crate::geometry::delaunay(&t.points).iter().any(|k| in_polygon(p, &[t.points[k[0]], t.points[k[1]], t.points[k[2]]]))
+}
+
 /// A wall's body: the ends of its centre line.
 fn body(wall: &Wall) -> (Point, Point) {
     let (ax, ay, bx, by) = wall_centre(wall);
@@ -84,6 +91,9 @@ impl Project {
         let mut out = vec![];
         let area = |id: &str, kind: &str, points: &[Point]| Draw::Area { id: id.into(), kind: kind.into(), points: points.to_vec() };
 
+        for t in self.topos.iter().filter(|t| here(&t.level_id)) {
+            out.push(Draw::Topo { id: t.id.clone(), points: t.points.clone(), heights: t.heights.clone(), triangles: crate::geometry::delaunay(&t.points) });
+        }
         out.extend(self.slabs.iter().filter(|s| here(&s.level_id) && s.kind == "floor").map(|s| area(&s.id, "floor", &s.points)));
         out.extend(self.rooms.iter().filter(|r| here(&r.level_id)).map(|r| area(&r.id, "room", &r.points)));
 
@@ -245,6 +255,7 @@ impl Project {
             Kind::Room => self.rooms.iter().find(|r| r.id == sel.id).is_some_and(|r| in_polygon(p, &r.points)),
             Kind::Extrusion => self.extrusions.iter().find(|e| e.id == sel.id).is_some_and(|e| in_polygon(p, &e.points)),
             Kind::Shaft => self.shafts.iter().find(|e| e.id == sel.id).is_some_and(|e| in_polygon(p, &e.points)),
+            Kind::Topo => self.topos.iter().find(|e| e.id == sel.id).is_some_and(|e| on_topo(e, p)),
             Kind::Detail => self.details.iter().find(|e| e.id == sel.id).is_some_and(|e| e.shape != "line" && in_polygon(p, &e.points)),
             _ => false,
         }
@@ -351,6 +362,8 @@ impl Project {
         under.extend(self.extrusions.iter().filter(|e| here(&e.level_id) && in_polygon(p, &e.points)).map(|e| Sel::new(Kind::Extrusion, &e.id)));
         under.extend(self.rooms.iter().filter(|r| here(&r.level_id) && in_polygon(p, &r.points)).map(|r| Sel::new(Kind::Room, &r.id)));
         under.extend(self.slabs.iter().filter(|s| here(&s.level_id) && in_polygon(p, &s.points)).map(|s| Sel::new(Kind::Slab, &s.id)));
+        // The ground is under everything else.
+        under.extend(self.topos.iter().filter(|t| here(&t.level_id) && on_topo(t, p)).map(|t| Sel::new(Kind::Topo, &t.id)));
         if under.is_empty() {
             return None;
         }
@@ -362,7 +375,7 @@ impl Project {
     pub fn everything(&self, level: &str) -> Vec<Sel> {
         let kinds = [
             Kind::Wall, Kind::Slab, Kind::Column, Kind::Component, Kind::Stair, Kind::Room, Kind::Railing, Kind::Ramp,
-            Kind::Dimension, Kind::Text, Kind::Tag, Kind::Member, Kind::Footing, Kind::Extrusion, Kind::Shaft, Kind::Detail,
+            Kind::Dimension, Kind::Text, Kind::Tag, Kind::Member, Kind::Footing, Kind::Extrusion, Kind::Shaft, Kind::Detail, Kind::Topo,
         ];
         let mut out: Vec<Sel> = kinds.iter().flat_map(|&k| self.list(k).ids(Some(level)).into_iter().map(move |id| Sel::new(k, id))).collect();
         out.extend(
