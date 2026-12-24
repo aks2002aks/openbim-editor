@@ -1242,6 +1242,43 @@ export function openViewTemplates(view: ViewSettings, say: Say): void {
 }
 
 /**
+ * One hot day, an hour at a time, for a building taken as one zone. `loss` is what it loses for each kelvin
+ * (W/K), `capacity` the heat its weight stores (J/K), `people` the gains inside by day (W), `sun` what a
+ * square metre of glass facing the sun lets in (W/m²), and each window its glass area and the way its outside
+ * faces on the plan (east +x, south +y). Returns for each hour the outside temperature, the sun through the
+ * glass, the cooling needed to hold 24 °C, and the temperature inside if it is left alone. Exported for the checks.
+ */
+export function summerDay(b: { loss: number; capacity: number; peakOutside: number; people: number; sun: number; windows: { area: number; nx: number; ny: number }[] }): { outside: number[]; sun: number[]; load: number[]; free: number[] } {
+  const hours = [...Array(24).keys()];
+  // The air: 10 K between its coolest at 03:00 and its peak at 15:00.
+  const outside = hours.map((h) => b.peakOutside - 5 + 5 * Math.cos(((h - 15) * Math.PI) / 12));
+  // The sun: up from 06:00 to 18:00, from the east through the south to the west, strongest at noon; a little
+  // comes from the sky to every window whichever way it faces.
+  const sun = hours.map((h) => {
+    if (h <= 6 || h >= 18) return 0;
+    const turn = ((h - 6) * Math.PI) / 12;
+    const [sx, sy, high] = [Math.cos(turn), Math.sin(turn), Math.sin(turn)];
+    return b.windows.reduce((t, w) => t + w.area * b.sun * (Math.max(0, w.nx * sx + w.ny * sy) * (0.4 + 0.6 * high) + 0.15 * high), 0) / 1.15;
+  });
+  const gains = hours.map((h) => sun[h] + b.people * (h >= 8 && h < 18 ? 1 : 0.2));
+  const load = hours.map((h) => Math.max(0, b.loss * (outside[h] - 24) + gains[h]));
+  // Left alone: its weight warms and cools by what comes in less what leaves. Days are repeated until they agree.
+  let inside = outside.reduce((a, c) => a + c, 0) / 24;
+  const free: number[] = Array(24).fill(inside);
+  const k = b.capacity > 0 ? 3600 / b.capacity : 0;
+  for (let d = 0; d < 60; d++) {
+    const before = inside;
+    for (const h of hours) {
+      // Stable at any step: the hour's loss is taken at the temperature it ends at.
+      inside = b.capacity > 0 ? (inside + k * (b.loss * outside[h] + gains[h])) / (1 + k * b.loss) : outside[h] + (b.loss > 0 ? gains[h] / b.loss : 0);
+      free[h] = inside;
+    }
+    if (Math.abs(inside - before) < 0.001) break;
+  }
+  return { outside, sun, load, free };
+}
+
+/**
  * Energy: a steady-state estimate of the heat that passes through the
  * building's fabric, from the areas in the model and the conductivity of
  * its materials, with ventilation; and for summer, a peak cooling load with
@@ -1253,6 +1290,7 @@ export function openEnergy(store: Store): void {
   const inputs = { difference: 15, degreeDays: 1000, window: 2.8, door: 2.0, airChanges: 0.5, summer: 8, sun: 500, glazing: 0.6, people: 10 };
   const results = el('div', { class: 'table' });
   const summerResults = el('div', { class: 'table' });
+  const dayResults = el('div', { class: 'table' });
   const number = (label: string, key: keyof typeof inputs, step: string) => {
     const input = el('input', { type: 'number', value: String(inputs[key]), step, min: '0' });
     input.style.width = '6em';
@@ -1270,6 +1308,9 @@ export function openEnergy(store: Store): void {
     el('p', { class: 'note', textContent: 'A peak cooling estimate: heat through the fabric at the summer difference, sun through each window by the way its wall faces (most to the south and west in the northern half of the world; north is up the plan), and heat from people and equipment by floor area. Daylight is an average daylight factor for each room from the glass in the walls round it; 2% or more reads as daylit.' }),
     el('div', { class: 'row' }, number('Summer outside to inside (K)', 'summer', '1'), number('Sun on a south window (W/m²)', 'sun', '50'), number('Glass lets through (0 to 1)', 'glazing', '0.05'), number('People and equipment (W/m²)', 'people', '1')),
     summerResults,
+    el('h4', { textContent: 'A summer day, hour by hour' }),
+    el('p', { class: 'note', textContent: 'The same building through one hot day, an hour at a time: the outside air swinging 10 K below its peak, the sun moving from east through south to west across each window, people in by day, and the weight of the walls and floors taking up heat and giving it back. It is one zone for the whole building, on a repeating day: a study of when it gets hot and how much the mass helps, not a weather-file simulation.' }),
+    dayResults,
   );
 
   function run(): void {
@@ -1322,8 +1363,11 @@ export function openEnergy(store: Store): void {
     const factor = (m: { category: string; density: number }) =>
       /concrete|screed/i.test(m.category) ? 320 : /masonry|brick|block/i.test(m.category) ? 240 : /metal|steel/i.test(m.category) ? 12000 : /wood|timber/i.test(m.category) ? 110 : /glass/i.test(m.category) ? 3600 : /insul/i.test(m.category) ? 60 : m.density * 0.12;
     let carbon = 0;
+    // The weight of the fabric, for the heat it stores.
+    let heavy = 0;
     const embodied = (materialId: string | undefined, cubicMetres: number) => {
       const m = p.materials.find((x) => x.id === materialId);
+      if (m) heavy += (m.density || 0) * cubicMetres;
       if (m) carbon += factor(m) * cubicMetres;
     };
     for (const wall of p.walls.filter((w) => !w.curtain)) {
@@ -1362,6 +1406,36 @@ export function openEnergy(store: Store): void {
     const internal = floorArea * inputs.people;
     const fabricGain = (total + ventilation) * inputs.summer;
     const cooling = fabricGain + solar + internal;
+    // The day, hour by hour. Inside is held at 24 degrees for the load; left alone for the free-running temperature.
+    const day = summerDay({
+      loss: total + ventilation,
+      // Half the fabric's weight takes part, at 900 J/kgK; the air and furniture add a little for each square metre.
+      capacity: heavy * 0.5 * 900 + floorArea * 50_000,
+      peakOutside: 24 + inputs.summer,
+      people: internal,
+      windows: p.walls.flatMap((wall) => {
+        const len = Math.hypot(wall.bx - wall.ax, wall.by - wall.ay) || 1;
+        const glassOf = wall.curtain ? len * wall.height : p.openings.filter((o) => o.wallId === wall.id && o.kind === 'window').reduce((t, o) => t + o.width * o.height, 0);
+        // Its outside is to the left as drawn; east is +x and south is +y on the plan.
+        return glassOf > 0 ? [{ area: glassOf, nx: (wall.by - wall.ay) / len, ny: -(wall.bx - wall.ax) / len }] : [];
+      }),
+      sun: inputs.sun * inputs.glazing,
+    });
+    if (groups.size && floorArea > 0) {
+      const t = el('table');
+      t.createTHead().append(el('tr', {}, ...['Hour', 'Outside (°C)', 'Sun through the glass (W)', 'Cooling to hold 24 °C (W)', 'Inside, left alone (°C)'].map((h, i) => el('th', { textContent: h, class: i ? '' : 'text' }))));
+      const tb = t.createTBody();
+      for (let h = 0; h < 24; h += 3) {
+        tb.append(el('tr', {}, el('td', { class: 'text', textContent: `${String(h).padStart(2, '0')}:00` }), el('td', { textContent: day.outside[h].toFixed(1) }), el('td', { textContent: day.sun[h].toFixed(0) }), el('td', { textContent: day.load[h].toFixed(0) }), el('td', { textContent: day.free[h].toFixed(1) })));
+      }
+      const peakLoad = Math.max(...day.load);
+      const peakFree = Math.max(...day.free);
+      const at = (list: number[], v: number) => `${String(list.indexOf(v)).padStart(2, '0')}:00`;
+      dayResults.replaceChildren(
+        t,
+        el('p', { class: 'note', textContent: `Cooling peaks at ${peakLoad.toFixed(0)} W at ${at(day.load, peakLoad)} and takes ${(day.load.reduce((a, b) => a + b, 0) / 1000).toFixed(1)} kWh over the day. Left alone, the inside swings between ${Math.min(...day.free).toFixed(1)} and ${peakFree.toFixed(1)} °C, hottest at ${at(day.free, peakFree)}; the outside peaks at ${(24 + inputs.summer).toFixed(0)} °C at 15:00.` }),
+      );
+    } else dayResults.replaceChildren(el('div', { class: 'empty', textContent: 'Needs walls or roofs, and rooms or floors, to run.' }));
     // Daylight: for each room, the glass in the walls along its edge, against all its surfaces.
     const onEdge = (pts: { x: number; y: number }[], x: number, y: number) =>
       pts.some((a, i) => {
