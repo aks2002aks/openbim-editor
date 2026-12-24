@@ -280,6 +280,30 @@ mod tests {
     }
 
     #[test]
+    fn a_curved_wall_comes_back_curved() {
+        let source = bim_core::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"g","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"c","levelId":"g","ax":0,"ay":0,"bx":6,"by":0,"thickness":0.2,"height":3,"bulge":1.5,"unjoined":"both"},{"id":"d","levelId":"g","ax":0,"ay":8,"bx":6,"by":8,"thickness":0.2,"height":3,"bulge":-1,"unjoined":"both"}]}"#,
+        )
+        .unwrap();
+        let made: serde_json::Value = serde_json::from_str(&import_ifc(&bim_core::ifc::to_ifc(&source, "2026-01-01T00:00:00", 1), "Back").unwrap()).unwrap();
+        assert_eq!(made["left"], serde_json::json!({}), "{}", made["made"]);
+        let back = bim_core::parse::parse_project(&made["project"].to_string()).unwrap();
+        assert_eq!(back.walls.len(), 2);
+        // Each is on the same arc as the wall it came from: the middles of the two arcs agree.
+        for original in &source.walls {
+            let middle = |w: &bim_core::model::Wall| {
+                let arc = bim_core::geometry::wall_arc(w).expect("curved");
+                arc[arc.len() / 2]
+            };
+            let m = middle(original);
+            let found = back.walls.iter().map(|w| middle(w).distance(m)).fold(f64::MAX, f64::min);
+            assert!(found < 0.03, "{found}");
+        }
+        assert!(back.walls.iter().all(|w| (w.thickness - 0.2).abs() < 0.005 && (w.height - 3.0).abs() < 1e-6));
+    }
+
+    #[test]
     fn an_export_comes_back_as_the_elements_it_was_made_from() {
         let made: serde_json::Value = serde_json::from_str(&import_ifc(&sample(), "Back").unwrap()).unwrap();
         assert_eq!(made["made"], serde_json::json!({ "levels": 1, "walls": 4, "doors": 1, "windows": 0, "slabs": 1, "shafts": 0, "roofs": 0, "stairs": 0, "ramps": 0, "railings": 0, "footings": 0, "beams": 0, "columns": 0, "wallTypes": 1, "names": 6 }));

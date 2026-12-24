@@ -29,6 +29,8 @@ struct WallFit {
     height: f64,
     /// Whether each end was moved onto another wall's line, and so joins it.
     joined: [bool; 2],
+    /// For a curved wall: how far the middle of its arc stands off the line between its ends, to its left.
+    bulge: Option<f64>,
 }
 
 fn range(values: impl Iterator<Item = f64>) -> (f64, f64) {
@@ -77,7 +79,77 @@ fn fit_wall(points: &[P3]) -> Option<WallFit> {
     }
     let vm = (v0 + v1) / 2.0;
     let at = |u: f64| (u * dx - vm * dy, u * dy + vm * dx);
-    Some(WallFit { a: at(u0), b: at(u1), thickness, base: z0, height, joined: [false, false] })
+    Some(WallFit { a: at(u0), b: at(u1), thickness, base: z0, height, joined: [false, false], bulge: None })
+}
+
+/// The centre of the circle that best passes through points in plan; exact where they are on one circle.
+fn circle_centre(points: &[P3]) -> Option<(f64, f64)> {
+    let n = points.len() as f64;
+    let (mx, my) = (points.iter().map(|p| p[0]).sum::<f64>() / n, points.iter().map(|p| p[1]).sum::<f64>() / n);
+    let (mut sxx, mut sxy, mut syy, mut sxz, mut syz) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    for p in points {
+        let (x, y) = (p[0] - mx, p[1] - my);
+        let z = x * x + y * y;
+        sxx += x * x;
+        sxy += x * y;
+        syy += y * y;
+        sxz += x * z;
+        syz += y * z;
+    }
+    let det = sxx * syy - sxy * sxy;
+    (det.abs() > 1e-9).then(|| (mx + (sxz * syy - syz * sxy) / det / 2.0, my + (syz * sxx - sxz * sxy) / det / 2.0))
+}
+
+/// A curved wall from its shape: the circle its faces lie on, and the stretch of it they cover. None if its
+/// corners are not on two circles about one centre, a wall's thickness apart.
+fn fit_curved_wall(all: &[P3]) -> Option<WallFit> {
+    let (z0, z1) = range(all.iter().map(|p| p[2]));
+    // Each corner once, in plan: a corner is shared by many triangles, and would count for more than its share.
+    let mut seen = std::collections::BTreeSet::new();
+    let points: Vec<P3> = all.iter().filter(|p| seen.insert(((p[0] * 1e4).round() as i64, (p[1] * 1e4).round() as i64))).map(|p| [p[0], p[1], 0.0]).collect();
+    let points = &points[..];
+    let n = points.len() as f64;
+    if points.len() < 6 {
+        return None;
+    }
+    // The circle through all its corners is a first guess at the centre; its corners are on two circles, so
+    // the circle through those of the outer face alone then gives the centre truly.
+    let (mut cx, mut cy) = circle_centre(points)?;
+    for _ in 0..3 {
+        let radii: Vec<f64> = points.iter().map(|p| (p[0] - cx).hypot(p[1] - cy)).collect();
+        let (lo, hi) = range(radii.iter().copied());
+        let outer: Vec<P3> = points.iter().zip(&radii).filter(|(_, r)| **r > (lo + hi) / 2.0).map(|(p, _)| *p).collect();
+        if outer.len() < 3 {
+            return None;
+        }
+        (cx, cy) = circle_centre(&outer)?;
+    }
+    let radius = |p: &P3| (p[0] - cx).hypot(p[1] - cy);
+    let (inner, outer) = range(points.iter().map(radius));
+    let (thickness, middle) = (outer - inner, (inner + outer) / 2.0);
+    // Its corners are on its two faces, which are circles about the one centre.
+    let on_a_face = points.iter().filter(|p| (radius(p) - inner).abs() < 0.004 || (radius(p) - outer).abs() < 0.004).count();
+    if thickness < 0.02 || thickness > 1.0 || middle < thickness || z1 - z0 < 0.1 || (on_a_face as f64) < 0.95 * n {
+        return None;
+    }
+    // The stretch of the circle it covers: all the way round but for the widest gap between its corners.
+    let mut angles: Vec<f64> = points.iter().map(|p| (p[1] - cy).atan2(p[0] - cx)).collect();
+    angles.sort_by(f64::total_cmp);
+    angles.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    let k = angles.len();
+    let (gap, after) = (0..k).map(|i| (if i + 1 < k { angles[i + 1] - angles[i] } else { angles[0] + std::f64::consts::TAU - angles[i] }, i)).fold((0.0, 0), |best, g| if g.0 > best.0 { g } else { best });
+    let sweep = std::f64::consts::TAU - gap;
+    if !(0.1..=5.5).contains(&sweep) {
+        return None;
+    }
+    let from = angles[(after + 1) % k];
+    let on = |t: f64| (cx + middle * t.cos(), cy + middle * t.sin());
+    let (a, b, m) = (on(from), on(from + sweep), on(from + sweep / 2.0));
+    let chord = (b.0 - a.0).hypot(b.1 - a.1);
+    // To the left of the way from a to b: the side its exterior is on.
+    let left = ((b.1 - a.1) / chord, -(b.0 - a.0) / chord);
+    let bulge = (m.0 - (a.0 + b.0) / 2.0) * left.0 + (m.1 - (a.1 + b.1) / 2.0) * left.1;
+    Some(WallFit { a, b, thickness, base: z0, height: z1 - z0, joined: [true, true], bulge: Some(bulge) })
 }
 
 /// Where walls meet, their bodies overlap or stop at each other's faces: move each such end onto the other
@@ -354,13 +426,18 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
     let mut walls: Vec<WallFit> = vec![];
     // For each wall made, the element of the file it came from.
     let mut wall_source: Vec<&Element> = vec![];
+    // Curved walls are kept apart until the straight ones have been joined at their corners.
+    let mut curved: Vec<(WallFit, &Element)> = vec![];
     for e in elements.iter().filter(|e| matches!(e.kind.as_str(), "IFCWALL" | "IFCWALLSTANDARDCASE")) {
         match fit_wall(&e.points) {
             Some(w) => {
                 walls.push(w);
                 wall_source.push(e);
             }
-            None => leave(&e.kind),
+            None => match fit_curved_wall(&e.points) {
+                Some(w) => curved.push((w, e)),
+                None => leave(&e.kind),
+            },
         }
     }
     // The names the file gives its elements, kept as a text parameter on each.
@@ -371,6 +448,10 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
         }
     };
     join_walls(&mut walls);
+    for (w, e) in curved {
+        walls.push(w);
+        wall_source.push(e);
+    }
     let mut slabs: Vec<(Vec<(f64, f64)>, f64, f64, Vec<Vec<(f64, f64)>>)> = vec![];
     let mut slab_source: Vec<&Element> = vec![];
     for e in elements.iter().filter(|e| e.kind == "IFCSLAB") {
@@ -451,6 +532,9 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
             let offset = round(w.base - levels[level]);
             if offset.abs() > 1e-4 {
                 v["baseOffset"] = offset.into();
+            }
+            if let Some(bulge) = w.bulge {
+                v["bulge"] = round(bulge).into();
             }
             // An end that meets no other wall stops where its body does.
             match w.joined {
