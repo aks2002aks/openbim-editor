@@ -15,6 +15,17 @@ impl Project {
         }
     }
 
+    /// The name of an element's type or family, where it has one.
+    pub fn type_name(&self, sel: &Sel) -> Option<String> {
+        match sel.kind {
+            Kind::Wall => self.wall(&sel.id).and_then(|w| if w.curtain.is_some() { Some("Curtain wall".into()) } else { self.assembly("wall", w.type_id.as_deref()).map(|t| t.name.clone()) }),
+            Kind::Opening => self.openings.iter().find(|o| o.id == sel.id).and_then(|o| self.opening_type(&o.kind, o.type_id.as_deref())).map(|t| t.name.clone()),
+            Kind::Slab => self.slabs.iter().find(|s| s.id == sel.id).and_then(|s| self.assembly("floor", Some(s.type_id.as_deref()?))).map(|t| t.name.clone()),
+            Kind::Component => self.components.iter().find(|c| c.id == sel.id).and_then(|c| self.family_info(&c.family)).map(|f| f.name),
+            _ => None,
+        }
+    }
+
     /// The element with an id, whatever kind it is.
     pub fn find(&self, id: &str) -> Option<Sel> {
         use Kind::*;

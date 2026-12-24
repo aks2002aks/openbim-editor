@@ -45,7 +45,7 @@ pub enum Draw {
     /// An angular one has its corner at a, its arc `radius` out, from `start` through `sweep` radians.
     #[serde(rename_all = "camelCase")]
     Dimension { id: String, ax: f64, ay: f64, bx: f64, by: f64, px: f64, py: f64, qx: f64, qy: f64, millimetres: f64, kind: String, text: String, radius: f64, start: f64, sweep: f64 },
-    Text { id: String, x: f64, y: f64, text: String, size: f64, leader: Option<Point> },
+    Text { id: String, x: f64, y: f64, text: String, size: f64, leader: Option<Point>, bold: bool, italic: bool },
     /// A tag: where it is, what it says, and the point its leader goes to.
     Tag { id: String, x: f64, y: f64, label: String, tx: f64, ty: f64 },
 }
@@ -83,6 +83,12 @@ fn topo_height(t: &crate::model::Topo, p: Point) -> Option<f64> {
         let w = 1.0 - u - v;
         (u >= -1e-9 && v >= -1e-9 && w >= -1e-9).then(|| u * t.heights[k[0]] + v * t.heights[k[1]] + w * t.heights[k[2]])
     })
+}
+
+/// The boundary of anything that has one, read from its record.
+#[derive(serde::Deserialize)]
+struct AreaOf {
+    points: Vec<Point>,
 }
 
 /// Whether a plan point is over a toposurface.
@@ -225,6 +231,9 @@ impl Project {
             let sweep = d.sweep.unwrap_or(0.0);
             let text = match kind {
                 "radial" => format!("R {millimetres}"),
+                "diameter" => format!("⌀ {}", millimetres * 2.0),
+                // Where the point is: east and north of the origin, in millimetres.
+                "coord" => format!("E {} N {}", (d.ax * 1000.0).round(), (-d.ay * 1000.0).round()),
                 "angular" => format!("{}°", (sweep.abs() * 10.0).round() / 10.0),
                 // The height at the point: the level's, plus the ground's if a toposurface is under it.
                 "spot" => {
@@ -242,10 +251,17 @@ impl Project {
             });
         }
         for t in self.texts.iter().filter(|t| here(&t.level_id)) {
-            out.push(Draw::Text { id: t.id.clone(), x: t.x, y: t.y, text: t.text.clone(), size: t.size, leader: t.leader });
+            out.push(Draw::Text { id: t.id.clone(), x: t.x, y: t.y, text: t.text.clone(), size: t.size, leader: t.leader, bold: t.bold == Some(true), italic: t.italic == Some(true) });
         }
         for tag in self.tags.iter().filter(|t| here(&t.level_id)) {
-            if let (Some(label), Some(at)) = (self.label(&tag.target), self.anchor(&tag.target)) {
+            if let (Some(name), Some(at)) = (self.label(&tag.target), self.anchor(&tag.target)) {
+                // A tag reads the element's name unless it is set to read something else about it.
+                let label = match tag.show.as_deref() {
+                    Some("type") => self.type_name(&tag.target).unwrap_or(name),
+                    Some("material") => self.element_material(&tag.target).map_or(name, |m| m.name.clone()),
+                    Some("area") => self.list(tag.target.kind).json(&tag.target.id).and_then(|j| serde_json::from_str::<AreaOf>(&j).ok()).map_or(name, |a| format!("{:.1} m²", polygon_area(&a.points))),
+                    _ => name,
+                };
                 out.push(Draw::Tag { id: tag.id.clone(), x: tag.x, y: tag.y, label, tx: at.x, ty: at.y });
             }
         }
@@ -608,5 +624,15 @@ mod tests {
         let texts: Vec<String> = e.project.plan(&level).into_iter().filter_map(|d| if let Draw::Dimension { text, .. } = d { Some(text) } else { None }).collect();
         // Straight, the longer of across and down, the radius, the angle, and the ground's height.
         assert_eq!(texts, ["5000", "4000", "R 5000", "90°", "+500"]);
+        e.add_dimension_of(&level, "diameter", a, b, None).unwrap();
+        e.add_dimension_of(&level, "coord", Point::new(1.5, -2.0), Point::new(2.0, -2.5), None).unwrap();
+        let wall = e.add_wall(&level, Point::new(0.0, 8.0), Point::new(4.0, 8.0), None);
+        let tag = e.add_tag(&level, crate::model::Sel::new(crate::model::Kind::Wall, &wall), Point::new(1.0, 7.0));
+        e.project.tags.iter_mut().find(|t| t.id == tag).unwrap().show = Some("type".into());
+        let drawn = e.project.plan(&level);
+        let texts: Vec<&str> = drawn.iter().filter_map(|d| if let Draw::Dimension { text, .. } = d { Some(text.as_str()) } else { None }).collect();
+        assert_eq!(&texts[5..], ["⌀ 10000", "E 1500 N 2000"]);
+        let label = drawn.iter().find_map(|d| if let Draw::Tag { label, .. } = d { Some(label.clone()) } else { None }).unwrap();
+        assert_eq!(Some(label), e.project.type_name(&crate::model::Sel::new(crate::model::Kind::Wall, &wall)));
     }
 }

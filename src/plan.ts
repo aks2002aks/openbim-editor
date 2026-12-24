@@ -10,28 +10,28 @@ import { allFamilies, OpeningKind, Part, Point, Selection, SlabKind, Store } fro
 import { fillLegend, fillValue, planCategory, selectionCategory, ViewSettings } from './visibility';
 
 /** Tools that draw from one point to another. */
-type LineTool = 'mirroraxis' | 'dimlinear' | 'dimradial' | 'measure' | 'wall' | 'curtain' | 'stair' | 'grid' | 'dimension' | 'railing' | 'ramp' | 'beam' | 'duct' | 'pipe' | 'tray' | 'conduit' | 'section';
+type LineTool = 'mirroraxis' | 'dimlinear' | 'dimradial' | 'dimdiameter' | 'measure' | 'wall' | 'curtain' | 'stair' | 'grid' | 'dimension' | 'railing' | 'ramp' | 'beam' | 'duct' | 'pipe' | 'tray' | 'conduit' | 'section';
 /** Tools that act on walls already drawn. */
 type WallTool = 'split' | 'trim' | 'align';
 /** Tools that draw a closed boundary. */
 type AreaTool = SlabKind | 'room' | 'extrusion' | 'shaft' | 'beamsystem' | 'topo' | 'dimangular' | DetailTool;
 /** Tools that draft on the plan: a detail line, a filled region, a masking region, a revision cloud. */
-type DetailTool = 'detail' | 'region' | 'mask' | 'cloud' | 'property' | 'separator' | 'callout' | 'model' | 'refplane';
+type DetailTool = 'detail' | 'region' | 'mask' | 'cloud' | 'property' | 'separator' | 'callout' | 'model' | 'refplane' | 'north';
 /** Detail tools that draw an open run of lines, not a boundary. */
-const isOpenDetail = (tool: Tool): boolean => tool === 'detail' || tool === 'separator' || tool === 'model' || tool === 'refplane';
+const isOpenDetail = (tool: Tool): boolean => tool === 'detail' || tool === 'separator' || tool === 'model' || tool === 'refplane' || tool === 'north';
 /** The height the Toposurface tool gives the next point, in metres above the level. */
 export const topoTool = { elevation: 0 };
 /** How the Mirror and Radial array tools act: keep the originals when mirroring; how many round the centre, over what angle. */
 export const modifyTool = { copy: true, count: 6, degrees: 360 };
 /** Spacing of the beams the Beam system tool lays, in metres. */
 export const beamSystem = { spacing: 0.6 };
-const isDetail = (tool: Tool): tool is DetailTool => tool === 'detail' || tool === 'region' || tool === 'mask' || tool === 'cloud' || tool === 'property' || tool === 'separator' || tool === 'callout' || tool === 'model' || tool === 'refplane';
+const isDetail = (tool: Tool): tool is DetailTool => tool === 'detail' || tool === 'region' || tool === 'mask' || tool === 'cloud' || tool === 'property' || tool === 'separator' || tool === 'callout' || tool === 'model' || tool === 'refplane' || tool === 'north';
 export type Tool =
   | 'select' | LineTool | OpeningKind | AreaTool | WallTool
-  | 'column' | 'footing' | 'roomauto' | 'spot' | 'radial' | 'text' | 'tag' | 'component' | 'paint';
+  | 'column' | 'footing' | 'roomauto' | 'spot' | 'coord' | 'radial' | 'text' | 'tag' | 'component' | 'paint';
 
 const isLine = (tool: Tool): tool is LineTool =>
-  ['mirroraxis', 'dimlinear', 'dimradial', 'measure', 'wall', 'curtain', 'stair', 'grid', 'dimension', 'railing', 'ramp', 'beam', 'duct', 'pipe', 'tray', 'conduit', 'section'].includes(tool);
+  ['mirroraxis', 'dimlinear', 'dimradial', 'dimdiameter', 'measure', 'wall', 'curtain', 'stair', 'grid', 'dimension', 'railing', 'ramp', 'beam', 'duct', 'pipe', 'tray', 'conduit', 'section'].includes(tool);
 const isWallTool = (tool: Tool): tool is WallTool => tool === 'split' || tool === 'trim' || tool === 'align';
 const isOpening = (tool: Tool): tool is OpeningKind => tool === 'door' || tool === 'window';
 const isArea = (tool: Tool): tool is AreaTool =>
@@ -348,6 +348,7 @@ export class PlanView {
     else if (tool === 'dimension') this.store.addDimension(s.x, s.y, end.x, end.y);
     else if (tool === 'dimlinear') this.store.addDimensionOf('linear', s, end);
     else if (tool === 'dimradial') this.store.addDimensionOf('radial', s, end);
+    else if (tool === 'dimdiameter') this.store.addDimensionOf('diameter', s, end);
     else if (tool === 'beam' || tool === 'duct' || tool === 'pipe' || tool === 'tray' || tool === 'conduit') this.store.addMember(tool, s.x, s.y, end.x, end.y);
     else if (tool === 'section') this.store.addSection(s.x, s.y, end.x, end.y);
   }
@@ -414,10 +415,10 @@ export class PlanView {
       const made = this.store.arrayRadial(centre, modifyTool.count, modifyTool.degrees);
       this.setTool('select');
       this.onMessage(made ? `Made ${made} cop${made === 1 ? 'y' : 'ies'} round the centre.` : 'Select what to copy first, then click the centre.', !made);
-    } else if (tool === 'spot') {
-      // The height at the point, with its label up and to the right.
+    } else if (tool === 'spot' || tool === 'coord') {
+      // The height at the point (or where it is), with its label up and to the right.
       const p = this.snap(world, true, null);
-      this.store.addDimensionOf('spot', p, { x: p.x + 0.5, y: p.y - 0.5 });
+      this.store.addDimensionOf(tool, p, { x: p.x + 0.5, y: p.y - 0.5 });
     } else if (tool === 'roomauto') {
       try {
         this.store.addRoomAt(world.x, world.y);
@@ -507,7 +508,7 @@ export class PlanView {
       this.ghost = this.store.host(world, tool, Math.max(0.4, 24 / this.scale));
       this.cursor = world;
     } else if (isLine(tool)) this.cursor = this.snap(world, e.altKey);
-    else if (tool === 'roomauto' || tool === 'spot' || tool === 'radial') this.cursor = world;
+    else if (tool === 'roomauto' || tool === 'spot' || tool === 'coord' || tool === 'radial') this.cursor = world;
     else if (tool === 'column' || tool === 'footing' || tool === 'component') this.cursor = this.snap(world, true, null);
     else if (isArea(tool) && this.areaShape !== 'line') this.cursor = this.snap(world, true, null);
     else if (tool === 'text' || tool === 'tag' || tool === 'paint' || isWallTool(tool)) this.cursor = world;
@@ -793,9 +794,13 @@ export class PlanView {
         return this.dimension(item, lit);
       case 'text':
         if (item.leader) this.leader(item.x, item.y, item.leader, lit);
-        ctx.font = `${Math.max(6, item.size * this.scale)}px system-ui, sans-serif`;
+        ctx.font = `${item.italic ? 'italic ' : ''}${item.bold ? '700 ' : ''}${Math.max(6, item.size * this.scale)}px system-ui, sans-serif`;
         ctx.fillStyle = css(lit ? '--accent' : '--annotation');
-        ctx.fillText(item.text, ...this.toScreen(item.x, item.y));
+        {
+          // One line under another.
+          const [x, y] = this.toScreen(item.x, item.y);
+          item.text.split('\n').forEach((row, i) => ctx.fillText(row, x, y + i * Math.max(6, item.size * this.scale) * 1.3));
+        }
         return;
       case 'tag':
         return this.tag(item, lit);
@@ -1036,7 +1041,7 @@ export class PlanView {
     });
   }
 
-  private detail(shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator' | 'model' | 'refplane', points: Point[], style: string, lit: boolean): void {
+  private detail(shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator' | 'model' | 'refplane' | 'north', points: Point[], style: string, lit: boolean): void {
     const { ctx } = this;
     const screen = points.map((p) => this.toScreen(p.x, p.y));
     const trace = (closed: boolean) => {
@@ -1045,6 +1050,31 @@ export class PlanView {
       if (closed) ctx.closePath();
     };
     ctx.lineWidth = lit ? 2 : 1.25;
+    if (shape === 'north') {
+      // A north arrow: a circle at its foot, an arrow to its tip, and an N beyond.
+      const [[x0, y0], [x1, y1]] = [screen[0], screen[screen.length - 1]];
+      const len = Math.hypot(x1 - x0, y1 - y0) || 1;
+      const [ux, uy] = [(x1 - x0) / len, (y1 - y0) / len];
+      ctx.strokeStyle = ctx.fillStyle = css(lit ? '--accent' : '--text');
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.arc(x0, y0, len / 2, 0, Math.PI * 2);
+      ctx.moveTo(x0 - ux * len * 0.5, y0 - uy * len * 0.5);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x1 - ux * 14 - uy * 6, y1 - uy * 14 + ux * 6);
+      ctx.lineTo(x1 - ux * 14 + uy * 6, y1 - uy * 14 - ux * 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.font = '700 13px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('N', x1 + ux * 12, y1 + uy * 12 + 5);
+      ctx.textAlign = 'left';
+      return;
+    }
     if (shape === 'model' || shape === 'refplane') {
       // A model line is part of the building: heavier. A reference plane is a green dashed guide with its name.
       ctx.strokeStyle = ctx.fillStyle = css(lit ? '--accent' : shape === 'model' ? '--wall' : '--gridline');
@@ -1470,7 +1500,7 @@ export class PlanView {
     const { ctx } = this;
     const [ax, ay] = this.toScreen(d.ax, d.ay);
     const [bx, by] = this.toScreen(d.bx, d.by);
-    if (d.kind === 'angular' || d.kind === 'spot' || d.kind === 'radial') {
+    if (d.kind === 'angular' || d.kind === 'spot' || d.kind === 'coord' || d.kind === 'radial' || d.kind === 'diameter') {
       const colour = css(lit ? '--accent' : '--annotation');
       ctx.strokeStyle = ctx.fillStyle = colour;
       ctx.lineWidth = lit ? 1.5 : 1;
@@ -1492,7 +1522,7 @@ export class PlanView {
         const mid = start + sweep / 2;
         ctx.textAlign = 'center';
         ctx.fillText(d.text ?? '', ax + Math.cos(mid) * (r + 14), ay + Math.sin(mid) * (r + 14) + 4);
-      } else if (d.kind === 'radial') {
+      } else if (d.kind === 'radial' || d.kind === 'diameter') {
         // From the centre to the circle, with an arrow at the circle.
         const len = Math.hypot(bx - ax, by - ay) || 1;
         const [ux, uy] = [(bx - ax) / len, (by - ay) / len];

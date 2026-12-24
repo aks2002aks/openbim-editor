@@ -186,6 +186,7 @@ export class Editor {
     putIssues(json: string): void;
     putLevel(id: string, json: string): void;
     putMaterial(json: string): void;
+    putNotes(json: string): void;
     putOpeningType(json: string): void;
     putOptions(json: string): void;
     putParameters(json: string): void;
@@ -414,6 +415,7 @@ export interface InitOutput {
     readonly editor_putIssues: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putLevel: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_putMaterial: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_putNotes: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putOpeningType: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putOptions: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putParameters: (a: number, b: number, c: number, d: number) => void;

@@ -75,6 +75,7 @@ export const editor_putFamily: (a: number, b: number, c: number, d: number) => v
 export const editor_putIssues: (a: number, b: number, c: number, d: number) => void;
 export const editor_putLevel: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_putMaterial: (a: number, b: number, c: number, d: number) => void;
+export const editor_putNotes: (a: number, b: number, c: number, d: number) => void;
 export const editor_putOpeningType: (a: number, b: number, c: number, d: number) => void;
 export const editor_putOptions: (a: number, b: number, c: number, d: number) => void;
 export const editor_putParameters: (a: number, b: number, c: number, d: number) => void;

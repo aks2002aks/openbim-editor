@@ -341,7 +341,7 @@ impl Dimension {
                 let x = self.ax.min(self.bx) - self.offset;
                 return (Point::new(x, self.ay), Point::new(x, self.by));
             }
-            Some("radial") | Some("spot") | Some("angular") => return (Point::new(self.ax, self.ay), Point::new(self.bx, self.by)),
+            Some("radial") | Some("diameter") | Some("spot") | Some("coord") | Some("angular") => return (Point::new(self.ax, self.ay), Point::new(self.bx, self.by)),
             _ => {}
         }
         let len = match (self.bx - self.ax).hypot(self.by - self.ay) {
@@ -364,6 +364,10 @@ pub struct TextNote {
     pub y: f64,
     pub text: String,
     pub size: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bold: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub italic: Option<bool>,
     /// Where its leader's arrow points, if it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leader: Option<Point>,
@@ -378,6 +382,9 @@ pub struct Tag {
     pub target: Sel,
     pub x: f64,
     pub y: f64,
+    /// What it reads: "type", "material" or "area"; otherwise the element's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -832,6 +839,9 @@ pub struct Project {
     pub sheets: Vec<Sheet>,
     #[serde(default)]
     pub revisions: Vec<Revision>,
+    /// General notes, for a note block on sheets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
     /// The ids of elements pinned in place: they are not dragged, turned, mirrored or deleted until unpinned.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pinned: Vec<String>,
@@ -983,7 +993,7 @@ impl Element for Shaft {
 impl Detail {
     /// Whether it is an open run of lines, not a closed boundary.
     pub fn open(&self) -> bool {
-        matches!(self.shape.as_str(), "line" | "separator" | "model" | "refplane")
+        matches!(self.shape.as_str(), "line" | "separator" | "model" | "refplane" | "north")
     }
 }
 impl Element for Detail {

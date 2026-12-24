@@ -639,6 +639,7 @@ export function sheetViewName(p: Project, v: SheetView): string {
   if (v.kind === 'plan') return `Floor Plan: ${p.levels.find((l) => l.id === v.target)?.name ?? 'deleted level'}`;
   if (v.kind === 'callout') return p.details.find((d) => d.id === v.target)?.name ?? 'Deleted callout';
   if (v.kind === 'schedule') return `${v.target} schedule`;
+  if (v.kind === 'notes') return 'General notes';
   return 'Legend';
 }
 
@@ -695,6 +696,7 @@ export function openSheetEditor(store: Store, say: Say, sheetId: string, onClose
       ...p.details.filter((d) => d.shape === 'callout').map((d) => [d.name ?? 'Callout', { kind: 'callout', target: d.id }] as [string, SheetView]),
       ...SHEET_SCHEDULES.map((n) => [`${n} schedule`, { kind: 'schedule', target: n }] as [string, SheetView]),
       ['Legend', { kind: 'legend', target: '' }],
+      ['General notes', { kind: 'notes', target: '' }],
     ];
     add.append(new Option('Add a view…', ''), ...options.map(([name], i) => new Option(name, String(i))));
     add.addEventListener('change', () => {
@@ -1551,4 +1553,24 @@ export function openViewProperties(store: Store, view: ViewSettings): void {
     el('label', { class: 'field' }, 'Crop region', crop),
   );
   state();
+}
+
+/** General notes: the numbered notes a note block on a sheet shows. */
+export function openNotes(store: Store, say: Say, onClose: () => void): void {
+  const { box, body, foot } = dialog('General notes', false);
+  body.classList.add('stack');
+  box.addEventListener('close', onClose);
+  const text = el('textarea', { value: (store.project.notes ?? []).join('\n'), rows: 12 });
+  text.setAttribute('aria-label', 'General notes, one a line');
+  text.style.width = '100%';
+  text.addEventListener('change', () => {
+    try {
+      store.putNotes(text.value.split('\n'));
+      foot.textContent = `${store.project.notes?.length ?? 0} notes. Add "General notes" to a sheet from Edit sheet.`;
+    } catch (err) {
+      say((err as Error).message, true);
+    }
+  });
+  body.append(el('p', { class: 'note', textContent: 'One note a line. They are numbered in this order in the note block.' }), text);
+  foot.textContent = `${store.project.notes?.length ?? 0} notes.`;
 }

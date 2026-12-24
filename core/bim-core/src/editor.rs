@@ -457,6 +457,8 @@ impl Editor {
             ("linear", _) => (if (b.x - a.x).abs() >= (b.y - a.y).abs() { "linear-h" } else { "linear-v" }, None, 0.6),
             ("radial", _) => ("radial", None, 0.0),
             ("spot", _) => ("spot", None, 0.0),
+            ("diameter", _) => ("diameter", None, 0.0),
+            ("coord", _) => ("coord", None, 0.0),
             ("angular", Some(c)) => {
                 let turn = ((c.y - a.y).atan2(c.x - a.x) - (b.y - a.y).atan2(b.x - a.x)).to_degrees();
                 // The smaller way round.
@@ -474,7 +476,7 @@ impl Editor {
     pub fn add_text(&mut self, level: &str, at: Point) -> String {
         let id = self.new_id("text");
         self.checkpoint();
-        self.project.texts.push(TextNote { id: id.clone(), level_id: level.into(), x: at.x, y: at.y, text: "Text".into(), size: 0.25, leader: None });
+        self.project.texts.push(TextNote { id: id.clone(), level_id: level.into(), x: at.x, y: at.y, text: "Text".into(), size: 0.25, bold: None, italic: None, leader: None });
         id
     }
 
@@ -482,7 +484,7 @@ impl Editor {
     pub fn add_tag(&mut self, level: &str, target: Sel, at: Point) -> String {
         let id = self.new_id("tag");
         self.checkpoint();
-        self.project.tags.push(Tag { id: id.clone(), level_id: level.into(), target, x: at.x, y: at.y });
+        self.project.tags.push(Tag { id: id.clone(), level_id: level.into(), target, x: at.x, y: at.y, show: None });
         id
     }
 
@@ -744,12 +746,20 @@ impl Editor {
             if !["A4", "A3", "A2", "A1"].contains(&s.size.as_str()) {
                 return Err("A sheet is A4, A3, A2 or A1.".into());
             }
-            if s.views.iter().any(|v| !["plan", "callout", "schedule", "legend"].contains(&v.kind.as_str())) {
+            if s.views.iter().any(|v| !["plan", "callout", "schedule", "legend", "notes"].contains(&v.kind.as_str())) {
                 return Err("A sheet holds plans, callouts, schedules and legends.".into());
             }
         }
         self.checkpoint();
         self.project.sheets = sheets;
+        Ok(())
+    }
+
+    /// Replace the project's general notes.
+    pub fn put_notes(&mut self, json: &str) -> Result<(), String> {
+        let notes: Vec<String> = serde_json::from_str(json).map_err(|e| format!("Those notes are not valid: {e}"))?;
+        self.checkpoint();
+        self.project.notes = notes.into_iter().map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).collect();
         Ok(())
     }
 

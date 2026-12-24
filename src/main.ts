@@ -36,7 +36,7 @@ import {
   wallLength,
   wallType,
 } from './model';
-import { openWorksharing, openEnergy, openScriptConsole, openViewProperties, openStructure, openSystems, openFamilies, openViewTemplates, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
+import { openWorksharing, openEnergy, openScriptConsole, openViewProperties, openStructure, openSystems, openFamilies, openViewTemplates, openNotes, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
 import { LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
 import { readIfc } from './ifc-link';
 import { fillLegend, PLAN_TYPES, ViewSettings } from './visibility';
@@ -96,6 +96,9 @@ const HINTS: Record<Tool, string> = {
   spot: 'Spot elevation: click a point. It reads the level\'s height, plus the ground\'s where a toposurface is under it.',
   model: 'Model line: click along a run of lines; Enter or double-click finishes. It is part of the building and shows in 3D.',
   refplane: 'Reference plane: click its two ends, then Enter. Name it in Properties.',
+  dimdiameter: 'Diameter dimension: click the centre, then a point on the circle.',
+  coord: 'Spot coordinate: click a point. It reads how far east and north of the origin the point is.',
+  north: 'North arrow: click its foot, then a point the way north, then press Enter.',
   mirroraxis: 'Mirror: with elements selected, click two points of the line to mirror them across.',
   radial: 'Radial array: with elements selected, click the centre to copy them round.',
   callout: 'Callout: sketch a frame around part of the plan. Add it to a sheet to show it enlarged. Name it in Properties.',
@@ -527,6 +530,21 @@ function buildSheetView(v: SheetView, wMm: number, hMm: number): { content: HTML
     if (schedule.rows.length) table.append(line(schedule.totals, 'td'));
     return { content: table, scale: null };
   }
+  if (v.kind === 'notes') {
+    // A note block: the project's general notes, numbered.
+    const block = document.createElement('div');
+    block.className = 'legend';
+    const title = document.createElement('h4');
+    title.textContent = 'General notes';
+    block.append(title);
+    (p.notes ?? []).forEach((text, i) => {
+      const row = document.createElement('div');
+      row.textContent = `${i + 1}.  ${text}`;
+      block.append(row);
+    });
+    if (!p.notes?.length) block.append('No general notes yet: add them with Notes above the sheet.');
+    return { content: block, scale: null };
+  }
   // A legend: what the hatches, colours and lines on the plans mean.
   const legend = document.createElement('div');
   legend.className = 'legend';
@@ -682,6 +700,7 @@ $('sheet-new').addEventListener('click', () => {
 $('sheet-edit').addEventListener('click', () => openSheetEditor(store, status, currentSheetId, renderSheet));
 $('sheet-list').addEventListener('click', () => openSheetList(store, showSheet));
 $('sheet-revisions').addEventListener('click', () => openRevisions(store, status, renderSheet));
+$('sheet-notes').addEventListener('click', () => openNotes(store, status, renderSheet));
 $('sheet-print').addEventListener('click', () => {
   const [w, h] = PAPER[store.project.sheets.find((s) => s.id === currentSheetId)?.size ?? 'A3'] ?? PAPER.A3;
   // The page is exactly the sheet, so the drawing prints at its stated scale.
@@ -710,8 +729,32 @@ scheduleSelect.replaceChildren(...SCHEDULES.map((name) => new Option(name, name)
 const scheduleFilter = $<HTMLInputElement>('schedule-filter');
 /** The column a schedule is ordered by, if a heading was clicked. */
 let scheduleSort: { name: string; column: number; descending: boolean } | null = null;
+/** The columns turned off in each schedule, by schedule name. */
+const scheduleHidden = new Map<string, Set<number>>();
 function renderSchedule(): void {
   const schedule = buildSchedule(store.project, scheduleSelect.value);
+  {
+    // The column chooser: a tick for each column of this schedule.
+    const off = scheduleHidden.get(scheduleSelect.value) ?? new Set<number>();
+    scheduleHidden.set(scheduleSelect.value, off);
+    $('schedule-column-list').replaceChildren(
+      ...schedule.columns.map((name, i) => {
+        const label = document.createElement('label');
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.checked = !off.has(i);
+        // The first column names the row and stays.
+        box.disabled = i === 0;
+        box.addEventListener('change', () => {
+          if (box.checked) off.delete(i);
+          else off.add(i);
+          renderSchedule();
+        });
+        label.append(box, name);
+        return label;
+      }),
+    );
+  }
   const holder = $('schedule-table');
   if (!schedule.rows.length) {
     const empty = document.createElement('div');
@@ -762,6 +805,9 @@ function renderSchedule(): void {
   // The totals are the whole schedule's, so a filtered table says how much of it is shown instead.
   if (wanted) table.createTFoot().append(line([`${rows.length} of ${schedule.rows.length} rows shown`, ...schedule.columns.slice(1).map(() => '')], 'td'));
   else table.createTFoot().append(line(schedule.totals, 'td'));
+  // Columns turned off are left out of the table (the CSV keeps them all).
+  const off = scheduleHidden.get(scheduleSelect.value);
+  if (off?.size) for (const row of table.rows) [...row.cells].reverse().forEach((cell, i, all) => off.has(all.length - 1 - i) && cell.remove());
   holder.replaceChildren(table);
 }
 scheduleSelect.addEventListener('change', renderSchedule);
@@ -1498,7 +1544,7 @@ function renderBrowser(): void {
     [branch('Footings', true)],
     onLevel(project.footings).map((t, i) => [`Footing ${i + 1}`, `${mm(t.width)} × ${mm(t.depth)}`, selection?.id === t.id, () => store.select({ kind: 'footing', id: t.id })]),
   );
-  const DETAIL_NAMES = { model: 'Model line', refplane: 'Reference plane', separator: 'Room separator', line: 'Detail line', region: 'Filled region', mask: 'Masking region', cloud: 'Revision cloud', property: 'Property line', callout: 'Callout' };
+  const DETAIL_NAMES = { north: 'North arrow', model: 'Model line', refplane: 'Reference plane', separator: 'Room separator', line: 'Detail line', region: 'Filled region', mask: 'Masking region', cloud: 'Revision cloud', property: 'Property line', callout: 'Callout' };
   group(
     [branch('Toposurfaces', true)],
     onLevel(project.topos).map((x, i) => [`Toposurface ${i + 1}`, `${x.points.length} points`, selection?.id === x.id, () => store.select({ kind: 'topo', id: x.id })]),
@@ -1986,6 +2032,9 @@ const KIND_ICONS = {
   extrusion: 'M4 9l8-4 8 4-8 4zM4 9v7l8 4 8-4V9M12 13v7',
   shaft: 'M4 8l8-4 8 4-8 4zM9 7.5l3-1.5 3 1.5-3 1.5zM4 8v8l8 4 8-4V8',
   detail: 'M4 19l6-9 5 5 5-10',
+  north: 'M12 20V3M9 6l3-3 3 3',
+  dimdiameter: 'M6.4 17.6L17.6 6.4',
+  coord: 'M4 20V5M4 20h15',
   model: 'M4 18L20 6',
   refplane: 'M3 12h18M6 8v8M18 8v8',
   callout: 'M4 6h10v8H4zM14 14l6 5',
@@ -2035,7 +2084,19 @@ function dimensionProps(d: Dimension): HTMLElement[] {
 function textProps(t: TextNote): HTMLElement[] {
   const edit = editor('text', t.id);
   return [
-    textField('Text', t.text, (v) => edit((x) => (x.text = v))),
+    (() => {
+      // Several lines: Enter starts a new one.
+      const row = document.createElement('label');
+      row.className = 'field';
+      const area = document.createElement('textarea');
+      area.rows = Math.min(6, t.text.split('\n').length + 1);
+      area.value = t.text;
+      area.addEventListener('change', () => (area.value.trim() ? edit((x) => (x.text = area.value.replace(/\s+$/, ''))) : (area.value = t.text)));
+      row.append('Text', area);
+      return row;
+    })(),
+    checkField('Bold', t.bold ?? false, (v) => edit((x) => (v ? (x.bold = true) : delete x.bold))),
+    checkField('Italic', t.italic ?? false, (v) => edit((x) => (v ? (x.italic = true) : delete x.italic))),
     mmField('Letter height', t.size, 20, (v) => edit((x) => (x.size = v))),
     checkField('Leader', !!t.leader, (v) =>
       edit((x) => {
@@ -2056,7 +2117,13 @@ function textProps(t: TextNote): HTMLElement[] {
 
 function tagProps(t: Tag): HTMLElement[] {
   return [
-    note(`Names ${store.label(t.target) ?? 'an element that is gone'} and follows it. Rename a room to change its tag. Drag the tag to move it.`),
+    selectField('Reads', [['', 'Name'], ['type', 'Type or family'], ['material', 'Material'], ['area', 'Area']], t.show ?? '', (v) =>
+      editor('tag', t.id)((x) => {
+        if (v) x.show = v as Tag['show'];
+        else delete x.show;
+      }),
+    ),
+    note(`Tags ${store.label(t.target) ?? 'an element that is gone'} and follows it. Where the element has no type, material or area, it reads its name. Drag the tag to move it.`),
     deleteButton('Delete tag'),
   ];
 }
@@ -2520,7 +2587,7 @@ function detailProps(x: Detail): HTMLElement[] {
   } else if (x.shape === 'region') {
     rows.push(selectField('Fill pattern', [['hatch', 'Diagonal hatch'], ['cross', 'Crosshatch'], ['solid', 'Solid fill']], x.pattern ?? 'hatch', (v) => edit((d) => (d.pattern = v))));
   }
-  const what = { model: 'A model line', refplane: 'A reference plane', separator: 'A room separation line', line: 'A detail line', region: 'A filled region', mask: 'A masking region', cloud: 'A revision cloud', property: 'A property line around a plot', callout: 'A callout' }[x.shape];
+  const what = { north: 'A north arrow', model: 'A model line', refplane: 'A reference plane', separator: 'A room separation line', line: 'A detail line', region: 'A filled region', mask: 'A masking region', cloud: 'A revision cloud', property: 'A property line around a plot', callout: 'A callout' }[x.shape];
   const size = x.shape === 'line' ? '' : ` of ${polygonArea(x.points).toFixed(2)} m²`;
   rows.push(note(`${what}${size}. It is drafting on this level's plan: it is not in the 3D view, the schedules or the IFC export. Drag its corners to reshape it.`), deleteButton('Delete'));
   return rows;

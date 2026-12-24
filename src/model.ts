@@ -282,7 +282,7 @@ export interface Issue {
 
 /** A view placed on a sheet: a level's plan, a callout, a schedule (by name) or a legend. */
 export interface SheetView {
-  kind: 'plan' | 'callout' | 'schedule' | 'legend';
+  kind: 'plan' | 'callout' | 'schedule' | 'legend' | 'notes';
   target: string;
 }
 
@@ -317,7 +317,7 @@ export interface Topo {
 export interface Detail {
   id: string;
   levelId: string;
-  shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator' | 'model' | 'refplane';
+  shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator' | 'model' | 'refplane' | 'north';
   /** Callouts: the name of the view. */
   name?: string;
   points: Point[];
@@ -383,7 +383,7 @@ export interface Dimension {
   by: number;
   offset: number;
   /** What it measures; a straight distance from a to b unless set. */
-  kind?: 'linear-h' | 'linear-v' | 'radial' | 'angular' | 'spot';
+  kind?: 'linear-h' | 'linear-v' | 'radial' | 'diameter' | 'angular' | 'spot' | 'coord';
   /** Angular: the angle from the first arm to the second, in degrees. */
   sweep?: number;
 }
@@ -398,6 +398,8 @@ export interface TextNote {
   size: number;
   /** Where its leader's arrow points, if it has one. */
   leader?: Point;
+  bold?: boolean;
+  italic?: boolean;
 }
 
 /** A label that names another element and points at it. */
@@ -407,6 +409,8 @@ export interface Tag {
   target: { kind: SelectionKind; id: string };
   x: number;
   y: number;
+  /** What it reads: 'type', 'material' or 'area'; otherwise the element's name. */
+  show?: 'type' | 'material' | 'area';
 }
 
 /** A placed component: a piece of furniture, casework or a fixture, from a family. */
@@ -467,6 +471,8 @@ export interface Project {
   values?: Record<string, Record<string, string | number | boolean>>;
   issues?: Issue[];
   revisions: Revision[];
+  /** General notes, for a note block on sheets. */
+  notes?: string[];
   /** The ids of elements pinned in place. */
   pinned?: string[];
   /** The project's own door and window types. The first of each kind is what a new one is unless another is chosen. */
@@ -934,7 +940,7 @@ export class Store {
   }
 
   /** Add a linear, radial, spot or angular dimension. An angular one also needs the end of its second arm. */
-  addDimensionOf(kind: 'linear' | 'radial' | 'spot' | 'angular', a: Point, b: Point, c?: Point): void {
+  addDimensionOf(kind: 'linear' | 'radial' | 'diameter' | 'spot' | 'coord' | 'angular', a: Point, b: Point, c?: Point): void {
     this.editor.addDimensionOf(this.activeLevelId, kind, a.x, a.y, b.x, b.y, c?.x, c?.y);
     this.changed();
   }
@@ -1071,6 +1077,12 @@ export class Store {
   /** Replace the project's sheets. Throws with the reason if they are not valid. */
   putSheets(sheets: Sheet[]): void {
     this.editor.putSheets(JSON.stringify(sheets));
+    this.changed();
+  }
+
+  /** Replace the project's general notes. */
+  putNotes(notes: string[]): void {
+    this.editor.putNotes(JSON.stringify(notes));
     this.changed();
   }
 
