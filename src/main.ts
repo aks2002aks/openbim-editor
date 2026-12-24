@@ -3386,7 +3386,7 @@ function renderProps(): void {
     const sel = store.selection;
     const data = store.project.data?.[sel.id] ?? {};
     const item = findElement(store.project, sel) as { role?: string; family?: string } | undefined;
-    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params' | 'paintExterior' | 'paintInterior', value: unknown) => {
+    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params' | 'paintExterior' | 'paintInterior' | 'pathSweep', value: unknown) => {
       try {
         store.setData(key, value);
       } catch (err) {
@@ -3825,6 +3825,7 @@ function detailProps(x: Detail): HTMLElement[] {
   if (x.shape === 'model') {
     // A model line can carry path reinforcement: bars square to it, to its left as drawn.
     const bars = store.project.data?.[x.id]?.pathRebar;
+    const swept = store.project.data?.[x.id]?.pathSweep;
     const put = (next: { diameter: number; spacing: number; length: number } | null) => store.setData('pathRebar', next);
     return [
       note('A model line on this level. It shows in plan and in the 3D view. Drag its points to reshape it.'),
@@ -3835,6 +3836,16 @@ function detailProps(x: Detail): HTMLElement[] {
             numField('Spacing (mm)', bars.spacing, 50, 2000, (v) => put({ ...bars, spacing: v })),
             numField('Bar length (mm)', bars.length, 100, 20000, (v) => put({ ...bars, length: v })),
             note('The bars lie square to the line, to its left as it was drawn, just under the top of the floor. They are counted in the reinforcement schedule.'),
+          ]
+        : []),
+      // Or a solid swept along it: a rectangle carried the length of the line.
+      checkField('Sweep a solid along it', !!swept, (v) => store.setData('pathSweep', v ? { width: 200, height: 150, lift: 0 } : null)),
+      ...(swept
+        ? [
+            numField('Width (mm)', swept.width, 10, 5000, (v) => store.setData('pathSweep', { ...swept, width: v })),
+            numField('Height (mm)', swept.height, 10, 10000, (v) => store.setData('pathSweep', { ...swept, height: v })),
+            numField('Foot above the level (mm)', swept.lift ?? 0, -20000, 50000, (v) => store.setData('pathSweep', { ...swept, lift: v })),
+            note('A rectangle of this size follows the line through its corners: a kerb, a plinth, a rail or a ledge. It shows in 3D and in the render.'),
           ]
         : []),
       deleteButton('Delete'),

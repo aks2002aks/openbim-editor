@@ -901,6 +901,26 @@ pub fn scene(project: &Project) -> Scene {
         b.item(start, Kind::Member, &m.id, &m.level_id, if matches!(m.role.as_str(), "beam" | "strip" | "brace") { "structure" } else { "service" }, true);
     }
 
+    // A sweep: a rectangle carried along a model line, such as a kerb, a plinth or a rail.
+    for line in p.details.iter().filter(|d| d.shape == "model") {
+        let Some(sweep) = p.data.get(&line.id).and_then(|d| d.get("pathSweep")) else { continue };
+        let Some(level) = p.level(&line.level_id) else { continue };
+        let mm = |k: &str| sweep.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0) / 1000.0;
+        let (w, h, lift) = (mm("width") / 2.0, mm("height"), mm("lift"));
+        let start = b.mark();
+        let last = line.points.len().saturating_sub(2);
+        for (i, s) in line.points.windows(2).enumerate() {
+            let run = s[0].distance(s[1]);
+            if run < 0.005 || w <= 0.0 || h <= 0.0 {
+                continue;
+            }
+            // Each stretch runs half a width past a corner, so that the corners are filled.
+            let f = Frame::along(s[0], s[1], level.elevation + lift);
+            b.boxed(&f, if i == 0 { 0.0 } else { -w }, if i == last { run } else { run + w }, 0.0, h, -w, w);
+        }
+        b.item(start, Kind::Detail, &line.id, &line.level_id, "structure", false);
+    }
+
     // Path reinforcement: bars square to a model line, just under the top of the floor.
     for line in p.details.iter().filter(|d| d.shape == "model") {
         let (bars, d) = p.path_bars(line);
@@ -1334,6 +1354,26 @@ mod tests {
         assert!((span(&of("r")[0], 1).1 - (1.0 + 1.0 + 1.5)).abs() < 0.02, "{:?}", span(&of("r")[0], 1));
         // A channel is three plates, a tube four.
         assert_eq!((of("c")[0].len() / 108, of("t")[0].len() / 108), (3, 4));
+    }
+
+    #[test]
+    fn a_rectangle_is_swept_along_a_model_line() {
+        let s = build(&format!(
+            r#"{{{LEVEL},"details":[{{"id":"k","levelId":"l","shape":"model","points":[{{"x":0,"y":0}},{{"x":4,"y":0}},{{"x":4,"y":3}}]}}],"data":{{"k":{{"pathSweep":{{"width":200,"height":150,"lift":0}}}}}}}}"#
+        ));
+        let kerb = s.items.iter().find(|i| i.id == "k" && i.role == "structure").unwrap();
+        assert_eq!(kerb.count, 2 * 36, "a box for each stretch");
+        let v = &s.positions[kerb.start as usize * 3..(kerb.start + kerb.count) as usize * 3];
+        let (lo, hi) = v.chunks_exact(3).fold(([f32::MAX; 3], [f32::MIN; 3]), |(mut lo, mut hi), p| {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+            (lo, hi)
+        });
+        // From the line's start to its end, half a width each side, 150 high; the corner is filled.
+        assert!((lo[0] - 0.0).abs() < 1e-5 && (hi[0] - 4.1).abs() < 1e-5 && (lo[2] + 0.1).abs() < 1e-5 && (hi[2] - 3.0).abs() < 1e-5, "{lo:?} {hi:?}");
+        assert!((hi[1] - lo[1] - 0.15).abs() < 1e-5);
     }
 
     #[test]

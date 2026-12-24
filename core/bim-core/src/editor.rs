@@ -993,6 +993,8 @@ impl Editor {
             "params" => value.as_object().is_some_and(|o| o.len() <= 50 && o.values().all(|v| v.as_f64().is_some_and(f64::is_finite))),
             // Drafting that belongs to one kept view only: that view's id.
             "view" => value.as_str().is_some_and(|id| self.project.plan_views.iter().any(|v| v.id == id)),
+            // A solid swept along a model line: a rectangle of a width and height, lifted above the level (mm).
+            "pathSweep" => ["width", "height"].iter().all(|k| value.get(k).and_then(|n| n.as_f64()).is_some_and(|n| n > 0.0)) && value.get("lift").is_none_or(|n| n.as_f64().is_some_and(f64::is_finite)),
             // Path reinforcement along a model line: bars of a length, square to the line, at a spacing (all in mm).
             "pathRebar" => ["diameter", "spacing", "length"].iter().all(|k| value.get(k).and_then(|n| n.as_f64()).is_some_and(|n| n > 0.0)),
             "rebar" => ["bars", "diameter", "links"].iter().all(|k| value.get(k).and_then(|n| n.as_f64()).is_some_and(|n| n > 0.0)),

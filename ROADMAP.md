@@ -71,7 +71,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Door, Window | done | hosted, cut openings, slide along the wall |
 | Door and window types, swing direction, flip | done | project-owned types (name, size, sill, leaves, swing/sliding/fixed) with a type editor; hinge side and flip |
 | Component | done | twenty-four built-in families plus your own, with size, material and identity fields |
-| In-place extrusion (solid and void) | partial | boundary, start and end, material; a blend to a smaller or larger top, in 3D and the IFC export; a void cuts the walls and slabs it passes, in 3D and IFC; no work planes or sweeps along a path |
+| In-place extrusion (solid and void) | partial | boundary, start and end, material; a blend to a smaller or larger top, in 3D and the IFC export; a void cuts the walls and slabs it passes, in 3D and IFC; a rectangle swept along a model line through its corners (3D and the render only); everything is drawn on a level, with no work planes at other angles |
 | Column (architectural) | done | rectangular |
 | Roof by footprint | done | flat; hip on any outline with hips, valleys and ridges; gable ends chosen edge by edge on any outline; overhang; in 3D and the IFC export |
 | Roof by extrusion, by face; fascia, gutter, soffit | partial | a section pushed along a rectangle (shed, butterfly, barrel vault, or your own points); fascia boards, gutters and a soffit under the overhang (3D only); a flat roof from the top of a mass; no roof on a sloping face |
