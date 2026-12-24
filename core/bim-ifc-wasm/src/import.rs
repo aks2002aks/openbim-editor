@@ -15,6 +15,10 @@ pub struct Element {
     pub name: String,
     pub type_name: String,
     pub points: Vec<P3>,
+    /// Its number in the file.
+    pub id: u32,
+    /// What it is built of, where the file says: each layer's material name and thickness in metres.
+    pub layers: Vec<(String, f64)>,
 }
 
 struct WallFit {
@@ -405,10 +409,24 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
             .or_insert_with(|| {
                 let id = format!("ifc-walltype-{}", types.len() + 1);
                 let name = if given.is_empty() { format!("Imported {mm}") } else if given.contains(&mm.to_string()) { given.clone() } else { format!("{given} {mm}") };
-                types.push(serde_json::json!({
-                    "id": id, "kind": "wall", "name": name, "function": "Exterior",
-                    "layers": [{ "function": "Structure", "materialId": "plaster", "thickness": round(thickness), "core": true }],
-                }));
+                // Its layers as the file gives them, if they add up to the wall measured; otherwise one layer of its thickness.
+                let total: f64 = e.layers.iter().map(|l| l.1).sum();
+                let layers: Vec<serde_json::Value> = if e.layers.len() > 1 && (total - thickness).abs() < 0.02 {
+                    let core = e.layers.iter().map(|l| l.1).fold(0.0, f64::max);
+                    e.layers
+                        .iter()
+                        .map(|(material, t)| {
+                            // The editor's own material of that kind, by the name the file gives.
+                            let lower = material.to_lowercase();
+                            let known = [("brick", "brick"), ("block", "brick"), ("masonry", "brick"), ("concrete", "concrete"), ("steel", "steel"), ("metal", "steel"), ("timber", "softwood"), ("wood", "softwood"), ("ply", "plywood")];
+                            let id = known.iter().find(|(word, _)| lower.contains(word)).map_or("plaster", |(_, id)| id);
+                            serde_json::json!({ "function": if (t - core).abs() < 1e-9 { "Structure" } else { "Finish 1" }, "materialId": id, "thickness": round(*t), "core": (t - core).abs() < 1e-9 })
+                        })
+                        .collect()
+                } else {
+                    vec![serde_json::json!({ "function": "Structure", "materialId": "plaster", "thickness": round(thickness), "core": true })]
+                };
+                types.push(serde_json::json!({ "id": id, "kind": "wall", "name": name, "function": "Exterior", "layers": layers }));
                 id
             })
             .clone()

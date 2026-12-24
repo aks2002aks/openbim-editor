@@ -187,6 +187,8 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
         ));
         storeys.push(storey.clone());
         let mut contained: Vec<String> = Vec::new();
+        // The elements of each layered type, by the type's id.
+        let mut layered: std::collections::BTreeMap<String, Vec<String>> = Default::default();
 
         let walls = project.walls.iter().filter(|x| x.level_id == level.id && x.length() >= 0.001);
         for (wall_index, wall) in walls.enumerate() {
@@ -284,6 +286,10 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
                 text(&format!("Wall {}", wall_index + 1))
             ));
             contained.push(wall_ref.clone());
+            // Which type's layers it is built of, to say so once for all the walls of that type.
+            if let Some(ty) = project.wall_type(wall).filter(|_| wall.material_id.is_none()) {
+                layered.entry(ty.id.clone()).or_default().push(wall_ref.clone());
+            }
 
             // Where a void extrusion passes through the wall: an opening with nothing in it.
             for (x0, x1, sill, top) in project.wall_void_cuts(wall) {
@@ -399,6 +405,11 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             let solid = w.extrude(&profile, slab.thickness, None);
             let slab_shape = w.shape(&[solid], "SweptSolid");
             let id = w.guid();
+            // A floor of a layered type is tied to its layers too.
+            let slab_ref = format!("#{}", w.lines.len() + 1);
+            if let Some(ty) = slab.type_id.as_ref().filter(|_| slab.material_id.is_none() && is_floor && !is_pad) {
+                layered.entry(ty.clone()).or_default().push(slab_ref);
+            }
             contained.push(w.add(format!(
                 "{}('{id}',$,{name},$,{},{slab_placement},{slab_shape},$,{})",
                 if is_ceiling { "IFCCOVERING" } else { "IFCSLAB" },
@@ -621,6 +632,25 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
         if !spaces.is_empty() {
             w.aggregate(&storey, &spaces);
         }
+        // What each type is built of: its layers, each a material and a thickness, tied to every element of the type.
+        for (type_id, elements) in &layered {
+            let Some(ty) = project.types.iter().find(|t| &t.id == type_id) else { continue };
+            let layers: Vec<String> = ty
+                .layers
+                .iter()
+                .map(|l| {
+                    let name = project.material(&l.material_id).map_or(l.material_id.as_str(), |m| m.name.as_str());
+                    let material = w.add(format!("IFCMATERIAL({},$,$)", text(name)));
+                    w.add(format!("IFCMATERIALLAYER({material},{},$,{},$,$,$)", num(l.thickness), text(&l.function)))
+                })
+                .collect();
+            if layers.is_empty() {
+                continue;
+            }
+            let set = w.add(format!("IFCMATERIALLAYERSET(({}),{},$)", layers.join(","), text(&ty.name)));
+            let id = w.guid();
+            w.add(format!("IFCRELASSOCIATESMATERIAL('{id}',$,$,$,({}),{set})", elements.join(",")));
+        }
         if !contained.is_empty() {
             let id = w.guid();
             w.add(format!("IFCRELCONTAINEDINSPATIALSTRUCTURE('{id}',$,$,$,({}),{storey})", contained.join(",")));
@@ -719,5 +749,24 @@ mod tests {
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), total, "GlobalIds repeat");
+    }
+
+    #[test]
+    fn layered_types_are_written_with_their_materials() {
+        let p = crate::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"a","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.23,"height":3,"type":"brick230"},
+            {"id":"b","levelId":"l","ax":0,"ay":3,"bx":4,"by":3,"thickness":0.23,"height":3,"type":"brick230"},
+            {"id":"c","levelId":"l","ax":0,"ay":6,"bx":4,"by":6,"thickness":0.23,"height":3,"type":"brick230","materialId":"concrete"}]}"#,
+        )
+        .unwrap();
+        let ifc = to_ifc(&p, "2026-01-01T00:00:00", 1);
+        // One layer set for the type, of its three layers, tied to the two walls that are built of it.
+        assert_eq!(ifc.matches("=IFCMATERIALLAYERSET(").count(), 1);
+        assert_eq!(ifc.matches("=IFCMATERIALLAYER(").count(), 3);
+        assert!(ifc.contains("IFCMATERIALLAYER(") && ifc.contains(",0.2,$,'Structure',"));
+        let tie = ifc.lines().find(|l| l.contains("=IFCRELASSOCIATESMATERIAL(")).unwrap();
+        let walls: Vec<&str> = ifc.lines().filter(|l| l.contains("=IFCWALL(")).map(|l| l.split('=').next().unwrap()).collect();
+        assert!(tie.contains(&format!("({},{})", walls[0], walls[1])) && !tie.contains(&format!("{},", walls[2])), "{tie}");
     }
 }

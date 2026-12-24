@@ -59,7 +59,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Wall | done | chained drawing, typed lengths, snapping, types |
-| Wall layers / compound structure | partial | Edit Assembly: layers with function, material, thickness and core flag; each layer is its own body in its own material in 3D, and a line in a fine plan; no layer wrapping at openings; IFC writes one body |
+| Wall layers / compound structure | partial | Edit Assembly: layers with function, material, thickness and core flag; each layer is its own body in its own material in 3D, and a line in a fine plan; the IFC export carries each type's layers and materials; no layer wrapping at openings |
 | Wall location line | partial | centreline or either finish face; no core lines |
 | Wall function, structural usage, base offset, flip | done | function is on the type |
 | Top constraint to a level | done | a wall tied to a level keeps reaching it when the level moves; top offset |
@@ -125,7 +125,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Export IFC | done | IFC4; validated by parsing with web-ifc |
 | Export glTF | done | |
 | Export `.rvt` | blocked | no open tool writes a file Revit opens; Autodesk's cloud Revit engine is the one real route |
-| Link or import IFC | partial | an `.ifc` shown as a read-only reference (read in Rust by the `ifc-lite` crates), or imported as an editable project: straight walls with a wall type for each kind, flat slabs with their holes as shafts, hip and gable roofs, doors, windows, columns, straight stairs and beams are measured from their shapes, with levels from where the walls stand and each element's IFC name kept as a parameter; curved walls, turning stairs and everything else are counted and left out; materials and layers are not carried over |
+| Link or import IFC | partial | an `.ifc` shown as a read-only reference (read in Rust by the `ifc-lite` crates), or imported as an editable project: straight walls with a wall type for each kind and its layers and materials where the file gives them, flat slabs with their holes as shafts, hip and gable roofs, doors, windows, columns, straight stairs and beams are measured from their shapes, with levels from where the walls stand and each element's IFC name kept as a parameter; curved walls, turning stairs and everything else are counted and left out |
 | Link or import CAD (DWG, DXF, DGN), SKP, 3DM, OBJ, STEP | partial | text DXF line work (lines, polylines, circles, arcs and placed blocks) as a plan underlay; a level's plan exported as DXF on a layer for each kind of element; no text or hatches on import; DWG and DGN are proprietary formats |
 | Import PDF and images as underlays | done | a picture (PNG, JPEG, SVG) or a page of a PDF under the plan at a set width; PDF pages are drawn by the Rust `hayro` crate in its own WebAssembly module, fetched when first used; not saved with the project |
 | Point clouds | partial | a scan as a .las file, a text or binary .ply, or a text file of points (.xyz, .pts, .txt, .csv), read in Rust, is shown in 3D in its own colours or by height, with a slice a metre up under the plan; thinned evenly above 1.5 million points; no .laz, .e57 or .rcp, no snapping to points, not saved with the project |

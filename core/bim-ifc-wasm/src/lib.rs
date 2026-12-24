@@ -83,7 +83,38 @@ pub fn read_elements(text: &str) -> Result<Vec<import::Element>, String> {
         if !points.is_empty() {
             // An element's name is its third attribute and its type's name its fifth, in every kind of element.
             let word = |i: usize| element.get_string(i).unwrap_or("").to_string();
-            out.push(import::Element { kind: type_name.to_string(), name: word(2), type_name: word(4), points });
+            out.push(import::Element { kind: type_name.to_string(), name: word(2), type_name: word(4), points, id: element.id, layers: vec![] });
+        }
+    }
+    // What each element is built of, where the file says: its layers, each a material's name and a thickness in metres.
+    let scale = router.unit_scale();
+    let mut scanner = EntityScanner::new(text);
+    while let Some((_, type_name, start, end)) = scanner.next_entity() {
+        if type_name != "IFCRELASSOCIATESMATERIAL" {
+            continue;
+        }
+        let Ok(tie) = decoder.decode_at(start, end) else { continue };
+        let (Some(related), Some(material)) = (tie.get_refs(4), tie.get_ref(5)) else { continue };
+        let Ok(mut set) = decoder.decode_by_id(material) else { continue };
+        // A layer set may be given through its usage, which points at it.
+        if set.get_refs(0).is_none() {
+            let Some(inner) = set.get_ref(0) else { continue };
+            let Ok(found) = decoder.decode_by_id(inner) else { continue };
+            set = found;
+        }
+        let Some(layer_ids) = set.get_refs(0) else { continue };
+        let mut layers = vec![];
+        for id in layer_ids {
+            let Ok(layer) = decoder.decode_by_id(id) else { continue };
+            let Some(thickness) = layer.get_float(1).filter(|t| *t > 0.0) else { continue };
+            let name = layer.get_ref(0).and_then(|m| decoder.decode_by_id(m).ok()).and_then(|m| m.get_string(0).map(str::to_string)).unwrap_or_default();
+            layers.push((name, thickness * scale));
+        }
+        if layers.is_empty() {
+            continue;
+        }
+        for e in out.iter_mut().filter(|e| related.contains(&e.id)) {
+            e.layers = layers.clone();
         }
     }
     Ok(out)
@@ -292,7 +323,7 @@ mod tests {
     fn roofs_stairs_beams_types_and_names_come_back_too() {
         let source = bim_core::parse::parse_project(
             r#"{"version":1,"name":"t","levels":[{"id":"g","name":"G","elevation":0,"height":3}],
-            "walls":[{"id":"a","levelId":"g","ax":0,"ay":0,"bx":10,"by":0,"thickness":0.23,"height":3},{"id":"b","levelId":"g","ax":10,"ay":0,"bx":10,"by":4,"thickness":0.23,"height":3},
+            "walls":[{"id":"a","levelId":"g","ax":0,"ay":0,"bx":10,"by":0,"thickness":0.23,"height":3,"type":"brick230"},{"id":"b","levelId":"g","ax":10,"ay":0,"bx":10,"by":4,"thickness":0.23,"height":3,"type":"brick230"},
             {"id":"p","levelId":"g","ax":5,"ay":0,"bx":5,"by":4,"thickness":0.115,"height":3,"type":"brick115"}],
             "slabs":[{"id":"h","levelId":"g","kind":"roof","thickness":0.2,"pitch":30,"points":[{"x":0,"y":0},{"x":10,"y":0},{"x":10,"y":4},{"x":4,"y":4},{"x":4,"y":10},{"x":0,"y":10}]},
             {"id":"k","levelId":"g","kind":"roof","thickness":0.2,"pitch":40,"shape":"gable","points":[{"x":20,"y":0},{"x":28,"y":0},{"x":28,"y":5},{"x":20,"y":5}]}],
@@ -316,6 +347,9 @@ mod tests {
         // The beam has its line, its section and its height.
         let beam = &back.members[0];
         assert!((beam.width - 0.25).abs() < 2e-3 && (beam.depth - 0.5).abs() < 2e-3 && (beam.offset - 2.75).abs() < 2e-3 && ((beam.bx - beam.ax).abs() - 10.0).abs() < 2e-3, "{beam:?}");
+        // The thicker wall's three layers came across with their thicknesses and materials.
+        let brick = back.types.iter().find(|t| t.id.starts_with("ifc-walltype") && t.layers.len() == 3).expect("a three-layer type");
+        assert!((brick.layers[1].thickness - 0.2).abs() < 1e-6 && brick.layers[1].material_id == "brick" && brick.layers[0].material_id == "plaster", "{:?}", brick.layers);
         // Two kinds of wall in the file are two wall types here, named from the file's, and each wall has its name.
         let named: Vec<&str> = back.types.iter().filter(|t| t.id.starts_with("ifc-walltype")).map(|t| t.name.as_str()).collect();
         assert_eq!(named.len(), 2, "{named:?}");
