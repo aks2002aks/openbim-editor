@@ -836,7 +836,7 @@ export class PlanView {
 
   /** A wall in plan. With a `pattern`, a wall wide enough on screen shows its material's cut pattern. */
   private wall(
-    wall: { ax: number; ay: number; bx: number; by: number; thickness: number; curtain?: boolean; ticks?: number[] },
+    wall: { ax: number; ay: number; bx: number; by: number; thickness: number; curtain?: boolean; ticks?: number[]; arc?: Point[] },
     colour: string,
     pattern: string | null,
   ): void {
@@ -844,6 +844,22 @@ export class PlanView {
     const [ax, ay] = this.toScreen(wall.ax, wall.ay);
     const [bx, by] = this.toScreen(wall.bx, wall.by);
     const width = Math.max(2, wall.thickness * this.scale);
+    if (wall.arc?.length) {
+      // A curved wall: its arc, as thick as the wall.
+      ctx.strokeStyle = colour;
+      ctx.lineCap = 'butt';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      wall.arc.forEach((p, i) => {
+        const [x, y] = this.toScreen(p.x, p.y);
+        if (i) ctx.lineTo(x, y);
+        else ctx.moveTo(x, y);
+      });
+      ctx.stroke();
+      ctx.lineJoin = 'miter';
+      return;
+    }
     if (wall.curtain) {
       // A curtain wall: a fine line of glass, with a tick across it at each mullion.
       const len = Math.hypot(bx - ax, by - ay) || 1;

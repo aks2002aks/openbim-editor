@@ -22,7 +22,7 @@ pub enum Draw {
     WallBelow { ax: f64, ay: f64, bx: f64, by: f64, thickness: f64 },
     /// A wall along the centre of its body, with its material's cut pattern.
     /// For a curtain wall, `ticks` are where its mullions cross, in metres from its start.
-    Wall { id: String, ax: f64, ay: f64, bx: f64, by: f64, thickness: f64, pattern: String, curtain: bool, ticks: Vec<f64> },
+    Wall { id: String, ax: f64, ay: f64, bx: f64, by: f64, thickness: f64, pattern: String, curtain: bool, ticks: Vec<f64>, arc: Vec<Point> },
     /// A door or window: its centre, its wall's direction in radians and thickness.
     /// `leaves` (1 or 2) and `style` ("swing", "sliding", "fixed") come from its type.
     Opening { id: String, kind: String, x: f64, y: f64, angle: f64, width: f64, thickness: f64, leaves: u8, style: String, hinge_right: bool, flipped: bool },
@@ -159,7 +159,7 @@ impl Project {
             let pattern = self.element_material(&Sel::new(Kind::Wall, &w.id)).map_or("solid", |m| m.cut_pattern.as_str());
             let ticks = w.curtain.map_or(vec![], |c| Wall::grid_lines(w.length(), c.u));
             let pattern = if w.curtain.is_some() { "none" } else { pattern };
-            out.push(Draw::Wall { id: w.id.clone(), ax: a.x, ay: a.y, bx: b.x, by: b.y, thickness: w.thickness, pattern: pattern.into(), curtain: w.curtain.is_some(), ticks });
+            out.push(Draw::Wall { id: w.id.clone(), ax: a.x, ay: a.y, bx: b.x, by: b.y, thickness: w.thickness, pattern: pattern.into(), curtain: w.curtain.is_some(), ticks , arc: crate::geometry::wall_arc(w).unwrap_or_default() });
         }
         for o in &self.openings {
             let Some(w) = walls.iter().find(|w| w.id == o.wall_id) else { continue };
@@ -261,7 +261,9 @@ impl Project {
             .filter(|w| w.level_id == level)
             .map(|w| {
                 let (a, b) = body(w);
-                (w, to_segment(p, a, b))
+                // A curved wall is as far away as the nearest piece of its arc.
+                let d = crate::geometry::wall_arc(w).map_or_else(|| to_segment(p, a, b), |arc| arc.windows(2).map(|s| to_segment(p, s[0], s[1])).fold(f64::MAX, f64::min));
+                (w, d)
             })
             .filter(|(w, d)| *d < (w.thickness / 2.0).max(reach))
             .min_by(|x, y| x.1.total_cmp(&y.1))
@@ -271,8 +273,8 @@ impl Project {
     /// The wall a door or window of `width` dropped at `p` would sit in, and where along it.
     pub fn host(&self, level: &str, p: Point, width: f64, reach: f64) -> Option<Host> {
         let mut best: Option<(Host, f64)> = None;
-        // A curtain wall hosts no doors or windows.
-        for w in self.walls.iter().filter(|w| w.level_id == level && w.length() >= 0.05 && w.curtain.is_none()) {
+        // A curtain wall hosts no doors or windows, and nor does a curved one.
+        for w in self.walls.iter().filter(|w| w.level_id == level && w.length() >= 0.05 && w.curtain.is_none() && w.bulge.is_none_or(|s| s.abs() < 1e-4)) {
             let (a, b) = body(w);
             let length = w.length();
             let (ux, uy) = ((b.x - a.x) / length, (b.y - a.y) / length);

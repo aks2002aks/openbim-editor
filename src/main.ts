@@ -1537,6 +1537,45 @@ function note(text: string): HTMLElement {
   return p;
 }
 
+/** The rows that edit a wall's top edge: a point for each change of height along it. */
+function profileRows(wall: Wall, edit: (change: (w: Wall) => void) => void): HTMLElement[] {
+  const length = wallLength(wall);
+  const button = (label: string, title: string, onClick: () => void) => {
+    const b = linkButton(label, onClick);
+    b.title = title;
+    return b;
+  };
+  if (!wall.profile) {
+    return [
+      button('Edit profile…', 'Shape the top edge of the wall: a gable, a step or a slope', () =>
+        // Start from a level top with a point in the middle to pull up or down.
+        edit((w) => (w.profile = [{ x: 0, y: w.height }, { x: length / 2, y: w.height }, { x: length, y: w.height }])),
+      ),
+    ];
+  }
+  const rows: HTMLElement[] = [];
+  wall.profile.forEach((q, i) => {
+    rows.push(
+      mmField(`Profile ${i + 1}: along`, q.x, 0, (v) => edit((w) => (w.profile![i].x = Math.min(v, length)))),
+      mmField(`Profile ${i + 1}: height`, q.y, 0, (v) => edit((w) => (w.profile![i].y = v))),
+    );
+  });
+  rows.push(
+    button('Add profile point', 'Another point on the top edge, half way along the longest gap', () =>
+      edit((w) => {
+        const pts = [...w.profile!].sort((a, b) => a.x - b.x);
+        let at = 0;
+        for (let i = 1; i < pts.length; i++) if (pts[i].x - pts[i - 1].x > pts[at + 1].x - pts[at].x) at = i - 1;
+        pts.splice(at + 1, 0, { x: (pts[at].x + pts[at + 1].x) / 2, y: (pts[at].y + pts[at + 1].y) / 2 });
+        w.profile = pts;
+      }),
+    ),
+    button('Reset profile', 'Back to a level top', () => edit((w) => delete w.profile)),
+    note('The top edge runs straight between these points. A curved wall keeps a level top.'),
+  );
+  return rows;
+}
+
 function wallProps(wall: Wall): HTMLElement[] {
   const id = wall.id;
   // The core keeps the wall's doors and windows inside it after any change.
@@ -1605,6 +1644,19 @@ function wallProps(wall: Wall): HTMLElement[] {
     wall.topLevel
       ? mmField('Top offset', wall.topOffset ?? 0, -20000, (v) => edit((w) => (w.topOffset = v)))
       : mmField('Unconnected height', wall.height, 100, (v) => edit((w) => (w.height = v))),
+    mmField('Curve: bulge at the middle', wall.bulge ?? 0, -500000, (v) =>
+      edit((w) => {
+        if (Math.abs(v) >= 0.001) w.bulge = v;
+        else delete w.bulge;
+      }),
+    ),
+    mmField('Thickness at the top (taper)', wall.taper ?? wall.thickness, 20, (v) =>
+      edit((w) => {
+        if (Math.abs(v - w.thickness) >= 0.001) w.taper = v;
+        else delete w.taper;
+      }),
+    ),
+    ...profileRows(wall, edit),
     checkField('Attach top to roof', wall.attach ?? false, (v) =>
       edit((w) => {
         if (v) w.attach = true;

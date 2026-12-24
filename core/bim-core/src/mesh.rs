@@ -5,7 +5,7 @@
 //! line of facts beside it saying whose it is and how to shade it. Triangles
 //! wind counter-clockwise seen from outside.
 
-use crate::geometry::{component_parts, delaunay, offset_polygon, roof_faces, stair_shape, wall_centre};
+use crate::geometry::{component_parts, delaunay, offset_polygon, roof_faces, stair_shape, wall_arc, wall_centre};
 use crate::model::{Kind, Point, Project, Sel, Wall};
 use serde::Serialize;
 
@@ -225,14 +225,17 @@ impl Builder<'_> {
     }
 
     /// Wall from `y0` up to a top that may slope: one block for each run of `tops`.
-    fn rising(&mut self, f: &Frame, tops: &[(f64, f64, f64, f64)], y0: f64, half: f64) {
+    /// `half` is half the wall's thickness at its base, and `taper` what that becomes at a height: (half at the top, the height).
+    fn rising(&mut self, f: &Frame, tops: &[(f64, f64, f64, f64)], y0: f64, half: f64, taper: (f64, f64)) {
+        let at = |y: f64| half + (taper.0 - half) * (y / taper.1.max(1e-9)).clamp(0.0, 1.0);
         for &(x0, x1, t0, t1) in tops {
             if x1 - x0 < 0.001 || (t0 - y0 < 0.001 && t1 - y0 < 0.001) {
                 continue;
             }
             let (t0, t1) = (t0.max(y0), t1.max(y0));
-            let w = |x, y, z| f.world(x, y, z);
-            let (z0, z1) = (-half, half);
+            // `side` is -1 or 1: the face across the wall; a tapered wall is narrower the higher it goes.
+            let w = |x: f64, y: f64, side: f64| f.world(x, y, side * at(y));
+            let (z0, z1) = (-1.0, 1.0);
             self.quad(w(x1, y0, z0), w(x1, t1, z0), w(x1, t1, z1), w(x1, y0, z1)); // +x
             self.quad(w(x0, y0, z0), w(x0, y0, z1), w(x0, t0, z1), w(x0, t0, z0)); // -x
             self.quad(w(x0, t0, z0), w(x0, t0, z1), w(x1, t1, z1), w(x1, t1, z0)); // top
@@ -296,6 +299,19 @@ pub fn scene(project: &Project) -> Scene {
             b.item(start, Kind::Wall, &wall.id, &wall.level_id, "mullion", false);
             continue;
         }
+        if let Some(arc) = wall_arc(wall) {
+            // A curved wall: a short straight piece for each step round its arc.
+            let start = b.mark();
+            for s in arc.windows(2) {
+                let mut piece = Frame::along(s[0], s[1], frame.base);
+                piece.slant = frame.slant;
+                b.boxed(&piece, -0.005, s[0].distance(s[1]) + 0.005, 0.0, wall.height, -half, half);
+            }
+            b.item(start, Kind::Wall, &wall.id, &wall.level_id, "wall", true);
+            continue;
+        }
+        // Half the thickness at the top, for a tapered wall, and the height it is reached at.
+        let taper = (wall.taper.map_or(half, |t| t.max(0.02) / 2.0), wall.height);
         let mut openings: Vec<_> = p.openings.iter().filter(|o| o.wall_id == wall.id).collect();
         openings.sort_by(|x, y| x.offset.total_cmp(&y.offset));
 
@@ -311,13 +327,13 @@ pub fn scene(project: &Project) -> Scene {
                 continue; // overlaps the one before it
             }
             let top = (o.sill + o.height).min(wall.height);
-            b.rising(&frame, &p.wall_tops(wall, cursor, x0), 0.0, half);
-            b.boxed(&frame, x0, x1, 0.0, o.sill, -half, half);
-            b.rising(&frame, &p.wall_tops(wall, x0, x1), top, half);
+            b.rising(&frame, &p.wall_tops(wall, cursor, x0), 0.0, half, taper);
+            b.rising(&frame, &[(x0, x1, o.sill, o.sill)], 0.0, half, taper);
+            b.rising(&frame, &p.wall_tops(wall, x0, x1), top, half, taper);
             fills.push((o, x0, x1, top));
             cursor = x1;
         }
-        b.rising(&frame, &p.wall_tops(wall, cursor, length + half), 0.0, half);
+        b.rising(&frame, &p.wall_tops(wall, cursor, length + half), 0.0, half, taper);
         b.item(start, Kind::Wall, &wall.id, &wall.level_id, "wall", true);
 
         // What fills each opening: a door leaf or a pane of glass.
@@ -734,5 +750,33 @@ mod tests {
         p.walls[0].attach = Some(true);
         // The ridge is 2 m in from each eave, at 45 degrees: 2 m above the eaves.
         assert!((top(&p) - 5.0).abs() < 1e-3, "{}", top(&p));
+    }
+
+    #[test]
+    fn walls_can_curve_taper_and_take_a_drawn_top_edge() {
+        let mut p = crate::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"w","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.4,"height":3}]}"#,
+        )
+        .unwrap();
+        let extent = |p: &Project| {
+            let s = scene(p);
+            let item = s.items.iter().find(|i| i.id == "w").unwrap();
+            let v = &s.positions[item.start * 3..(item.start + item.count) * 3];
+            // The highest point, the widest the top is across, and how far up the plan it reaches.
+            let top = v.chunks_exact(3).map(|q| q[1]).fold(f32::MIN, f32::max);
+            let across = v.chunks_exact(3).filter(|q| q[1] > 2.99).map(|q| q[2].abs()).fold(0.0, f32::max);
+            let reach = v.chunks_exact(3).map(|q| q[2]).fold(f32::MAX, f32::min);
+            (top, across, reach)
+        };
+        assert_eq!(extent(&p).1, 0.2);
+        p.walls[0].taper = Some(0.1);
+        assert!((extent(&p).1 - 0.05).abs() < 1e-6, "tapered to 100 mm at the top");
+        p.walls[0].taper = None;
+        p.walls[0].profile = Some(vec![Point::new(0.0, 3.0), Point::new(2.0, 4.5), Point::new(4.0, 3.0)]);
+        assert!((extent(&p).0 - 4.5).abs() < 1e-6, "a peak drawn into its top edge");
+        p.walls[0].profile = None;
+        p.walls[0].bulge = Some(2.0);
+        assert!((extent(&p).2 + 2.2).abs() < 0.02, "curved 2 m to its left, plus half its thickness: {}", extent(&p).2);
     }
 }

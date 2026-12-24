@@ -32,9 +32,13 @@ impl Project {
             .walls
             .iter()
             .filter(|w| w.level_id == level && w.length() > 0.01)
-            .map(|w| {
-                let (ax, ay, bx, by) = wall_centre(w);
-                Bound { a: Point::new(ax, ay), b: Point::new(bx, by), half: w.thickness / 2.0 }
+            .flat_map(|w| {
+                // A curved wall bounds a room along its arc.
+                let line = crate::geometry::wall_arc(w).unwrap_or_else(|| {
+                    let (ax, ay, bx, by) = wall_centre(w);
+                    vec![Point::new(ax, ay), Point::new(bx, by)]
+                });
+                line.windows(2).map(|s| Bound { a: s[0], b: s[1], half: w.thickness / 2.0 }).collect::<Vec<_>>()
             })
             .collect();
         for d in self.details.iter().filter(|d| d.level_id == level && d.shape == "separator") {

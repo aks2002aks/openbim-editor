@@ -132,6 +132,15 @@ pub struct Wall {
     /// Its top follows the underside of the roof over it, instead of stopping level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attach: Option<bool>,
+    /// A curved wall: how far the middle of its arc stands off the straight line between its ends, to its left.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bulge: Option<f64>,
+    /// A tapered wall: its thickness at the top, where that differs from its thickness at the base.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taper: Option<f64>,
+    /// An edited profile: the wall's top edge as points of (distance along the wall, height above its base).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<Vec<Point>>,
     /// Set on a curtain wall: glass in a grid of mullions instead of a solid body.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub curtain: Option<Curtain>,
@@ -1213,6 +1222,28 @@ impl Project {
     /// wherever a pitched roof of its level is over it.
     pub fn wall_tops(&self, wall: &Wall, from: f64, to: f64) -> Vec<(f64, f64, f64, f64)> {
         let plain = vec![(from, to, wall.height, wall.height)];
+        if let Some(profile) = wall.profile.as_ref().filter(|p| p.len() >= 2) {
+            // The top edge as drawn: straight between its points, level beyond the first and last.
+            let mut pts = profile.clone();
+            pts.sort_by(|a, b| a.x.total_cmp(&b.x));
+            let top = |x: f64| {
+                let i = pts.iter().position(|p| p.x >= x).unwrap_or(pts.len());
+                match i {
+                    0 => pts[0].y,
+                    i if i == pts.len() => pts[i - 1].y,
+                    i => {
+                        let (a, b) = (pts[i - 1], pts[i]);
+                        if (b.x - a.x).abs() < 1e-9 { b.y } else { a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x) }
+                    }
+                }
+                .max(0.0)
+            };
+            let mut cuts = vec![from, to];
+            cuts.extend(pts.iter().map(|p| p.x).filter(|x| *x > from && *x < to));
+            cuts.sort_by(f64::total_cmp);
+            cuts.dedup_by(|x, y| (*x - *y).abs() < 1e-6);
+            return cuts.windows(2).map(|w| (w[0], w[1], top(w[0] + 1e-9), top(w[1] - 1e-9))).collect();
+        }
         let (true, Some(level)) = (wall.attach == Some(true), self.level(&wall.level_id)) else { return plain };
         let roofs: Vec<Vec<f64>> = self
             .slabs

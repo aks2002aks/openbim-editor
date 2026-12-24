@@ -55,6 +55,12 @@ export interface Wall {
   slant?: number;
   /** Its top follows the underside of the pitched roof over it. */
   attach?: boolean;
+  /** A curved wall: how far the middle of its arc stands off the straight line between its ends, to its left. */
+  bulge?: number;
+  /** A tapered wall: its thickness at the top. */
+  taper?: number;
+  /** An edited profile: the top edge as points of (distance along the wall, height above its base). */
+  profile?: Point[];
   /** Set on a curtain wall: the spacing of its vertical (u) and horizontal (v) mullions, and their width. */
   curtain?: { u: number; v: number; mullion: number };
 }

@@ -65,9 +65,9 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Top constraint to a level | done | a wall tied to a level keeps reaching it when the level moves; top offset |
 | Attach walls to a roof | partial | a wall can follow the underside of a pitched roof on its level (3D); IFC exports it level-topped; no attach to floors or a chosen roof |
 | Slanted walls | partial | angle from vertical in 3D and IFC; doors and windows lean with the wall; plan shows the base |
-| Tapered walls, wall profile editing | todo | |
+| Tapered walls, wall profile editing | partial | a thickness at the top for a taper; the top edge edited as points along the wall; no cut-outs in the profile |
 | Wall joins and clean-up | partial | walls overlap at corners; joined ends follow when dragged |
-| Curved and elliptical walls, sweeps and reveals, embedded walls | todo | |
+| Curved and elliptical walls, sweeps and reveals, embedded walls | partial | curved walls by a bulge at the middle, in plan, 3D, IFC and room detection; they host no doors or windows; no ellipses, sweeps or reveals |
 | Door, Window | done | hosted, cut openings, slide along the wall |
 | Door and window types, swing direction, flip | done | project-owned types (name, size, sill, leaves, swing/sliding/fixed) with a type editor; hinge side and flip |
 | Component | partial | twenty built-in families (furniture, casework, plumbing, mechanical, electrical, lighting, site) with size, material and identity fields; no family files or editor |

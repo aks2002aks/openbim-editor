@@ -140,5 +140,7 @@ export function watchCentral(link: Link, onChange: (revision: number, user: stri
       // Not a message for us.
     }
   };
+  // A server that is not running is not asked again and again: synchronising starts the listening anew.
+  source.onerror = () => source.close();
   return () => source.close();
 }

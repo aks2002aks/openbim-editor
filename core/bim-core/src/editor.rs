@@ -334,6 +334,9 @@ impl Editor {
             top_offset: None,
             slant: None,
             attach: None,
+            bulge: None,
+            taper: None,
+            profile: None,
             curtain: None,
         });
         id

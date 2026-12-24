@@ -58,6 +58,36 @@ pub fn wall_centre(wall: &Wall) -> (f64, f64, f64, f64) {
     (ax + nx, ay + ny, bx + nx, by + ny)
 }
 
+/// A curved wall's centre line as a run of points along its arc, or None for a straight wall.
+pub fn wall_arc(wall: &Wall) -> Option<Vec<Point>> {
+    let s = wall.bulge.filter(|s| s.abs() > 1e-4)?;
+    let (ax, ay, bx, by) = wall_centre(wall);
+    let (a, b) = (Point { x: ax, y: ay }, Point { x: bx, y: by });
+    let chord = a.distance(b);
+    if chord < 0.01 {
+        return None;
+    }
+    let half = chord / 2.0;
+    let (ux, uy) = ((b.x - a.x) / chord, (b.y - a.y) / chord);
+    // The wall's left: the side its exterior is on.
+    let (nx, ny) = (uy, -ux);
+    let radius = (half * half + s * s) / (2.0 * s.abs());
+    let mid = Point { x: (a.x + b.x) / 2.0, y: (a.y + b.y) / 2.0 };
+    // The centre is on the far side of the chord from the bulge (the near side, past a half circle).
+    let back = s.signum() * (s.abs() - radius);
+    let centre = Point { x: mid.x + nx * back, y: mid.y + ny * back };
+    let peak = Point { x: mid.x + nx * s, y: mid.y + ny * s };
+    let half_angle = half.atan2(radius - s.abs());
+    let turned = |from: Point, angle: f64| {
+        let (dx, dy) = (from.x - centre.x, from.y - centre.y);
+        Point { x: centre.x + dx * angle.cos() - dy * angle.sin(), y: centre.y + dx * angle.sin() + dy * angle.cos() }
+    };
+    // Whichever way round from a passes the peak.
+    let sign = if turned(a, half_angle).distance(peak) < turned(a, -half_angle).distance(peak) { 1.0 } else { -1.0 };
+    let steps = ((2.0 * half_angle * radius / 0.3).ceil() as usize).clamp(8, 64);
+    Some((0..=steps).map(|i| turned(a, sign * 2.0 * half_angle * i as f64 / steps as f64)).collect())
+}
+
 /// The steps of a stair with a run of `length` climbing `rise`: how many, and
 /// each one's going and riser.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -590,6 +620,21 @@ mod tests {
     }
 
     #[test]
+    fn a_curved_wall_runs_through_its_bulge_from_end_to_end() {
+        let p = crate::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"w","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.2,"height":3,"bulge":2}]}"#,
+        )
+        .unwrap();
+        let arc = wall_arc(&p.walls[0]).unwrap();
+        // A half circle of radius 2 on the wall's left (up the plan), from one end to the other.
+        assert!(arc[0].distance(Point { x: 0.0, y: 0.0 }) < 1e-9 && arc[arc.len() - 1].distance(Point { x: 4.0, y: 0.0 }) < 1e-9);
+        assert!(arc.iter().all(|q| (q.distance(Point { x: 2.0, y: 0.0 }) - 2.0).abs() < 1e-9));
+        assert!(arc.iter().any(|q| q.distance(Point { x: 2.0, y: -2.0 }) < 0.2), "it bulges up the plan");
+        assert!(wall_arc(&crate::model::Wall { bulge: None, ..p.walls[0].clone() }).is_none());
+    }
+
+    #[test]
     fn other_boundaries_rise_to_one_peak() {
         let triangle = vec![Point { x: 0.0, y: 0.0 }, Point { x: 4.0, y: 0.0 }, Point { x: 0.0, y: 4.0 }];
         assert_eq!(roof_triangles(&triangle, 20.0, false).len(), 3 * 9);
@@ -600,7 +645,7 @@ mod tests {
     fn a_face_located_wall_runs_half_a_thickness_from_its_line() {
         let mut wall = Wall {
             id: "w".into(), level_id: "l".into(), ax: 0.0, ay: 0.0, bx: 4.0, by: 0.0, thickness: 0.2, height: 3.0,
-            type_id: None, material_id: None, location: None, base_offset: None, structural: None, top_level: None, top_offset: None, slant: None, attach: None, curtain: None,
+            type_id: None, material_id: None, location: None, base_offset: None, structural: None, top_level: None, top_offset: None, slant: None, attach: None, bulge: None, taper: None, profile: None, curtain: None,
         };
         assert_eq!(wall_centre(&wall), (0.0, 0.0, 4.0, 0.0));
         wall.location = Some(1); // the line is the exterior face, which is on the left (up the screen)

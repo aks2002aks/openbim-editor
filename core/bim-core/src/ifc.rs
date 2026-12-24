@@ -218,6 +218,29 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
                 )));
                 continue;
             }
+            if let Some(arc) = crate::geometry::wall_arc(wall) {
+                // A curved wall: its plan outline, both faces of the arc, pushed up.
+                let n = arc.len();
+                let side = |sign: f64| -> Vec<(f64, f64)> {
+                    (0..n)
+                        .map(|i| {
+                            let (p, q) = (arc[i.saturating_sub(1)], arc[(i + 1).min(n - 1)]);
+                            let len = p.distance(q).max(1e-9);
+                            (arc[i].x + sign * (q.y - p.y) / len * t / 2.0, -(arc[i].y - sign * (q.x - p.x) / len * t / 2.0))
+                        })
+                        .collect()
+                };
+                let mut corners = side(1.0);
+                corners.extend(side(-1.0).into_iter().rev());
+                let outline = w.outline(&corners);
+                let solid = w.extrude(&outline, wall.height, None);
+                let frame = w.axis(0.0, 0.0, wall.base_offset.unwrap_or(0.0), 1.0, 0.0);
+                let placement = w.placement(Some(&storey_placement), &frame);
+                let shape = w.shape(&[solid], "SweptSolid");
+                let id = w.guid();
+                contained.push(w.add(format!("IFCWALL('{id}',$,{},$,$,{placement},{shape},$,.NOTDEFINED.)", text(&format!("Wall {}", wall_index + 1)))));
+                continue;
+            }
             // Half a thickness longer at each end, so that walls meeting at a corner close it.
             let profile = w.rectangle(length / 2.0, 0.0, length + t, t);
             // A slanted wall is pushed up at its angle from vertical, toward its interior (its right).
