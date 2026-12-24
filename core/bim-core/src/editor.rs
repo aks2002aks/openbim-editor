@@ -546,6 +546,10 @@ impl Editor {
         let (width, depth, offset) = match role {
             "beam" => (0.23, 0.45, h - 0.225),
             "duct" => (0.4, 0.3, h - 0.5),
+            "tray" => (0.3, 0.08, h - 0.35),
+            "conduit" => (0.025, 0.025, h - 0.3),
+            // A wall foundation sits under the level.
+            "strip" => (0.6, 0.3, -0.15),
             _ => (0.1, 0.1, h - 0.7),
         };
         let id = self.new_id(role);
@@ -554,6 +558,46 @@ impl Editor {
             id: id.clone(), level_id: level.into(), role: role.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, width, depth, offset, rise: 0.0, material_id: None,
         });
         id
+    }
+
+    /// Put a strip foundation under each of the walls given, wider than the wall by 150 mm each side. Returns how many were made.
+    pub fn add_wall_foundations(&mut self, sels: &[Sel]) -> usize {
+        let walls: Vec<Wall> = sels.iter().filter(|s| s.kind == Kind::Wall).filter_map(|s| self.project.wall(&s.id).cloned()).filter(|w| w.curtain.is_none()).collect();
+        if walls.is_empty() {
+            return 0;
+        }
+        self.checkpoint();
+        for w in &walls {
+            let id = self.new_id("strip");
+            let (ax, ay, bx, by) = crate::geometry::wall_centre(w);
+            self.project.members.push(Member {
+                id, level_id: w.level_id.clone(), role: "strip".into(), ax, ay, bx, by, width: w.thickness + 0.3, depth: 0.3, offset: w.base_offset.unwrap_or(0.0) - 0.15, rise: 0.0, material_id: None,
+            });
+        }
+        walls.len()
+    }
+
+    /// Fill the box around a boundary with beams at a spacing, spanning its shorter side. Returns how many were made.
+    pub fn add_beam_system(&mut self, level: &str, boundary: &[Point], spacing: f64) -> usize {
+        if boundary.len() < 3 || spacing < 0.1 {
+            return 0;
+        }
+        let (x0, x1) = boundary.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p.x), hi.max(p.x)));
+        let (y0, y1) = boundary.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p.y), hi.max(p.y)));
+        let across_x = (x1 - x0) >= (y1 - y0); // beams are spaced along the longer side
+        let long = if across_x { x1 - x0 } else { y1 - y0 };
+        let bays = (long / spacing).round().max(1.0) as usize;
+        let h = self.level_height(level);
+        self.checkpoint();
+        for i in 0..=bays {
+            let t = long * i as f64 / bays as f64;
+            let (a, b) = if across_x { (Point::new(x0 + t, y0), Point::new(x0 + t, y1)) } else { (Point::new(x0, y0 + t), Point::new(x1, y0 + t)) };
+            let id = self.new_id("beam");
+            self.project.members.push(Member {
+                id, level_id: level.into(), role: "beam".into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, width: 0.1, depth: 0.25, offset: h - 0.125, rise: 0.0, material_id: None,
+            });
+        }
+        bays + 1
     }
 
     pub fn add_footing(&mut self, level: &str, at: Point) -> String {
@@ -1586,5 +1630,23 @@ mod tests {
         e.set_pinned(&[line.clone()], false);
         e.delete(&[line]);
         assert!(e.project.details.is_empty() && e.project.pinned.is_empty());
+    }
+
+    #[test]
+    fn a_beam_system_fills_a_bay_and_walls_get_strip_foundations() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let bay = [Point::new(0.0, 0.0), Point::new(6.0, 0.0), Point::new(6.0, 3.0), Point::new(0.0, 3.0)];
+        assert_eq!(e.add_beam_system(&level, &bay, 0.6), 11);
+        // They span the 3 m side and are spaced along the 6 m one.
+        assert!(e.project.members.iter().all(|m| m.role == "beam" && (m.by - m.ay).abs() == 3.0));
+        let wall = e.add_wall(&level, Point::new(0.0, 5.0), Point::new(4.0, 5.0), None);
+        assert_eq!(e.add_wall_foundations(&[Sel::new(Kind::Wall, &wall)]), 1);
+        let strip = e.project.members.last().unwrap();
+        assert!(strip.role == "strip" && strip.offset < 0.0 && strip.width > e.project.walls[0].thickness);
+        e.undo();
+        e.undo();
+        e.undo();
+        assert!(e.project.members.is_empty());
     }
 }

@@ -298,6 +298,17 @@ pub fn component_parts(family: &str, w: f64, d: f64, h: f64) -> Vec<Part> {
             b(0.0, h - 0.08, 0.0, w, 0.16, d),
             b(0.0, (h - 0.16) / 2.0, -d / 4.0, w * 0.3, h - 0.16, d * 0.3),
         ],
+        // Hung from the ceiling: a thin body at its mounting height.
+        "diffuser" | "light" => vec![b(0.0, h - 0.04, 0.0, w, 0.08, d)],
+        "sprinkler" => vec![b(0.0, h - 0.05, 0.0, w, 0.1, d), b(0.0, h + 0.1, 0.0, w / 3.0, 0.2, d / 3.0)],
+        // On a wall: a small plate at its mounting height.
+        "socket" | "switch" => vec![b(0.0, h, 0.0, w, 0.09, d)],
+        "tree" => vec![
+            b(0.0, h * 0.2, 0.0, 0.25, h * 0.4, 0.25),
+            b(0.0, h * 0.6, 0.0, w, h * 0.4, d),
+            b(0.0, h * 0.875, 0.0, w * 0.6, h * 0.25, d * 0.6),
+        ],
+        "car" => vec![b(0.0, h * 0.35, 0.0, w, h * 0.5, d), b(0.0, h * 0.78, d * 0.05, w * 0.92, h * 0.44, d * 0.5)],
         _ => vec![b(0.0, h / 2.0, 0.0, w, h, d)],
     }
 }

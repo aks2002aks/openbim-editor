@@ -70,7 +70,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Curved and elliptical walls, sweeps and reveals, embedded walls | todo | |
 | Door, Window | done | hosted, cut openings, slide along the wall |
 | Door and window types, swing direction, flip | done | project-owned types (name, size, sill, leaves, swing/sliding/fixed) with a type editor; hinge side and flip |
-| Component | partial | ten built-in families (furniture, casework, plumbing fixtures, equipment) with size, material and identity fields; no family files or editor |
+| Component | partial | twenty built-in families (furniture, casework, plumbing, mechanical, electrical, lighting, site) with size, material and identity fields; no family files or editor |
 | In-place extrusion (solid and void) | partial | boundary, start and end, material; a void is shown and excluded from IFC but does not cut other elements; no work planes |
 | Column (architectural) | done | rectangular |
 | Roof by footprint | partial | flat; hip or gable on rectangles; single peak otherwise; overhang |
@@ -93,9 +93,9 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Structural column | partial | same element as the architectural column |
-| Beam | partial | rectangular section hung from the top of the level; no beam systems, braces or trusses |
+| Beam | partial | rectangular section hung from the top of the level; beam systems fill a rectangular bay at a spacing; no braces or trusses |
 | Structural wall and floor | partial | structural usage on walls; floors are the architectural ones |
-| Foundation: isolated | partial | pad footings; no wall or slab foundations |
+| Foundation: isolated | partial | pad footings and strip foundations under walls; no slab foundations |
 | Rebar, area and path reinforcement, fabric | todo | |
 | Analytical model, loads, boundary conditions | todo | |
 | Links to analysis packages (ETABS, STAAD and others) | blocked | proprietary third-party software |
@@ -111,9 +111,9 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 
 | Feature | Status | Notes |
 |---|---|---|
-| Ducts | partial | straight rectangular runs at a height; no fittings, terminals, equipment or systems |
+| Ducts | partial | straight rectangular runs at a height; diffuser and air handling unit families; no fittings or systems |
 | Pipes | partial | straight round runs with a slope; plumbing fixtures are components; no fittings or systems |
-| Cable trays, conduits, electrical equipment, devices, lighting | todo | |
+| Cable trays, conduits, electrical equipment, devices, lighting | partial | straight cable trays and conduits; panelboard, socket, switch and ceiling light families; no circuits or fittings |
 | Systems, circuits, panel schedules, sizing and analysis | todo | |
 | Fabrication parts (LOD 400) | todo | |
 
@@ -189,7 +189,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 |---|---|---|
 | Conceptual mass, mass floors, model by face | todo | |
 | Toposolid / toposurface, building pad, property line | todo | |
-| Site and parking components | todo | |
+| Site and parking components | partial | tree, car and parking space families; no site-specific tools |
 
 ## Collaborate, Analyze, Manage, Add-ins
 

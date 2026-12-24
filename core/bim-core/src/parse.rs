@@ -76,7 +76,7 @@ pub fn parse_project(json: &str) -> Result<Project, String> {
         && p.railings.iter().all(|x| on_level(&x.level_id))
         && p.ramps.iter().all(|x| on_level(&x.level_id))
         && p.components.iter().all(|x| on_level(&x.level_id))
-        && p.members.iter().all(|x| on_level(&x.level_id) && ["beam", "duct", "pipe"].contains(&x.role.as_str()))
+        && p.members.iter().all(|x| on_level(&x.level_id) && crate::model::MEMBER_ROLES.contains(&x.role.as_str()))
         && p.footings.iter().all(|x| on_level(&x.level_id))
         && p.extrusions.iter().all(|x| on_level(&x.level_id) && x.points.len() >= 3)
         && p.shafts.iter().all(|x| on_level(&x.level_id) && x.points.len() >= 3)

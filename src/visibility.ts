@@ -78,7 +78,7 @@ export function planCategory(item: PlanItem): string {
     case 'roomLabel':
       return 'room';
     case 'member':
-      return item.role === 'beam' ? 'structure' : 'services';
+      return item.role === 'beam' || item.role === 'strip' ? 'structure' : 'services';
     case 'footing':
       return 'structure';
     default:
@@ -99,7 +99,7 @@ export function sceneCategory(item: SceneItem): string {
 export function selectionCategory(p: Project, sel: NonNullable<Selection>): string {
   if (sel.kind === 'opening') return p.openings.find((o) => o.id === sel.id)?.kind ?? 'door';
   if (sel.kind === 'slab') return p.slabs.find((s) => s.id === sel.id)?.kind ?? 'floor';
-  if (sel.kind === 'member') return p.members.find((m) => m.id === sel.id)?.role === 'beam' ? 'structure' : 'services';
+  if (sel.kind === 'member') return ['beam', 'strip'].includes(p.members.find((m) => m.id === sel.id)?.role ?? '') ? 'structure' : 'services';
   if (sel.kind === 'footing') return 'structure';
   return sel.kind;
 }

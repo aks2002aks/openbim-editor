@@ -228,6 +228,16 @@ impl Editor {
     pub fn add_member(&mut self, level: &str, role: &str, ax: f64, ay: f64, bx: f64, by: f64) -> String {
         self.inner.add_member(level, role, Point::new(ax, ay), Point::new(bx, by))
     }
+    /// Fill the box around a boundary with beams. Returns how many were made.
+    #[wasm_bindgen(js_name = addBeamSystem)]
+    pub fn add_beam_system(&mut self, level: &str, boundary: &[f64], spacing: f64) -> usize {
+        self.inner.add_beam_system(level, &points(boundary), spacing)
+    }
+    /// A strip foundation under each selected wall. Returns how many were made.
+    #[wasm_bindgen(js_name = addWallFoundations)]
+    pub fn add_wall_foundations(&mut self, selection: &str) -> Result<usize, JsError> {
+        Ok(self.inner.add_wall_foundations(&sels(selection)?))
+    }
     #[wasm_bindgen(js_name = addFooting)]
     pub fn add_footing(&mut self, level: &str, x: f64, y: f64) -> String {
         self.inner.add_footing(level, Point::new(x, y))

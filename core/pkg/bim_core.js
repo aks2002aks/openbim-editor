@@ -16,6 +16,21 @@ export class Editor {
         wasm.__wbg_editor_free(ptr, 0);
     }
     /**
+     * Fill the box around a boundary with beams. Returns how many were made.
+     * @param {string} level
+     * @param {Float64Array} boundary
+     * @param {number} spacing
+     * @returns {number}
+     */
+    addBeamSystem(level, boundary, spacing) {
+        const ptr0 = passStringToWasm0(level, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(boundary, wasm.__wbindgen_export);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.editor_addBeamSystem(this.__wbg_ptr, ptr0, len0, ptr1, len1, spacing);
+        return ret >>> 0;
+    }
+    /**
      * @param {string} level
      * @param {number} x
      * @param {number} y
@@ -569,6 +584,28 @@ export class Editor {
         } finally {
             wasm.__wbindgen_add_to_stack_pointer(16);
             wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
+     * A strip foundation under each selected wall. Returns how many were made.
+     * @param {string} selection
+     * @returns {number}
+     */
+    addWallFoundations(selection) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(selection, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_addWallFoundations(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            if (r2) {
+                throw takeObject(r1);
+            }
+            return r0 >>> 0;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
         }
     }
     /**

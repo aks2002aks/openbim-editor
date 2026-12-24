@@ -380,7 +380,7 @@ pub struct Component {
 pub struct Member {
     pub id: String,
     pub level_id: String,
-    /// "beam", "duct" or "pipe".
+    /// "beam", "strip" (a wall foundation), "duct", "pipe", "tray" (cable tray) or "conduit".
     pub role: String,
     pub ax: f64,
     pub ay: f64,
@@ -398,6 +398,9 @@ pub struct Member {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material_id: Option<String>,
 }
+
+/// Every role a member can have.
+pub const MEMBER_ROLES: [&str; 6] = ["beam", "strip", "duct", "pipe", "tray", "conduit"];
 
 /// A pad footing: a block under the level, centred on a point.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]

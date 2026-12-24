@@ -200,13 +200,16 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
             for m in &p.members {
                 let length = (m.bx - m.ax).hypot(m.by - m.ay);
                 // A pipe is round: its section is a circle on its diameter.
-                let section = if m.role == "pipe" { std::f64::consts::PI * m.width * m.width / 4.0 } else { m.width * m.depth };
+                let section = if m.role == "pipe" || m.role == "conduit" { std::f64::consts::PI * m.width * m.width / 4.0 } else { m.width * m.depth };
                 rows.push(vec![
                     p.label(&crate::model::Sel::new(crate::model::Kind::Member, &m.id)).unwrap_or_default().into(),
                     level(&m.level_id).into(),
                     match m.role.as_str() {
                         "beam" => "Beam",
                         "duct" => "Duct",
+                        "strip" => "Wall foundation",
+                        "tray" => "Cable tray",
+                        "conduit" => "Conduit",
                         _ => "Pipe",
                     }
                     .into(),

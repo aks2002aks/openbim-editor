@@ -10,24 +10,26 @@ import { OpeningKind, Part, Point, Selection, SlabKind, Store } from './model';
 import { planCategory, selectionCategory, ViewSettings } from './visibility';
 
 /** Tools that draw from one point to another. */
-type LineTool = 'measure' | 'wall' | 'curtain' | 'stair' | 'grid' | 'dimension' | 'railing' | 'ramp' | 'beam' | 'duct' | 'pipe' | 'section';
+type LineTool = 'measure' | 'wall' | 'curtain' | 'stair' | 'grid' | 'dimension' | 'railing' | 'ramp' | 'beam' | 'duct' | 'pipe' | 'tray' | 'conduit' | 'section';
 /** Tools that act on walls already drawn. */
 type WallTool = 'split' | 'trim' | 'align';
 /** Tools that draw a closed boundary. */
-type AreaTool = SlabKind | 'room' | 'extrusion' | 'shaft' | DetailTool;
+type AreaTool = SlabKind | 'room' | 'extrusion' | 'shaft' | 'beamsystem' | DetailTool;
 /** Tools that draft on the plan: a detail line, a filled region, a masking region, a revision cloud. */
 type DetailTool = 'detail' | 'region' | 'mask' | 'cloud';
+/** Spacing of the beams the Beam system tool lays, in metres. */
+export const beamSystem = { spacing: 0.6 };
 const isDetail = (tool: Tool): tool is DetailTool => tool === 'detail' || tool === 'region' || tool === 'mask' || tool === 'cloud';
 export type Tool =
   | 'select' | LineTool | OpeningKind | AreaTool | WallTool
   | 'column' | 'footing' | 'text' | 'tag' | 'component' | 'paint';
 
 const isLine = (tool: Tool): tool is LineTool =>
-  ['measure', 'wall', 'curtain', 'stair', 'grid', 'dimension', 'railing', 'ramp', 'beam', 'duct', 'pipe', 'section'].includes(tool);
+  ['measure', 'wall', 'curtain', 'stair', 'grid', 'dimension', 'railing', 'ramp', 'beam', 'duct', 'pipe', 'tray', 'conduit', 'section'].includes(tool);
 const isWallTool = (tool: Tool): tool is WallTool => tool === 'split' || tool === 'trim' || tool === 'align';
 const isOpening = (tool: Tool): tool is OpeningKind => tool === 'door' || tool === 'window';
 const isArea = (tool: Tool): tool is AreaTool =>
-  tool === 'floor' || tool === 'roof' || tool === 'ceiling' || tool === 'room' || tool === 'extrusion' || tool === 'shaft' || isDetail(tool);
+  tool === 'floor' || tool === 'roof' || tool === 'ceiling' || tool === 'room' || tool === 'extrusion' || tool === 'shaft' || tool === 'beamsystem' || isDetail(tool);
 
 /** How near, in pixels, the pointer must be to a wall end or a handle to catch it. */
 const SNAP_PX = 10;
@@ -304,7 +306,7 @@ export class PlanView {
     else if (tool === 'stair') this.store.addStair(s.x, s.y, end.x, end.y);
     else if (tool === 'grid') this.store.addGrid(s.x, s.y, end.x, end.y);
     else if (tool === 'dimension') this.store.addDimension(s.x, s.y, end.x, end.y);
-    else if (tool === 'beam' || tool === 'duct' || tool === 'pipe') this.store.addMember(tool, s.x, s.y, end.x, end.y);
+    else if (tool === 'beam' || tool === 'duct' || tool === 'pipe' || tool === 'tray' || tool === 'conduit') this.store.addMember(tool, s.x, s.y, end.x, end.y);
     else if (tool === 'section') this.store.addSection(s.x, s.y, end.x, end.y);
   }
 
@@ -321,6 +323,7 @@ export class PlanView {
     // A detail line is an open run and needs only two points; everything else is a boundary.
     if (!isArea(tool) || points.length < (tool === 'detail' ? 2 : 3)) return;
     if (isDetail(tool)) this.store.addDetail(tool === 'detail' ? 'line' : tool, points);
+    else if (tool === 'beamsystem') this.onMessage(`Beam system: ${this.store.addBeamSystem(points, beamSystem.spacing)} beams at about ${Math.round(beamSystem.spacing * 1000)} mm.`);
     else if (tool === 'room') this.store.addRoom(points);
     else if (tool === 'extrusion') this.store.addExtrusion(points);
     else if (tool === 'shaft') this.store.addShaft(points);
@@ -942,17 +945,24 @@ export class PlanView {
     ctx.save();
     ctx.translate(ax, ay);
     ctx.rotate(Math.atan2(by - ay, bx - ax));
-    ctx.strokeStyle = css(lit ? '--accent' : m.role === 'beam' ? '--wall' : '--service');
+    ctx.strokeStyle = css(lit ? '--accent' : m.role === 'beam' || m.role === 'strip' ? '--wall' : '--service');
     ctx.lineCap = 'butt';
     ctx.beginPath();
-    if (m.role === 'pipe') {
-      ctx.lineWidth = Math.max(2.5, half * 2);
+    if (m.role === 'pipe' || m.role === 'conduit') {
+      ctx.lineWidth = Math.max(m.role === 'pipe' ? 2.5 : 1.5, half * 2);
       ctx.moveTo(0, 0);
       ctx.lineTo(length, 0);
     } else {
       ctx.lineWidth = lit ? 1.75 : 1.1;
-      ctx.setLineDash(m.role === 'beam' ? [9, 4] : []);
+      ctx.setLineDash(m.role === 'beam' ? [9, 4] : m.role === 'strip' ? [3, 3] : []);
       ctx.rect(0, -half, length, half * 2);
+      if (m.role === 'tray') {
+        // A ladder: rungs across it.
+        for (let x = 0; x <= length; x += Math.max(8, half * 2)) {
+          ctx.moveTo(x, -half);
+          ctx.lineTo(x, half);
+        }
+      }
       if (m.role === 'duct') {
         ctx.moveTo(0, 0);
         ctx.lineTo(length, 0);

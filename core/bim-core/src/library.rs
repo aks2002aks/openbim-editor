@@ -125,6 +125,18 @@ pub const FAMILIES: &[Family] = &[
     fam("wc", "Water closet", "Plumbing fixtures", 0.4, 0.7, 0.8, "ceramic"),
     fam("basin", "Wash basin", "Plumbing fixtures", 0.55, 0.45, 0.85, "ceramic"),
     fam("fridge", "Refrigerator", "Specialty equipment", 0.7, 0.7, 1.8, "steel"),
+    // Services. For what hangs from a ceiling or sits on a wall, the height is where it is mounted.
+    fam("diffuser", "Supply diffuser", "Air terminals", 0.6, 0.6, 2.7, "aluminium"),
+    fam("ahu", "Air handling unit", "Mechanical equipment", 2.0, 1.0, 1.4, "steel"),
+    fam("sprinkler", "Sprinkler head", "Sprinklers", 0.08, 0.08, 2.75, "steel"),
+    fam("light", "Ceiling light", "Lighting fixtures", 0.6, 0.6, 2.7, "aluminium"),
+    fam("panel", "Panelboard", "Electrical equipment", 0.6, 0.15, 1.8, "steel"),
+    fam("socket", "Socket outlet", "Electrical fixtures", 0.09, 0.03, 0.35, "plaster"),
+    fam("switch", "Light switch", "Lighting devices", 0.09, 0.03, 1.2, "plaster"),
+    // Site.
+    fam("tree", "Tree", "Planting", 3.0, 3.0, 5.0, "softwood"),
+    fam("car", "Car", "Site", 1.8, 4.4, 1.5, "steel"),
+    fam("parking", "Parking space", "Parking", 2.5, 5.0, 0.02, "screed"),
 ];
 
 fn opening(id: &str, kind: &str, name: &str, width: f64, height: f64, sill: f64, leaves: u8, style: &str) -> OpeningType {

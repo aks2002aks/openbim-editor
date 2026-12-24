@@ -8,6 +8,10 @@
 export class Editor {
     free(): void;
     [Symbol.dispose](): void;
+    /**
+     * Fill the box around a boundary with beams. Returns how many were made.
+     */
+    addBeamSystem(level: string, boundary: Float64Array, spacing: number): number;
     addColumn(level: string, x: number, y: number): string;
     addComponent(level: string, family: string, x: number, y: number): string | undefined;
     addCurtainWall(level: string, ax: number, ay: number, bx: number, by: number): string;
@@ -38,6 +42,10 @@ export class Editor {
     addTag(level: string, target_kind: string, target_id: string, x: number, y: number): string;
     addText(level: string, x: number, y: number): string;
     addWall(level: string, ax: number, ay: number, bx: number, by: number, type_id?: string | null): string;
+    /**
+     * A strip foundation under each selected wall. Returns how many were made.
+     */
+    addWallFoundations(selection: string): number;
     alignWalls(reference: string, wall: string): void;
     /**
      * The middle of an element, as `[x, y]`.
@@ -287,6 +295,7 @@ export interface InitOutput {
     readonly buildSchedule: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly componentParts: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly coreVersion: (a: number) => void;
+    readonly editor_addBeamSystem: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly editor_addColumn: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_addComponent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_addCurtainWall: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
@@ -308,6 +317,7 @@ export interface InitOutput {
     readonly editor_addTag: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
     readonly editor_addText: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_addWall: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
+    readonly editor_addWallFoundations: (a: number, b: number, c: number, d: number) => void;
     readonly editor_alignWalls: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_anchor: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_array: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;

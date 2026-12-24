@@ -99,6 +99,7 @@
         <div class="group">
           <div class="tools">
             <button class="tool" data-tool="beam" title="Beam: click its two ends; it hangs from the top of the level"><svg viewBox="0 0 24 24"><path d="M3 8h18v2H3zM3 14h18v2H3zM11 10h2v4h-2z" /></svg><span>Beam</span></button>
+            <button class="tool" data-tool="beamsystem" title="Beam system: sketch a bay to fill with beams at a spacing"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM7.5 5v14M12 5v14M16.5 5v14" /></svg><span>Beam system</span></button>
             <button class="tool" data-tool="wall" title="Wall (W): set its structural usage in Properties"><svg viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 12h18M9 6v6M15 12v6" /></svg><span>Wall</span></button>
             <button class="tool" data-tool="column" title="Column (C)"><svg viewBox="0 0 24 24"><path d="M7 3h10v3H7zM9 6v12M15 6v12M7 18h10v3H7z" /></svg><span>Column</span></button>
             <button class="tool" data-tool="floor" title="Floor (F)"><svg viewBox="0 0 24 24"><path d="M3 11l9-5 9 5-9 5zM3 11v2l9 5 9-5v-2" /></svg><span>Floor</span></button>
@@ -108,6 +109,7 @@
         <div class="group">
           <div class="tools">
             <button class="tool" data-tool="footing" title="Isolated footing: click to place a pad under the level"><svg viewBox="0 0 24 24"><path d="M10 3h4v10h-4zM4 13h16v6H4z" /></svg><span>Isolated</span></button>
+            <button class="tool" id="wall-foundation" title="Wall foundation: a strip footing under each selected wall"><svg viewBox="0 0 24 24"><path d="M9 3h6v12H9zM4 15h16v5H4z" /></svg><span>Wall foundation</span></button>
           </div>
           <div class="caption">Foundation</div>
         </div>
@@ -129,8 +131,16 @@
         <div class="group">
           <div class="tools">
             <button class="tool" data-tool="pipe" title="Pipe: click its two ends; give it a rise in Properties to slope it"><svg viewBox="0 0 24 24"><path d="M3 10h14a4 4 0 014 4v6M3 14h14v6" /></svg><span>Pipe</span></button>
-          </div>
+            </div>
           <div class="caption">Plumbing &amp; Piping</div>
+        </div>
+        <div class="group">
+          <div class="tools">
+            <button class="tool" data-tool="tray" title="Cable tray: click its two ends"><svg viewBox="0 0 24 24"><path d="M3 8h18M3 16h18M7 8v8M12 8v8M17 8v8" /></svg><span>Cable tray</span></button>
+            <button class="tool" data-tool="conduit" title="Conduit: click its two ends"><svg viewBox="0 0 24 24"><path d="M3 12h18" stroke-width="2.5" /><path d="M6 9v6M18 9v6" /></svg><span>Conduit</span></button>
+            <button class="tool" data-tool="component" title="Component: place air terminals, equipment, lights, panels, sockets and switches; choose the family in Properties"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" /><path d="M12 5v14M5 12h14" /></svg><span>Equipment</span></button>
+          </div>
+          <div class="caption">Electrical &amp; Equipment</div>
         </div>
       </div>
 

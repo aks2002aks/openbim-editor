@@ -440,7 +440,7 @@ pub fn scene(project: &Project) -> Scene {
         let mut f = Frame::along(a, z, level.elevation + m.offset);
         f.slope = m.rise / length;
         let start = b.mark();
-        if m.role == "pipe" {
+        if m.role == "pipe" || m.role == "conduit" {
             // Round, as eight flat sides.
             let r = m.width / 2.0;
             let ring = |x: f64, k: u32| {
@@ -455,7 +455,7 @@ pub fn scene(project: &Project) -> Scene {
         } else {
             b.boxed(&f, 0.0, length, -m.depth / 2.0, m.depth / 2.0, -m.width / 2.0, m.width / 2.0);
         }
-        b.item(start, Kind::Member, &m.id, &m.level_id, if m.role == "beam" { "structure" } else { "service" }, true);
+        b.item(start, Kind::Member, &m.id, &m.level_id, if m.role == "beam" || m.role == "strip" { "structure" } else { "service" }, true);
     }
 
     for t in &p.footings {

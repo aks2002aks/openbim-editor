@@ -442,6 +442,9 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             let (entity, kind) = match m.role.as_str() {
                 "beam" => ("IFCBEAM", ".BEAM."),
                 "duct" => ("IFCDUCTSEGMENT", ".RIGIDSEGMENT."),
+                "strip" => ("IFCFOOTING", ".STRIP_FOOTING."),
+                "tray" => ("IFCCABLECARRIERSEGMENT", ".CABLETRAYSEGMENT."),
+                "conduit" => ("IFCCABLECARRIERSEGMENT", ".CONDUITSEGMENT."),
                 _ => ("IFCPIPESEGMENT", ".RIGIDSEGMENT."),
             };
             let id = w.guid();

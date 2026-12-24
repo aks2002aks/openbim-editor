@@ -39,7 +39,7 @@ import { readIfc } from './ifc-link';
 import { PLAN_TYPES, ViewSettings } from './visibility';
 import { readDxf } from './dxf';
 import { currentUnit, fromUnit, setUnit, toUnit, Unit, UNIT_NAMES, unitStep } from './units';
-import { PlanView, Tool } from './plan';
+import { beamSystem, PlanView, Tool } from './plan';
 import { buildSchedule, coreVersion, scheduleCsv, SCHEDULES, toIfc } from './core';
 import { View3D, ViewName, VisualStyle } from './view3d';
 
@@ -77,6 +77,9 @@ const HINTS: Record<Tool, string> = {
   beam: 'Beam: click its two ends. It hangs from the top of the level; set its size and height in Properties.',
   duct: 'Duct: click its two ends. It runs below the top of the level; set its size and height in Properties.',
   pipe: 'Pipe: click its two ends. Give it a rise in Properties to slope it.',
+  tray: 'Cable tray: click its two ends. It runs below the top of the level; set its size and height in Properties.',
+  conduit: 'Conduit: click its two ends. Set its diameter and height in Properties.',
+  beamsystem: 'Beam system: sketch a bay. Beams fill the box around it, spanning its shorter side, at the spacing in Properties.',
   footing: 'Isolated footing: click to place a pad under the level.',
   detail: 'Detail line: click along a run of lines; Enter or double-click finishes. It is drafting, not part of the building.',
   region: 'Filled region: sketch its boundary; Enter or double-click finishes. Set its pattern in Properties.',
@@ -258,6 +261,10 @@ sidesInput.addEventListener('change', () => {
 });
 $('open-materials').addEventListener('click', () => openMaterialBrowser(store, status));
 $('open-phases').addEventListener('click', () => openPhases(store, status));
+$('wall-foundation').addEventListener('click', () => {
+  const made = store.addWallFoundations();
+  status(made ? `Added a strip foundation under ${made} wall${made === 1 ? '' : 's'}.` : 'Select the walls to put a foundation under first.', !made);
+});
 $('open-clash').addEventListener('click', () => openClashCheck(store, status));
 
 const unitSelect = $<HTMLSelectElement>('units');
@@ -1720,6 +1727,19 @@ function toolProps(): { title: string; icon: keyof typeof KIND_ICONS; rows: HTML
       ],
     };
   }
+  if (plan.tool === 'beamsystem') {
+    return {
+      title: 'New beam system',
+      icon: 'member',
+      rows: [
+        mmField('Beam spacing', beamSystem.spacing, 100, (v) => {
+          beamSystem.spacing = v;
+          renderProps();
+        }),
+        note('Sketch a bay in the plan. Beams of 100 × 250 mm fill the box around it, spanning its shorter side.'),
+      ],
+    };
+  }
   if (plan.tool === 'door' || plan.tool === 'window') {
     const kind = plan.tool;
     const types = store.project.openingTypes.filter((t) => t.kind === kind);
@@ -1800,7 +1820,7 @@ function memberProps(m: Member): HTMLElement[] {
   const edit = editor('member', m.id);
   const length = Math.hypot(m.bx - m.ax, m.by - m.ay);
   const rows =
-    m.role === 'pipe'
+    m.role === 'pipe' || m.role === 'conduit'
       ? [
           mmField('Diameter', m.width, 10, (v) => edit((x) => Object.assign(x, { width: v, depth: v }))),
           mmField('Rise over its run', m.rise, -20000, (v) => edit((x) => (x.rise = v))),
@@ -1932,7 +1952,8 @@ function renderCounts(): void {
     [p.stairs.length, 'stairs'],
     [p.components.length, 'components'],
     [p.members.filter((m) => m.role === 'beam').length, 'beams'],
-    [p.members.filter((m) => m.role !== 'beam').length, 'ducts and pipes'],
+    [p.members.filter((m) => m.role === 'strip').length, 'wall foundations'],
+    [p.members.filter((m) => m.role !== 'beam' && m.role !== 'strip').length, 'ducts, pipes and cable runs'],
     [p.footings.length, 'footings'],
     [p.extrusions.length, 'extrusions'],
     [p.shafts.length, 'shaft openings'],

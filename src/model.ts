@@ -178,7 +178,7 @@ export interface Ramp {
   materialId?: string;
 }
 
-export type MemberRole = 'beam' | 'duct' | 'pipe';
+export type MemberRole = 'beam' | 'strip' | 'duct' | 'pipe' | 'tray' | 'conduit';
 
 /** A long element with a cross-section: a beam, a duct or a pipe. */
 export interface Member {
@@ -853,6 +853,21 @@ export class Store {
   addExtrusion(points: Point[]): void {
     this.editor.addExtrusion(this.activeLevelId, Float64Array.from(points.flatMap((p) => [p.x, p.y])));
     this.changed();
+  }
+
+  /** Fill the box around a boundary with beams at a spacing. Returns how many were made. */
+  addBeamSystem(points: Point[], spacing: number): number {
+    const made = this.editor.addBeamSystem(this.activeLevelId, Float64Array.from(points.flatMap((p) => [p.x, p.y])), spacing);
+    if (made) this.changed();
+    return made;
+  }
+
+  /** Put a strip foundation under each selected wall. Returns how many were made. */
+  addWallFoundations(): number {
+    if (!this.selection) return 0;
+    const made = this.editor.addWallFoundations(this.picked);
+    if (made) this.changed();
+    return made;
   }
 
   /** Add drafting to the active level's plan. */

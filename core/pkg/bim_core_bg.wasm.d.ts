@@ -6,6 +6,7 @@ export const __wbg_scene_free: (a: number, b: number) => void;
 export const buildSchedule: (a: number, b: number, c: number, d: number, e: number) => void;
 export const componentParts: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const coreVersion: (a: number) => void;
+export const editor_addBeamSystem: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
 export const editor_addColumn: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_addComponent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
 export const editor_addCurtainWall: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
@@ -27,6 +28,7 @@ export const editor_addStair: (a: number, b: number, c: number, d: number, e: nu
 export const editor_addTag: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
 export const editor_addText: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_addWall: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
+export const editor_addWallFoundations: (a: number, b: number, c: number, d: number) => void;
 export const editor_alignWalls: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_anchor: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_array: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
