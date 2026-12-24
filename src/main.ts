@@ -82,6 +82,8 @@ const HINTS: Record<Tool, string> = {
   conduit: 'Conduit: click its two ends. Set its diameter and height in Properties.',
   beamsystem: 'Beam system: sketch a bay. Beams fill the box around it, spanning its shorter side, at the spacing in Properties.',
   footing: 'Isolated footing: click to place a pad under the level.',
+  roomauto: 'Room: click inside a closed loop of walls. The boundary it would take is shown as you move. Use a room separator where a wall is missing.',
+  separator: 'Room separator: click along the line; Enter or double-click finishes. It bounds rooms where there is no wall.',
   topo: 'Toposurface: click points on the ground. Each takes the height set in Properties, so change it as you go. Enter or double-click finishes.',
   pad: 'Building pad: sketch its boundary. Set its offset from the level and its thickness in Properties.',
   property: 'Property line: sketch the boundary of the plot; Enter or double-click finishes.',
@@ -280,11 +282,20 @@ unitSelect.addEventListener('change', () => {
   status(`Lengths in Properties are now in ${UNIT_NAMES.find(([u]) => u === currentUnit())![1].toLowerCase()}. The ribbon's distances and the lists stay in millimetres.`);
 });
 
+const colourFill = $<HTMLSelectElement>('colour-fill');
+colourFill.addEventListener('change', () => {
+  view.colourFill = colourFill.value as typeof view.colourFill;
+  view.changed();
+  status(view.colourFill ? 'Rooms are coloured, with a legend in the corner of the plan. It prints on the sheet too.' : 'Colour fill off.');
+});
 const planType = $<HTMLSelectElement>('plan-type');
 planType.append(...PLAN_TYPES.map(([value, text]) => new Option(text, value)));
 planType.addEventListener('change', () => {
   const [, name, hidden] = PLAN_TYPES.find(([id]) => id === planType.value)!;
   view.planHidden = new Set(hidden);
+  // An area plan is about the rooms: it colours them.
+  view.colourFill = planType.value === 'area' ? 'name' : '';
+  colourFill.value = view.colourFill;
   view.changed();
   status(`${name}: ${hidden.length ? 'showing the categories this drawing is about. Visibility/Graphics adjusts them.' : 'every category is shown.'}`);
 });
@@ -1145,7 +1156,7 @@ function renderBrowser(): void {
     [branch('Footings', true)],
     onLevel(project.footings).map((t, i) => [`Footing ${i + 1}`, `${mm(t.width)} × ${mm(t.depth)}`, selection?.id === t.id, () => store.select({ kind: 'footing', id: t.id })]),
   );
-  const DETAIL_NAMES = { line: 'Detail line', region: 'Filled region', mask: 'Masking region', cloud: 'Revision cloud', property: 'Property line', callout: 'Callout' };
+  const DETAIL_NAMES = { separator: 'Room separator', line: 'Detail line', region: 'Filled region', mask: 'Masking region', cloud: 'Revision cloud', property: 'Property line', callout: 'Callout' };
   group(
     [branch('Toposurfaces', true)],
     onLevel(project.topos).map((x, i) => [`Toposurface ${i + 1}`, `${x.points.length} points`, selection?.id === x.id, () => store.select({ kind: 'topo', id: x.id })]),
@@ -1457,10 +1468,27 @@ function stairProps(stair: Stair): HTMLElement[] {
   ];
 }
 
+/** A text field that may be left empty. */
+function optionalTextField(label: string, value: string, apply: (value: string) => void): HTMLElement {
+  const row = document.createElement('label');
+  row.className = 'field';
+  const input = document.createElement('input');
+  input.value = value;
+  input.addEventListener('change', () => apply(input.value.trim()));
+  row.append(label, input);
+  return row;
+}
+
 function roomProps(room: Room): HTMLElement[] {
   const edit = editor('room', room.id);
   return [
     textField('Name', room.name, (v) => edit((r) => (r.name = v))),
+    optionalTextField('Department', room.department ?? '', (v) =>
+      edit((r) => {
+        if (v) r.department = v;
+        else delete r.department;
+      }),
+    ),
     note(`Area ${polygonArea(room.points).toFixed(2)} m².`),
     deleteButton('Delete room'),
   ];
@@ -1514,6 +1542,8 @@ const KIND_ICONS = {
   extrusion: 'M4 9l8-4 8 4-8 4zM4 9v7l8 4 8-4V9M12 13v7',
   shaft: 'M4 8l8-4 8 4-8 4zM9 7.5l3-1.5 3 1.5-3 1.5zM4 8v8l8 4 8-4V8',
   detail: 'M4 19l6-9 5 5 5-10',
+  roomauto: 'M4 4h16v16H4zM9 15l3-6 3 6M10 13h4',
+  separator: 'M4 4h16v16H4zM12 4v16',
   topo: 'M2 18l6-7 4 4 4-8 6 11zM2 21h20',
   pad: 'M3 13l9-4 9 4-9 4zM3 13v3l9 4 9-4v-3',
   property: 'M4 5h16v14H4z',
@@ -1909,7 +1939,7 @@ function detailProps(x: Detail): HTMLElement[] {
   } else if (x.shape === 'region') {
     rows.push(selectField('Fill pattern', [['hatch', 'Diagonal hatch'], ['cross', 'Crosshatch'], ['solid', 'Solid fill']], x.pattern ?? 'hatch', (v) => edit((d) => (d.pattern = v))));
   }
-  const what = { line: 'A detail line', region: 'A filled region', mask: 'A masking region', cloud: 'A revision cloud', property: 'A property line around a plot', callout: 'A callout' }[x.shape];
+  const what = { separator: 'A room separation line', line: 'A detail line', region: 'A filled region', mask: 'A masking region', cloud: 'A revision cloud', property: 'A property line around a plot', callout: 'A callout' }[x.shape];
   const size = x.shape === 'line' ? '' : ` of ${polygonArea(x.points).toFixed(2)} m²`;
   rows.push(note(`${what}${size}. It is drafting on this level's plan: it is not in the 3D view, the schedules or the IFC export. Drag its corners to reshape it.`), deleteButton('Delete'));
   return rows;

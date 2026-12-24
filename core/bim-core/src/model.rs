@@ -258,6 +258,9 @@ pub struct Room {
     pub level_id: String,
     pub name: String,
     pub points: Vec<Point>,
+    /// What the room belongs to, for colour-fill plans.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub department: Option<String>,
 }
 
 /// A grid line, shown on every level.
@@ -476,6 +479,9 @@ pub struct Detail {
     /// Regions: "hatch", "cross" or "solid".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pattern: Option<String>,
+    /// Callouts: the name of the view.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// A door or window type: its size and how it opens.
@@ -798,6 +804,12 @@ impl Element for Shaft {
     }
     fn anchor(&self) -> Option<Point> {
         middle(&self.points)
+    }
+}
+impl Detail {
+    /// Whether it is an open run of lines, not a closed boundary.
+    pub fn open(&self) -> bool {
+        self.shape == "line" || self.shape == "separator"
     }
 }
 impl Element for Detail {

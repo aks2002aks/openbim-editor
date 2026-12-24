@@ -21,6 +21,7 @@ export const editor_addOpening: (a: number, b: number, c: number, d: number, e: 
 export const editor_addRailing: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
 export const editor_addRamp: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
 export const editor_addRoom: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+export const editor_addRoomAt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_addSection: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_addShaft: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_addSlab: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
@@ -72,6 +73,7 @@ export const editor_putPhases: (a: number, b: number, c: number, d: number) => v
 export const editor_putType: (a: number, b: number, c: number, d: number) => void;
 export const editor_redo: (a: number) => number;
 export const editor_reset: (a: number) => void;
+export const editor_roomBoundaryAt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_scene: (a: number) => number;
 export const editor_setName: (a: number, b: number, c: number) => void;
 export const editor_setPhase: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;

@@ -390,6 +390,39 @@ export class Editor {
         }
     }
     /**
+     * The room around a point, found from the walls. Refused if the point is not enclosed.
+     * @param {string} level
+     * @param {number} x
+     * @param {number} y
+     * @returns {string}
+     */
+    addRoomAt(level, x, y) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(level, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_addRoomAt(retptr, this.__wbg_ptr, ptr0, len0, x, y);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            var ptr2 = r0;
+            var len2 = r1;
+            if (r3) {
+                ptr2 = 0; len2 = 0;
+                throw takeObject(r2);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
      * @param {number} ax
      * @param {number} ay
      * @param {number} bx
@@ -1485,6 +1518,28 @@ export class Editor {
      */
     reset() {
         wasm.editor_reset(this.__wbg_ptr);
+    }
+    /**
+     * The boundary a room placed at a point would get, as `[x, y, …]`; empty if it is not enclosed.
+     * @param {string} level
+     * @param {number} x
+     * @param {number} y
+     * @returns {Float64Array}
+     */
+    roomBoundaryAt(level, x, y) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(level, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_roomBoundaryAt(retptr, this.__wbg_ptr, ptr0, len0, x, y);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v2 = getArrayF64FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export3(r0, r1 * 8, 8);
+            return v2;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
     }
     /**
      * The whole model as triangles for the 3D view.

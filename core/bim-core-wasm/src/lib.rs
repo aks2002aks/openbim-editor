@@ -258,6 +258,16 @@ impl Editor {
         let heights = xyz.chunks_exact(3).map(|c| c[2]).collect();
         self.inner.add_topo(level, points, heights).map_err(refused)
     }
+    /// The room around a point, found from the walls. Refused if the point is not enclosed.
+    #[wasm_bindgen(js_name = addRoomAt)]
+    pub fn add_room_at(&mut self, level: &str, x: f64, y: f64) -> Result<String, JsError> {
+        self.inner.add_room_at(level, Point::new(x, y)).map_err(refused)
+    }
+    /// The boundary a room placed at a point would get, as `[x, y, …]`; empty if it is not enclosed.
+    #[wasm_bindgen(js_name = roomBoundaryAt)]
+    pub fn room_boundary_at(&self, level: &str, x: f64, y: f64) -> Vec<f64> {
+        self.inner.project.room_boundary_at(level, Point::new(x, y)).unwrap_or_default().iter().flat_map(|p| [p.x, p.y]).collect()
+    }
     #[wasm_bindgen(js_name = addShaft)]
     pub fn add_shaft(&mut self, level: &str, boundary: &[f64]) -> String {
         self.inner.add_shaft(level, points(boundary))

@@ -29,11 +29,14 @@ export const PLAN_TYPES: [id: string, name: string, hidden: string[]][] = [
   ['floor', 'Floor plan', []],
   ['ceiling', 'Reflected ceiling plan', ['floor', 'room', 'door', 'stair', 'ramp', 'railing', 'component', 'structure', 'services', 'underlay', 'roof']],
   ['structural', 'Structural plan', ['door', 'window', 'room', 'ceiling', 'roof', 'component', 'services', 'railing', 'tag', 'text', 'underlay']],
+  ['area', 'Area plan', ['door', 'window', 'floor', 'ceiling', 'roof', 'column', 'stair', 'ramp', 'railing', 'component', 'structure', 'services', 'underlay', 'topo', 'pad', 'shaft', 'extrusion']],
   ['services', 'Services plan', ['room', 'ceiling', 'roof', 'component', 'railing', 'structure', 'underlay']],
 ];
 
 export class ViewSettings {
   planHidden = new Set<string>();
+  /** What rooms are coloured by in the plan: nothing, their name, their department or their size. */
+  colourFill: '' | 'name' | 'department' | 'area' = '';
   view3dHidden = new Set<string>();
   /** Elements hidden with Hide in view, until Unhide all. Not remembered between sessions. */
   hiddenIds = new Set<string>();
@@ -64,6 +67,27 @@ export class ViewSettings {
     }
     for (const fn of this.listeners) fn();
   }
+}
+
+/** The colours a colour-fill plan gives its values, in the order the values are met. */
+const FILL_COLOURS = ['#7fb3d5', '#f0b27a', '#82c99d', '#c39bd3', '#f7dc6f', '#f1948a', '#76d7c4', '#b2babb', '#e59866', '#85929e'];
+
+/** What a room is coloured by under a scheme: its name, its department, or the band its area falls in. */
+export function fillValue(room: { name: string; department?: string; points: { x: number; y: number }[] }, scheme: string): string {
+  if (scheme === 'name') return room.name;
+  if (scheme === 'department') return room.department || 'No department';
+  const area = Math.abs(room.points.reduce((sum, p, i) => sum + p.x * room.points[(i + 1) % room.points.length].y - room.points[(i + 1) % room.points.length].x * p.y, 0)) / 2;
+  return area < 10 ? 'Under 10 m²' : area < 20 ? '10 to 20 m²' : area < 40 ? '20 to 40 m²' : 'Over 40 m²';
+}
+
+/** The legend of a colour-fill plan for a level: each value met, with its colour. */
+export function fillLegend(p: Project, levelId: string, scheme: string): [value: string, colour: string][] {
+  const values: string[] = [];
+  for (const room of p.rooms.filter((r) => r.levelId === levelId)) {
+    const v = fillValue(room, scheme);
+    if (!values.includes(v)) values.push(v);
+  }
+  return values.map((v, i) => [v, FILL_COLOURS[i % FILL_COLOURS.length]]);
 }
 
 /** The category of something in the plan's display list. */

@@ -32,6 +32,10 @@ export class Editor {
     addRailing(level: string, ax: number, ay: number, bx: number, by: number): string;
     addRamp(level: string, ax: number, ay: number, bx: number, by: number): string;
     addRoom(level: string, boundary: Float64Array): string;
+    /**
+     * The room around a point, found from the walls. Refused if the point is not enclosed.
+     */
+    addRoomAt(level: string, x: number, y: number): string;
     addSection(ax: number, ay: number, bx: number, by: number): string;
     addShaft(level: string, boundary: Float64Array): string;
     /**
@@ -175,6 +179,10 @@ export class Editor {
      */
     reset(): void;
     /**
+     * The boundary a room placed at a point would get, as `[x, y, …]`; empty if it is not enclosed.
+     */
+    roomBoundaryAt(level: string, x: number, y: number): Float64Array;
+    /**
      * The whole model as triangles for the 3D view.
      */
     scene(): Scene;
@@ -314,6 +322,7 @@ export interface InitOutput {
     readonly editor_addRailing: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_addRamp: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_addRoom: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly editor_addRoomAt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_addSection: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_addShaft: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_addSlab: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
@@ -365,6 +374,7 @@ export interface InitOutput {
     readonly editor_putType: (a: number, b: number, c: number, d: number) => void;
     readonly editor_redo: (a: number) => number;
     readonly editor_reset: (a: number) => void;
+    readonly editor_roomBoundaryAt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_scene: (a: number) => number;
     readonly editor_setName: (a: number, b: number, c: number) => void;
     readonly editor_setPhase: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;

@@ -7,7 +7,7 @@
 import { type Host, type PlanItem, regularPolygon } from './core';
 import { FAMILIES } from './library';
 import { OpeningKind, Part, Point, Selection, SlabKind, Store } from './model';
-import { planCategory, selectionCategory, ViewSettings } from './visibility';
+import { fillLegend, fillValue, planCategory, selectionCategory, ViewSettings } from './visibility';
 
 /** Tools that draw from one point to another. */
 type LineTool = 'measure' | 'wall' | 'curtain' | 'stair' | 'grid' | 'dimension' | 'railing' | 'ramp' | 'beam' | 'duct' | 'pipe' | 'tray' | 'conduit' | 'section';
@@ -16,15 +16,15 @@ type WallTool = 'split' | 'trim' | 'align';
 /** Tools that draw a closed boundary. */
 type AreaTool = SlabKind | 'room' | 'extrusion' | 'shaft' | 'beamsystem' | 'topo' | DetailTool;
 /** Tools that draft on the plan: a detail line, a filled region, a masking region, a revision cloud. */
-type DetailTool = 'detail' | 'region' | 'mask' | 'cloud' | 'property';
+type DetailTool = 'detail' | 'region' | 'mask' | 'cloud' | 'property' | 'separator';
 /** The height the Toposurface tool gives the next point, in metres above the level. */
 export const topoTool = { elevation: 0 };
 /** Spacing of the beams the Beam system tool lays, in metres. */
 export const beamSystem = { spacing: 0.6 };
-const isDetail = (tool: Tool): tool is DetailTool => tool === 'detail' || tool === 'region' || tool === 'mask' || tool === 'cloud' || tool === 'property';
+const isDetail = (tool: Tool): tool is DetailTool => tool === 'detail' || tool === 'region' || tool === 'mask' || tool === 'cloud' || tool === 'property' || tool === 'separator';
 export type Tool =
   | 'select' | LineTool | OpeningKind | AreaTool | WallTool
-  | 'column' | 'footing' | 'text' | 'tag' | 'component' | 'paint';
+  | 'column' | 'footing' | 'roomauto' | 'text' | 'tag' | 'component' | 'paint';
 
 const isLine = (tool: Tool): tool is LineTool =>
   ['measure', 'wall', 'curtain', 'stair', 'grid', 'dimension', 'railing', 'ramp', 'beam', 'duct', 'pipe', 'tray', 'conduit', 'section'].includes(tool);
@@ -327,7 +327,7 @@ export class PlanView {
     this.poly = [];
     this.polyHeights = [];
     // A detail line is an open run and needs only two points; everything else is a boundary.
-    if (!isArea(tool) || points.length < (tool === 'detail' ? 2 : 3)) return;
+    if (!isArea(tool) || points.length < (tool === 'detail' || tool === 'separator' ? 2 : 3)) return;
     if (tool === 'topo') {
       // A sketched shape (rectangle, polygon) has no clicked heights: it is level at the current one.
       this.store.addTopo(points, heights.length === points.length ? heights : points.map(() => topoTool.elevation));
@@ -368,6 +368,13 @@ export class PlanView {
     } else if (isOpening(tool)) {
       this.ghost = this.store.host(world, tool, Math.max(0.4, 24 / this.scale));
       if (this.ghost) this.store.addOpening(this.ghost.wallId, tool, this.ghost.offset);
+    } else if (tool === 'roomauto') {
+      try {
+        this.store.addRoomAt(world.x, world.y);
+        this.onMessage('Room placed. Name it in Properties; click inside another enclosed space for the next.');
+      } catch (err) {
+        this.onMessage((err as Error).message, true);
+      }
     } else if (tool === 'column' || tool === 'footing') {
       const p = this.snap(world, true, null);
       if (tool === 'column') this.store.addColumn(p.x, p.y);
@@ -450,6 +457,7 @@ export class PlanView {
       this.ghost = this.store.host(world, tool, Math.max(0.4, 24 / this.scale));
       this.cursor = world;
     } else if (isLine(tool)) this.cursor = this.snap(world, e.altKey);
+    else if (tool === 'roomauto') this.cursor = world;
     else if (tool === 'column' || tool === 'footing' || tool === 'component') this.cursor = this.snap(world, true, null);
     else if (isArea(tool) && this.areaShape !== 'line') this.cursor = this.snap(world, true, null);
     else if (tool === 'text' || tool === 'tag' || tool === 'paint' || isWallTool(tool)) this.cursor = world;
@@ -602,6 +610,7 @@ export class PlanView {
     }
     ctx.filter = 'none';
 
+    if (this.view.colourFill) this.legend();
     if (this.paper) return;
     if (this.measured) {
       const [a, b] = this.measured;
@@ -651,8 +660,16 @@ export class PlanView {
   private paint(item: PlanItem, lit: boolean): void {
     const { ctx } = this;
     switch (item.t) {
-      case 'area':
+      case 'area': {
+        if (item.kind === 'room' && this.view.colourFill) {
+          // A colour-fill plan: the room in the colour of its value.
+          const room = this.store.project.rooms.find((r) => r.id === item.id);
+          const legend = fillLegend(this.store.project, this.store.activeLevelId, this.view.colourFill);
+          const colour = room && legend.find(([v]) => v === fillValue(room, this.view.colourFill))?.[1];
+          if (colour) return this.area(item.points, item.kind, lit, true, colour);
+        }
         return this.area(item.points, item.kind, lit, true);
+      }
       case 'detail':
         return this.detail(item.shape, item.points, item.style, lit);
       case 'topo':
@@ -815,6 +832,34 @@ export class PlanView {
   }
 
   /** A filled floor or room, or the dashed outline of a roof or ceiling. */
+  /** The legend of a colour-fill plan, in the corner of the view. */
+  private legend(): void {
+    const { ctx } = this;
+    const rows = fillLegend(this.store.project, this.store.activeLevelId, this.view.colourFill);
+    if (!rows.length) return;
+    const title = { name: 'Rooms by name', department: 'Rooms by department', area: 'Rooms by area' }[this.view.colourFill as 'name'];
+    ctx.font = '11px system-ui, sans-serif';
+    const width = Math.max(ctx.measureText(title).width + 10, ...rows.map(([v]) => ctx.measureText(v).width + 34)) + 12;
+    const [x, y] = [12, 12];
+    ctx.fillStyle = css('--panel');
+    ctx.strokeStyle = css('--line');
+    ctx.lineWidth = 1;
+    ctx.setLineDash([]);
+    ctx.fillRect(x, y, width, 24 + rows.length * 16);
+    ctx.strokeRect(x, y, width, 24 + rows.length * 16);
+    ctx.fillStyle = css('--text');
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.fillText(title, x + 8, y + 15);
+    ctx.font = '11px system-ui, sans-serif';
+    rows.forEach(([value, colour], i) => {
+      ctx.fillStyle = colour;
+      ctx.fillRect(x + 8, y + 23 + i * 16, 16, 11);
+      ctx.strokeRect(x + 8, y + 23 + i * 16, 16, 11);
+      ctx.fillStyle = css('--text');
+      ctx.fillText(value, x + 30, y + 32 + i * 16);
+    });
+  }
+
   /** Drafting: a detail line, a hatched or masking region, or a revision cloud. */
   /** The ground: its triangles faintly, and each point with its height. */
   private topo(points: Point[], heights: number[], triangles: [number, number, number][], lit: boolean): void {
@@ -843,7 +888,7 @@ export class PlanView {
     });
   }
 
-  private detail(shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout', points: Point[], style: string, lit: boolean): void {
+  private detail(shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator', points: Point[], style: string, lit: boolean): void {
     const { ctx } = this;
     const screen = points.map((p) => this.toScreen(p.x, p.y));
     const trace = (closed: boolean) => {
@@ -852,9 +897,9 @@ export class PlanView {
       if (closed) ctx.closePath();
     };
     ctx.lineWidth = lit ? 2 : 1.25;
-    if (shape === 'line') {
-      ctx.strokeStyle = css(lit ? '--accent' : '--detail');
-      ctx.setLineDash(style === 'dashed' ? [7, 4] : style === 'centre' ? [14, 4, 3, 4] : []);
+    if (shape === 'line' || shape === 'separator') {
+      ctx.strokeStyle = css(lit ? '--accent' : shape === 'separator' ? '--room' : '--detail');
+      ctx.setLineDash(shape === 'separator' ? [10, 3, 2, 3] : style === 'dashed' ? [7, 4] : style === 'centre' ? [14, 4, 3, 4] : []);
       trace(false);
       ctx.stroke();
       ctx.setLineDash([]);
@@ -935,7 +980,7 @@ export class PlanView {
     ctx.stroke();
   }
 
-  private area(points: Point[], kind: AreaTool | 'void', lit: boolean, closed: boolean): void {
+  private area(points: Point[], kind: AreaTool | 'void', lit: boolean, closed: boolean, fill?: string): void {
     const { ctx } = this;
     ctx.beginPath();
     points.forEach((p, i) => {
@@ -945,8 +990,8 @@ export class PlanView {
     });
     if (closed) ctx.closePath();
     const filled = kind === 'floor' || kind === 'room' || kind === 'extrusion' || kind === 'void';
-    ctx.fillStyle = css(`--${kind}`);
-    ctx.globalAlpha = lit ? 0.5 : 0.28;
+    ctx.fillStyle = fill ?? css(`--${kind}`);
+    ctx.globalAlpha = fill ? (lit ? 0.9 : 0.7) : lit ? 0.5 : 0.28;
     if (filled || lit) ctx.fill();
     ctx.globalAlpha = 1;
     ctx.strokeStyle = css(lit ? '--accent' : `--${kind}`);
@@ -1377,6 +1422,12 @@ export class PlanView {
         const type = this.openingType(tool);
         this.opening({ ...this.ghost, kind: tool, width: type.width, leaves: type.leaves, style: type.style, hingeRight: false, flipped: false }, true, true);
       }
+      return;
+    }
+    if (tool === 'roomauto') {
+      // The room the click would make, if the pointer is inside closed walls.
+      const boundary = this.store.roomBoundaryAt(this.cursor);
+      if (boundary) this.area(boundary, 'room', true, true);
       return;
     }
     if (tool === 'column') return this.column(this.cursor.x, this.cursor.y, 0.3, 0.3, true);

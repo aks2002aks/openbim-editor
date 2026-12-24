@@ -141,6 +141,8 @@ export interface Room {
   levelId: string;
   name: string;
   points: Point[];
+  /** What the room belongs to, for colour-fill plans. */
+  department?: string;
 }
 
 /** A grid line, shown on every level. */
@@ -226,7 +228,7 @@ export interface Topo {
 export interface Detail {
   id: string;
   levelId: string;
-  shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout';
+  shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator';
   /** Callouts: the name of the view. */
   name?: string;
   points: Point[];
@@ -901,6 +903,19 @@ export class Store {
     if (!this.selection) return;
     this.editor.setPinned(this.picked, pinned);
     this.changed();
+  }
+
+  /** Add the room around a point, found from the walls. Throws with the reason if the point is not enclosed. */
+  addRoomAt(x: number, y: number): void {
+    this.editor.addRoomAt(this.activeLevelId, x, y);
+    this.changed();
+  }
+
+  /** The boundary a room placed at a point would get, or null if the point is not enclosed. */
+  roomBoundaryAt(p: Point): Point[] | null {
+    const flat = this.editor.roomBoundaryAt(this.activeLevelId, p.x, p.y);
+    if (!flat.length) return null;
+    return Array.from({ length: flat.length / 2 }, (_, i) => ({ x: flat[i * 2], y: flat[i * 2 + 1] }));
   }
 
   /** Add a shaft: an opening through the floors it passes. */

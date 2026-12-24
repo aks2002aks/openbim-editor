@@ -106,7 +106,11 @@ impl Project {
             id: d.id.clone(),
             shape: d.shape.clone(),
             points: d.points.clone(),
-            style: if d.shape == "line" { d.style.clone().unwrap_or_else(|| "solid".into()) } else { d.pattern.clone().unwrap_or_else(|| "hatch".into()) },
+            style: match d.shape.as_str() {
+                "line" => d.style.clone().unwrap_or_else(|| "solid".into()),
+                "callout" => d.name.clone().unwrap_or_default(),
+                _ => d.pattern.clone().unwrap_or_else(|| "hatch".into()),
+            },
         };
         out.extend(self.details.iter().filter(|d| here(&d.level_id) && d.shape == "mask").map(detail));
         // A shaft shows on its own level, and on those above that it cuts through.
@@ -256,7 +260,7 @@ impl Project {
             Kind::Extrusion => self.extrusions.iter().find(|e| e.id == sel.id).is_some_and(|e| in_polygon(p, &e.points)),
             Kind::Shaft => self.shafts.iter().find(|e| e.id == sel.id).is_some_and(|e| in_polygon(p, &e.points)),
             Kind::Topo => self.topos.iter().find(|e| e.id == sel.id).is_some_and(|e| on_topo(e, p)),
-            Kind::Detail => self.details.iter().find(|e| e.id == sel.id).is_some_and(|e| e.shape != "line" && in_polygon(p, &e.points)),
+            Kind::Detail => self.details.iter().find(|e| e.id == sel.id).is_some_and(|e| !e.open() && in_polygon(p, &e.points)),
             _ => false,
         }
     }
@@ -322,7 +326,7 @@ impl Project {
         for d in self.details.iter().filter(|d| here(&d.level_id)) {
             // Drafting is picked by its lines; a region also by its inside, further down.
             let n = d.points.len();
-            let segments = if d.shape == "line" { n - 1 } else { n };
+            let segments = if d.open() { n - 1 } else { n };
             if (0..segments).any(|i| to_segment(p, d.points[i], d.points[(i + 1) % n]) <= near) {
                 return Some(Sel::new(Kind::Detail, &d.id));
             }
@@ -357,7 +361,7 @@ impl Project {
                 return Some(Sel::new(Kind::Footing, &t.id));
             }
         }
-        let mut under: Vec<Sel> = self.details.iter().filter(|e| here(&e.level_id) && e.shape != "line" && in_polygon(p, &e.points)).map(|e| Sel::new(Kind::Detail, &e.id)).collect();
+        let mut under: Vec<Sel> = self.details.iter().filter(|e| here(&e.level_id) && !e.open() && in_polygon(p, &e.points)).map(|e| Sel::new(Kind::Detail, &e.id)).collect();
         under.extend(self.shafts.iter().filter(|e| here(&e.level_id) && in_polygon(p, &e.points)).map(|e| Sel::new(Kind::Shaft, &e.id)));
         under.extend(self.extrusions.iter().filter(|e| here(&e.level_id) && in_polygon(p, &e.points)).map(|e| Sel::new(Kind::Extrusion, &e.id)));
         under.extend(self.rooms.iter().filter(|r| here(&r.level_id) && in_polygon(p, &r.points)).map(|r| Sel::new(Kind::Room, &r.id)));

@@ -407,8 +407,14 @@ impl Editor {
         let id = self.new_id("room");
         let name = format!("Room {}", self.project.rooms.len() + 1);
         self.checkpoint();
-        self.project.rooms.push(Room { id: id.clone(), level_id: level.into(), name, points });
+        self.project.rooms.push(Room { id: id.clone(), level_id: level.into(), name, points, department: None });
         id
+    }
+
+    /// Add the room around a point: the loop of walls and separation lines that encloses it.
+    pub fn add_room_at(&mut self, level: &str, p: Point) -> Result<String, String> {
+        let points = self.project.room_boundary_at(level, p).ok_or("That point is not enclosed: the walls around it do not close. Close the gap, or draw a room separation line across it.")?;
+        Ok(self.add_room(level, points))
     }
 
     /// Add a grid line. Lines running up the plan are numbered; lines running across are lettered.
@@ -632,7 +638,7 @@ impl Editor {
     pub fn add_detail(&mut self, level: &str, shape: &str, points: Vec<Point>) -> String {
         let id = self.new_id("detail");
         self.checkpoint();
-        self.project.details.push(Detail { id: id.clone(), level_id: level.into(), shape: shape.into(), points, style: None, pattern: None });
+        self.project.details.push(Detail { id: id.clone(), level_id: level.into(), shape: shape.into(), points, style: None, pattern: None, name: None });
         id
     }
 

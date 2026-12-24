@@ -83,8 +83,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Railing | partial | straight runs with posts, mid and top rail; not hosted on stairs |
 | Ramp | partial | straight, solid; no landings |
 | Model text, model line, model group | todo | |
-| Room, room separator, room tag | partial | drawn by boundary, not detected from walls |
-| Area and area boundary, colour-fill legends | todo | |
+| Room, room separator, room tag | done | click inside walls to place a room at their faces; room separation lines; sketch as an alternative; name, department, area, tags. A room does not follow its walls when they move |
+| Area and area boundary, colour-fill legends | partial | colour fill by name, department or area band, with a legend; an Area plan kind; rooms serve as areas, no separate area boundaries |
 | Openings: by face, shaft, wall, vertical, dormer | partial | shaft openings through floors, ceilings and flat roofs, in 3D and IFC; no face, wall or dormer openings |
 | Reference planes, work planes | todo | |
 

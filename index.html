@@ -77,7 +77,9 @@
         </div>
         <div class="group">
           <div class="tools">
-            <button class="tool" data-tool="room" title="Room: draw its boundary"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM9 15l3-6 3 6M10 13h4" /></svg><span>Room</span></button>
+            <button class="tool" data-tool="roomauto" title="Room: click inside a closed loop of walls"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM9 15l3-6 3 6M10 13h4" /></svg><span>Room</span></button>
+            <button class="tool" data-tool="separator" title="Room separator: a line that bounds rooms where there is no wall"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z" /><path d="M12 4v16" stroke-dasharray="4 2 1 2" /></svg><span>Room separator</span></button>
+            <button class="tool" data-tool="room" title="Room by sketch: draw its boundary yourself"><svg viewBox="0 0 24 24"><path d="M4 6l7-2 9 3-2 12-12 1z" /></svg><span>Room by sketch</span></button>
           </div>
           <div class="caption">Room &amp; Area</div>
         </div>
@@ -376,6 +378,7 @@
               <span id="plan-title">Floor Plan</span>
               <span id="plan-zoom" title="Zoom">100%</span>
               <select id="plan-type" aria-label="Kind of plan" title="Kind of plan: each shows the categories its drawing is about"></select>
+              <select id="colour-fill" aria-label="Colour rooms by" title="Colour fill: colour the rooms by a value, with a legend"><option value="">Colour fill: off</option><option value="name">Rooms by name</option><option value="department">Rooms by department</option><option value="area">Rooms by area</option></select>
               <select id="view-phase" aria-label="Phase the views look at" title="Phase the views look at"></select>
               <select id="sketch-shape" aria-label="Boundary sketch shape" title="How floor, roof, ceiling and room boundaries are sketched"><option value="line">Sketch: corner by corner</option><option value="rect">Sketch: rectangle</option><option value="polygon">Sketch: polygon</option><option value="circle">Sketch: circle</option></select>
               <input id="sketch-sides" type="number" min="3" max="64" value="6" title="Sides of the polygon" aria-label="Sides of the polygon" hidden />

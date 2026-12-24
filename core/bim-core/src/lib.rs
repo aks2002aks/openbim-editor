@@ -14,6 +14,7 @@ pub mod model;
 pub mod parse;
 pub mod plan;
 pub mod query;
+pub mod rooms;
 pub mod schedule;
 
 pub use editor::Editor;
