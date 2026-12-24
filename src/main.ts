@@ -2983,6 +2983,14 @@ function rampProps(r: Ramp): HTMLElement[] {
   return [
     mmField('Width', r.width, 300, (v) => edit((x) => (x.width = v))),
     mmField('Rise', r.rise, 10, (v) => edit((x) => (x.rise = v))),
+    selectField('Turn at the head', [['', 'None: one straight ramp'], ['right', 'To the right, round a landing'], ['left', 'To the left, round a landing']], r.turn === undefined ? '' : r.turn > 0 ? 'right' : 'left', (v) =>
+      edit((x) => {
+        if (!v) return void delete x.turn;
+        x.turn = Math.abs(x.turn ?? 4) * (v === 'right' ? 1 : -1);
+        delete x.landing;
+      }),
+    ),
+    ...(r.turn !== undefined ? [mmField('Second flight length', Math.abs(r.turn), 500, (v) => edit((x) => (x.turn = v * Math.sign(x.turn ?? 1))))] : []),
     checkField('Landing half way up', r.landing !== undefined, (v) => edit((x) => (v ? (x.landing = 1.5) : delete x.landing))),
     ...(r.landing !== undefined ? [mmField('Landing length', r.landing, 300, (v) => edit((x) => (x.landing = Math.min(v, Math.max(0.3, run - 0.5))))), note(`Each slope is 1:${((run - r.landing) / r.rise).toFixed(1)}.`)] : []),
     note(`Run ${lengthWithUnit(run)}, slope 1:${(run / r.rise).toFixed(1)}. Drag its ends in plan to change the run.`),

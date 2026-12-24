@@ -487,28 +487,31 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
         }
 
         for (i, ramp) in project.ramps.iter().filter(|r| r.level_id == level.id).enumerate() {
-            let length = (ramp.bx - ramp.ax).hypot(ramp.by - ramp.ay);
-            if length < 0.01 {
+            if (ramp.bx - ramp.ax).hypot(ramp.by - ramp.ay) < 0.01 {
                 continue;
             }
-            let frame = w.axis(ramp.ax, -ramp.ay, 0.0, (ramp.bx - ramp.ax) / length, -(ramp.by - ramp.ay) / length);
-            let ramp_placement = w.placement(Some(&storey_placement), &frame);
-            // The side view of the ramp (a triangle: run by rise) pushed across its width.
-            // Its top follows its slopes and any landing between them.
-            let mut side = vec![(0.0, 0.0), (length, 0.0)];
-            side.extend(ramp.profile().into_iter().rev().take_while(|(x, _)| *x > 1e-9));
-            let profile = w.outline(&side);
-            let at = w.point(&[0.0, ramp.width / 2.0, 0.0]);
-            let z = w.direction(&[0.0, -1.0, 0.0]);
-            let x = w.direction(&[1.0, 0.0, 0.0]);
-            let across = w.add(format!("IFCAXIS2PLACEMENT3D({at},{z},{x})"));
-            let solid = w.extrude(&profile, ramp.width, Some(&across));
-            let ramp_shape = w.shape(&[solid], "SweptSolid");
-            let id = w.guid();
-            contained.push(w.add(format!(
-                "IFCRAMP('{id}',$,{},$,$,{ramp_placement},{ramp_shape},$,.STRAIGHT_RUN_RAMP.)",
-                text(&format!("Ramp {}", i + 1))
-            )));
+            // A ramp that turns is exported flight by flight.
+            for (n, (a, b, top)) in ramp.runs().into_iter().enumerate() {
+                let length = a.distance(b);
+                let frame = w.axis(a.x, -a.y, 0.0, (b.x - a.x) / length, -(b.y - a.y) / length);
+                let ramp_placement = w.placement(Some(&storey_placement), &frame);
+                // The side view of the flight (run by rise) pushed across its width.
+                // Its top follows its slopes and any landing between them.
+                let mut side = vec![(0.0, 0.0), (length, 0.0)];
+                side.extend(top.into_iter().rev().filter(|(x, h)| *x > 1e-9 || *h > 1e-9));
+                let profile = w.outline(&side);
+                let at = w.point(&[0.0, ramp.width / 2.0, 0.0]);
+                let z = w.direction(&[0.0, -1.0, 0.0]);
+                let x = w.direction(&[1.0, 0.0, 0.0]);
+                let across = w.add(format!("IFCAXIS2PLACEMENT3D({at},{z},{x})"));
+                let solid = w.extrude(&profile, ramp.width, Some(&across));
+                let ramp_shape = w.shape(&[solid], "SweptSolid");
+                let id = w.guid();
+                contained.push(w.add(format!(
+                    "IFCRAMP('{id}',$,{},$,$,{ramp_placement},{ramp_shape},$,.STRAIGHT_RUN_RAMP.)",
+                    text(&if n == 0 { format!("Ramp {}", i + 1) } else { format!("Ramp {}, upper flight", i + 1) })
+                )));
+            }
         }
 
         for (i, c) in project.components.iter().filter(|c| c.level_id == level.id).enumerate() {

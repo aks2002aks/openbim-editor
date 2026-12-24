@@ -880,7 +880,7 @@ impl Editor {
     pub fn add_ramp(&mut self, level: &str, a: Point, b: Point) -> String {
         let id = self.new_id("ramp");
         self.checkpoint();
-        self.project.ramps.push(Ramp { id: id.clone(), level_id: level.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, width: 1.2, rise: 0.45, landing: None, material_id: None });
+        self.project.ramps.push(Ramp { id: id.clone(), level_id: level.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, width: 1.2, rise: 0.45, landing: None, turn: None, material_id: None });
         id
     }
 

@@ -468,11 +468,33 @@ pub struct Ramp {
     /// The length of a level landing half way up, if it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub landing: Option<f64>,
+    /// A second flight leaving a square landing at the head at right angles: its length, to the right of the
+    /// way up when positive and to the left when negative.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material_id: Option<String>,
 }
 
 impl Ramp {
+    /// The straight pieces it is made of, each from its foot to its head with its top as (distance along,
+    /// height above the level): one for a straight ramp; for one that turns, the first flight with the
+    /// landing at its head, then the second flight leaving the landing's side. Both slopes are alike.
+    pub fn runs(&self) -> Vec<(Point, Point, Vec<(f64, f64)>)> {
+        let (a, b) = (Point::new(self.ax, self.ay), Point::new(self.bx, self.by));
+        let first = a.distance(b);
+        let Some(turn) = self.turn.filter(|t| t.abs() > 0.3 && first > 0.01) else { return vec![(a, b, self.profile())] };
+        let (ux, uy) = ((b.x - a.x) / first, (b.y - a.y) / first);
+        // To the right of the way up, on a plan whose y runs down.
+        let (nx, ny) = (-uy * turn.signum(), ux * turn.signum());
+        let (w, second) = (self.width, turn.abs());
+        let half = self.rise * first / (first + second);
+        let head = Point::new(b.x + ux * w, b.y + uy * w);
+        let from = Point::new(b.x + ux * w / 2.0 + nx * w / 2.0, b.y + uy * w / 2.0 + ny * w / 2.0);
+        let to = Point::new(from.x + nx * second, from.y + ny * second);
+        vec![(a, head, vec![(0.0, 0.0), (first, half), (first + w, half)]), (from, to, vec![(0.0, half), (second, self.rise)])]
+    }
+
     /// Its top from foot to head, as (distance along, height): one slope, or two with a level landing between.
     pub fn profile(&self) -> Vec<(f64, f64)> {
         let length = (self.bx - self.ax).hypot(self.by - self.ay);

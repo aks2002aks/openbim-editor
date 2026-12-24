@@ -787,31 +787,35 @@ pub fn scene(project: &Project) -> Scene {
 
     for ramp in &p.ramps {
         let Some(level) = p.level(&ramp.level_id) else { continue };
-        let (a, z) = (Point::new(ramp.ax, ramp.ay), Point::new(ramp.bx, ramp.by));
-        let length = a.distance(z);
-        if length < 0.01 {
+        if (ramp.bx - ramp.ax).hypot(ramp.by - ramp.ay) < 0.01 {
             continue;
         }
-        let f = Frame::along(a, z, level.elevation);
-        let (w, r) = (ramp.width / 2.0, ramp.rise);
-        // Solid from the floor up to its top: a wedge for each slope, a block under a landing.
+        let w = ramp.width / 2.0;
+        // Solid from the floor up to its top: a wedge for each slope, a block under a landing. A ramp that
+        // turns is two such pieces, the second leaving the landing at the head of the first.
         let start = b.mark();
-        let top = ramp.profile();
-        for s in top.windows(2) {
-            let ((x0, h0), (x1, h1)) = (s[0], s[1]);
+        for (a, z, top) in ramp.runs() {
+            let (f, length) = (Frame::along(a, z, level.elevation), a.distance(z));
             let at = |x: f64, y: f64, z: f64| f.world(x, y, z);
-            b.quad(at(x0, h0, -w), at(x0, h0, w), at(x1, h1, w), at(x1, h1, -w)); // the top
-            b.quad(at(x0, 0.0, -w), at(x1, 0.0, -w), at(x1, 0.0, w), at(x0, 0.0, w)); // underneath
-            if h0 < 1e-9 {
-                // At the foot the sides come to a point.
-                b.tri(at(x0, 0.0, -w), at(x1, h1, -w), at(x1, 0.0, -w));
-                b.tri(at(x0, 0.0, w), at(x1, 0.0, w), at(x1, h1, w));
-            } else {
-                b.quad(at(x0, 0.0, -w), at(x0, h0, -w), at(x1, h1, -w), at(x1, 0.0, -w)); // one side
-                b.quad(at(x0, 0.0, w), at(x1, 0.0, w), at(x1, h1, w), at(x0, h0, w)); // the other
+            for s in top.windows(2) {
+                let ((x0, h0), (x1, h1)) = (s[0], s[1]);
+                b.quad(at(x0, h0, -w), at(x0, h0, w), at(x1, h1, w), at(x1, h1, -w)); // the top
+                b.quad(at(x0, 0.0, -w), at(x1, 0.0, -w), at(x1, 0.0, w), at(x0, 0.0, w)); // underneath
+                if h0 < 1e-9 {
+                    // At the foot the sides come to a point.
+                    b.tri(at(x0, 0.0, -w), at(x1, h1, -w), at(x1, 0.0, -w));
+                    b.tri(at(x0, 0.0, w), at(x1, 0.0, w), at(x1, h1, w));
+                } else {
+                    b.quad(at(x0, 0.0, -w), at(x0, h0, -w), at(x1, h1, -w), at(x1, 0.0, -w)); // one side
+                    b.quad(at(x0, 0.0, w), at(x1, 0.0, w), at(x1, h1, w), at(x0, h0, w)); // the other
+                }
             }
+            let (low, high) = (top[0].1, top[top.len() - 1].1);
+            if low > 1e-9 {
+                b.quad(at(0.0, 0.0, -w), at(0.0, 0.0, w), at(0.0, low, w), at(0.0, low, -w)); // the low end, where it does not start at the floor
+            }
+            b.quad(at(length, 0.0, -w), at(length, high, -w), at(length, high, w), at(length, 0.0, w)); // the high end
         }
-        b.quad(f.world(length, 0.0, -w), f.world(length, r, -w), f.world(length, r, w), f.world(length, 0.0, w)); // the high end
         b.item(start, Kind::Ramp, &ramp.id, &ramp.level_id, "structure", true);
     }
 
@@ -1283,6 +1287,24 @@ mod tests {
         assert!((span(&of("r")[0], 1).1 - (1.0 + 1.0 + 1.5)).abs() < 0.02, "{:?}", span(&of("r")[0], 1));
         // A channel is three plates, a tube four.
         assert_eq!((of("c")[0].len() / 108, of("t")[0].len() / 108), (3, 4));
+    }
+
+    #[test]
+    fn a_ramp_that_turns_is_two_flights_round_a_landing() {
+        let ramp = |more: &str| build(&format!(r#"{{{LEVEL},"ramps":[{{"id":"p","levelId":"l","ax":0,"ay":0,"bx":6,"by":0,"width":1.2,"rise":1{more}}}]}}"#));
+        let volume = |s: &Scene| {
+            s.positions.chunks_exact(9).map(|t| f64::from(t[0] * (t[4] * t[8] - t[5] * t[7]) - t[1] * (t[3] * t[8] - t[5] * t[6]) + t[2] * (t[3] * t[7] - t[4] * t[6])) / 6.0).sum::<f64>().abs()
+        };
+        // Six metres up to a landing, then four more to the right: 0.6 at the landing, 1.0 at the head.
+        let turned = ramp(r#","turn":4"#);
+        let expected = 1.2 * (6.0 * 0.6 / 2.0 + 1.2 * 0.6 + 4.0 * (0.6 + 1.0) / 2.0);
+        assert!((volume(&turned) - expected).abs() < 1e-3, "{} against {expected}", volume(&turned));
+        // The second flight runs down the plan (to the right of the way up), ending 4 m past the landing's side.
+        let far = turned.positions.chunks_exact(3).map(|v| v[2]).fold(f32::MIN, f32::max);
+        assert!((f64::from(far) - (0.6 + 4.0)).abs() < 1e-4, "{far}");
+        let left = ramp(r#","turn":-4"#);
+        let near = left.positions.chunks_exact(3).map(|v| v[2]).fold(f32::MAX, f32::min);
+        assert!((f64::from(near) + (0.6 + 4.0)).abs() < 1e-4, "{near}");
     }
 
     #[test]

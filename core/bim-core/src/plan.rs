@@ -206,9 +206,11 @@ impl Project {
             out.push(Draw::Stair { id: s.id.clone(), ax: s.ax, ay: s.ay, bx: s.bx, by: s.by, width: s.width, treads });
         }
         for r in self.ramps.iter().filter(|r| here(&r.level_id)) {
-            let top = r.profile();
-            let landing = if top.len() == 4 { vec![top[1].0, top[2].0] } else { vec![] };
-            out.push(Draw::Ramp { id: r.id.clone(), ax: r.ax, ay: r.ay, bx: r.bx, by: r.by, width: r.width, landing });
+            // Each flight is drawn with its arrow; a landing is the level stretch of its top.
+            for (a, b, top) in r.runs() {
+                let landing = top.windows(2).find(|s| (s[1].1 - s[0].1).abs() < 1e-9).map_or(vec![], |s| vec![s[0].0, s[1].0]);
+                out.push(Draw::Ramp { id: r.id.clone(), ax: a.x, ay: a.y, bx: b.x, by: b.y, width: r.width, landing });
+            }
         }
         for r in self.railings.iter().filter(|r| here(&r.level_id)) {
             out.push(Draw::Railing { id: r.id.clone(), ax: r.ax, ay: r.ay, bx: r.bx, by: r.by });

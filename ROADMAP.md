@@ -81,7 +81,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Curtain wall, curtain grid, mullion | done | glass or solid panels in a grid of mullions, evenly spaced or with the upright lines at places of your own; doors and windows stand in it, framed by mullions |
 | Stair | partial | straight, straight with a landing, L (quarter turn), U (half turn) and spiral round a post with a handrail round its outside, turning left or right; no winders or sketched stairs |
 | Railing | done | runs with posts, mid and top rail, drawn click by click along a path, level or climbing to their end; handrails on a stair's flights, round its landings and round a spiral |
-| Ramp | partial | straight and solid, with an optional level landing half way up, in plan, 3D and the IFC export; no turning ramps |
+| Ramp | done | straight and solid, with an optional level landing half way up, or turning left or right round a landing at the head of its first flight; in plan, 3D and the IFC export (a turning ramp is exported flight by flight); zooming to fit and clicking go by the first flight |
 | Model text, model line, model group | done | model lines in plan and 3D; model text lying on its floor in 3D; model groups picked and moved as one, copied as groups, and saved to and loaded from files |
 | Room, room separator, room tag | done | click inside walls to place a room at their faces, and it follows those walls when they move; room separation lines; sketch as an alternative; name, department, area, tags |
 | Area and area boundary, colour-fill legends | done | colour fill by name, department or area band, with a legend; areas with a boundary of their own, shown in Area plans only and listed in an Areas schedule |
