@@ -85,6 +85,7 @@ export const editor_putOpeningType: (a: number, b: number, c: number, d: number)
 export const editor_putOptions: (a: number, b: number, c: number, d: number) => void;
 export const editor_putParameters: (a: number, b: number, c: number, d: number) => void;
 export const editor_putPhases: (a: number, b: number, c: number, d: number) => void;
+export const editor_putPlanViews: (a: number, b: number, c: number, d: number) => void;
 export const editor_putRevisions: (a: number, b: number, c: number, d: number) => void;
 export const editor_putSheets: (a: number, b: number, c: number, d: number) => void;
 export const editor_putSystems: (a: number, b: number, c: number, d: number) => void;
@@ -127,6 +128,7 @@ export const scene_items: (a: number, b: number) => void;
 export const scene_positions: (a: number, b: number) => void;
 export const scheduleCsv: (a: number, b: number, c: number, d: number, e: number) => void;
 export const scheduleNames: (a: number) => void;
+export const solidsClash: (a: number, b: number, c: number, d: number, e: number) => number;
 export const stairSteps: (a: number, b: number, c: number) => void;
 export const toIfc: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
 export const __wbindgen_add_to_stack_pointer: (a: number) => number;

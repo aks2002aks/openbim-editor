@@ -171,6 +171,11 @@ export function componentParts(family: string, width: number, depth: number, hei
   return parts;
 }
 
+/** Whether two solids, each as its triangles' corners, run into each other by more than `clear` metres. */
+export function solidsClash(a: Float32Array, b: Float32Array, clear: number): boolean {
+  return wasm.solidsClash(a, b, clear);
+}
+
 /** Read a scan's points: at most `most` of them, six numbers each (x, y, z with z up, then red, green, blue or -1s). */
 export function readPointCloud(text: string, most: number): { points: Float32Array; inFile: number; origin: [number, number, number] } {
   const out = wasm.readPoints(text, most);

@@ -1133,7 +1133,6 @@ export class Editor {
         wasm.editor_flipWall(this.__wbg_ptr, ptr0, len0);
     }
     /**
-     * Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
      * @param {string} selection
      * @param {string} name
      * @returns {string}
@@ -1786,6 +1785,25 @@ export class Editor {
             const ptr0 = passStringToWasm0(json, wasm.__wbindgen_export, wasm.__wbindgen_export2);
             const len0 = WASM_VECTOR_LEN;
             wasm.editor_putPhases(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeObject(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
+     * @param {string} json
+     */
+    putPlanViews(json) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(json, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_putPlanViews(retptr, this.__wbg_ptr, ptr0, len0);
             var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
             var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
             if (r1) {
@@ -2728,6 +2746,22 @@ export function scheduleNames() {
 }
 
 /**
+ * Whether two solids, each as its triangles' corners, run into each other by more than `clear` metres.
+ * @param {Float32Array} a
+ * @param {Float32Array} b
+ * @param {number} clear
+ * @returns {boolean}
+ */
+export function solidsClash(a, b, clear) {
+    const ptr0 = passArrayF32ToWasm0(a, wasm.__wbindgen_export);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF32ToWasm0(b, wasm.__wbindgen_export);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.solidsClash(ptr0, len0, ptr1, len1, clear);
+    return ret !== 0;
+}
+
+/**
  * A stair's steps as `[count, going, riser]`, for a run of `length` climbing `rise`.
  * @param {number} length
  * @param {number} rise
@@ -2910,6 +2944,13 @@ let heap_next = heap.length;
 
 function isLikeNone(x) {
     return x === undefined || x === null;
+}
+
+function passArrayF32ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 4, 4) >>> 0;
+    getFloat32ArrayMemory0().set(arg, ptr / 4);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
 }
 
 function passArrayF64ToWasm0(arg, malloc) {

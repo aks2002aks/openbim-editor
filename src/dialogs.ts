@@ -9,6 +9,7 @@ import {
   typeThickness,
   WALL_FUNCTIONS,
 } from './library';
+import { solidsClash } from './core';
 import { FamilyDef, Issue, newId, OpeningKind, OpeningType, Parameter, Phase, Project, Revision, SelectionKind, Sheet, SheetView, Store, System } from './model';
 import { CATEGORIES, CATEGORIES_3D, ViewSettings } from './visibility';
 import { readLink, writeLink } from './share';
@@ -546,11 +547,13 @@ interface Solid {
   group: 'services' | 'structure' | 'walls' | 'floors' | 'other';
   min: [number, number, number];
   max: [number, number, number];
+  /** Its triangles, a run of corners for each part of it. */
+  parts: Float32Array[];
 }
 
 /**
- * Interference check: the elements of two groups whose boxes overlap.
- * Boxes are square to the axes, so an element that runs at an angle is tested by the box around it.
+ * Interference check: the elements of two groups that run into each other.
+ * The boxes round them are compared first; those that overlap are then tested on their real shapes.
  */
 export function openClashCheck(store: Store, say: Say): void {
   const { body, foot } = dialog('Interference check', true);
@@ -568,7 +571,7 @@ export function openClashCheck(store: Store, say: Say): void {
   const second = pick('Second group', 'structure');
   const results = el('div', { class: 'table' });
   body.append(
-    el('p', { class: 'note', textContent: 'Finds elements of one group that run into elements of another, by the boxes around them: an element at an angle can be reported when it only passes close. Click a row to select the pair.' }),
+    el('p', { class: 'note', textContent: 'Finds elements of one group that run into elements of another, on their real shapes: one passing through the other, or lying inside it. Elements that only touch are not reported. Click a row to select the pair.' }),
     el('div', { class: 'row' }, first, ' against ', second),
     results,
   );
@@ -584,7 +587,9 @@ export function openClashCheck(store: Store, say: Say): void {
         : item.kind === 'wall' ? 'walls'
         : item.kind === 'slab' ? 'floors'
         : 'other';
-      const solid = byId.get(item.id) ?? { kind: item.kind, id: item.id, group, min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+      const solid = byId.get(item.id) ?? { kind: item.kind, id: item.id, group, min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity], parts: [] };
+      // Its own body only: joints, bolts and other fine parts are left out of the test.
+      if (item.role !== 'mullion' && item.role !== 'rebar') solid.parts.push(positions.subarray(item.start * 3, (item.start + item.count) * 3));
       for (let v = item.start; v < item.start + item.count; v++) {
         for (let a = 0; a < 3; a++) {
           solid.min[a] = Math.min(solid.min[a], positions[v * 3 + a]);
@@ -602,11 +607,26 @@ export function openClashCheck(store: Store, say: Say): void {
     // Touching does not count: they must overlap by more than a centimetre every way.
     const overlap = (a: Solid, b: Solid) => [0, 1, 2].every((k) => Math.min(a.max[k], b.max[k]) - Math.max(a.min[k], b.min[k]) > 0.01);
     const seen = new Set<string>();
+    const shapes = new Map<string, Float32Array>();
+    // An element's triangles, all its parts together.
+    const shape = (s: Solid): Float32Array => {
+      let made = shapes.get(s.id);
+      if (!made) {
+        made = new Float32Array(s.parts.reduce((n, p) => n + p.length, 0));
+        let at = 0;
+        for (const p of s.parts) {
+          made.set(p, at);
+          at += p.length;
+        }
+        shapes.set(s.id, made);
+      }
+      return made;
+    };
     const clashes: [Solid, Solid][] = [];
     for (const a of as) {
       for (const b of bs) {
         const key = [a.id, b.id].sort().join('|');
-        if (a.id === b.id || seen.has(key) || !overlap(a, b)) continue;
+        if (a.id === b.id || seen.has(key) || !overlap(a, b) || !solidsClash(shape(a), shape(b), 0.005)) continue;
         seen.add(key);
         clashes.push([a, b]);
       }
@@ -879,9 +899,33 @@ const PARAMETER_CATEGORIES: [string, string][] = [
 ];
 
 /** Project parameters: the project's own fields on its elements. */
-export function openParameters(store: Store, say: Say): void {
+export function openParameters(store: Store, say: Say, save?: (text: string, fileName: string) => void): void {
   const { body, foot } = dialog('Project parameters', true);
   body.classList.add('stack');
+  const file = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
+  file.addEventListener('change', async () => {
+    const picked = file.files?.[0];
+    file.value = '';
+    if (!picked) return;
+    foot.textContent = loadShared(await picked.text(), picked.name);
+  });
+  /** Add a parameter file's parameters that this project does not have. Returns what to say. */
+  function loadShared(text: string, fileName: string): string {
+    let found: unknown;
+    try {
+      found = JSON.parse(text).sharedParameters;
+    } catch {
+      found = null;
+    }
+    if (!Array.isArray(found)) return `${fileName} is not a parameter file.`;
+    const list = store.project.parameters ?? [];
+    const fresh = (found as Partial<Parameter>[]).filter(
+      (p): p is Parameter => typeof p.name === 'string' && !!p.name.trim() && typeof p.category === 'string' && ['text', 'number', 'yesno'].includes(p.kind ?? '') && !list.some((x) => x.name === p.name && x.category === p.category),
+    );
+    if (!fresh.length) return `Every parameter in ${fileName} is already in this project.`;
+    put([...list, ...fresh.map((p) => ({ id: newId('param'), name: p.name.trim(), category: p.category, kind: p.kind }))]);
+    return `${fresh.length} parameter${fresh.length === 1 ? '' : 's'} added from ${fileName}.`;
+  }
   const put = (parameters: Parameter[]) => {
     try {
       store.putParameters(parameters);
@@ -927,10 +971,19 @@ export function openParameters(store: Store, say: Say): void {
     }
     const add = el('button', { textContent: 'Add parameter' });
     add.addEventListener('click', () => put([...list, { id: newId('param'), name: `Parameter ${list.length + 1}`, category: 'all', kind: 'text' }]));
+    // A parameter file carries the parameters themselves, not their values, to use in other projects.
+    const saveFile = el('button', { textContent: 'Save to a file', title: 'Save these parameters, without their values, for other projects' });
+    saveFile.disabled = !list.length || !save;
+    saveFile.addEventListener('click', () => {
+      save?.(JSON.stringify({ sharedParameters: list.map(({ name, category, kind }) => ({ name, category, kind })) }, null, 2), 'shared-parameters.json');
+      foot.textContent = `${list.length} parameter${list.length === 1 ? '' : 's'} saved to shared-parameters.json.`;
+    });
+    const loadFile = el('button', { textContent: 'Load from a file', title: 'Add the parameters of a parameter file that this project does not have yet' });
+    loadFile.addEventListener('click', () => file.click());
     body.replaceChildren(
       el('p', { class: 'note', textContent: 'A parameter adds a field to Properties for the elements it applies to. The Project parameters schedule lists every value.' }),
       el('div', { class: 'table' }, list.length ? table : el('div', { class: 'empty', textContent: 'No project parameters yet.' })),
-      el('div', { class: 'row' }, add),
+      el('div', { class: 'row' }, add, saveFile, loadFile, file),
     );
   }
   render();

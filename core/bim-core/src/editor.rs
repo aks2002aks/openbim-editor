@@ -438,6 +438,18 @@ impl Editor {
         Ok(id)
     }
 
+    /// Replace the plan views kept under a name. One of a level that is not there is dropped.
+    pub fn put_plan_views(&mut self, json: &str) -> Result<(), String> {
+        let mut views: Vec<crate::model::PlanView> = serde_json::from_str(json).map_err(|e| format!("Those views are not valid: {e}"))?;
+        if views.iter().any(|v| v.name.trim().is_empty()) {
+            return Err("A view needs a name.".into());
+        }
+        views.retain(|v| self.project.level(&v.level_id).is_some());
+        self.checkpoint();
+        self.project.plan_views = views;
+        Ok(())
+    }
+
     /// Make a group of these elements: two or more. One already in a group leaves it for this one.
     /// Returns the group's id.
     pub fn group(&mut self, sels: &[Sel], name: &str) -> Result<String, String> {
@@ -2701,5 +2713,20 @@ mod tests {
         assert_eq!(e.ungroup(&walls[..1]), 1);
         assert!(e.project.groups.is_empty());
         assert_eq!(e.ungroup(&walls[..1]), 0);
+    }
+
+    #[test]
+    fn plan_views_are_kept_with_the_project() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        e.put_plan_views(&format!(
+            r#"[{{"id":"v1","name":"Ground - structure","levelId":"{level}","kind":"structural","detail":"coarse","cutHeight":1.2,"hidden":["door","window"]}},
+            {{"id":"v2","name":"Nowhere","levelId":"gone","kind":"floor"}}]"#
+        ))
+        .unwrap();
+        assert_eq!(e.project.plan_views.len(), 1, "a view of a level that is not there is dropped");
+        let saved = serde_json::to_string(&e.project).unwrap();
+        assert_eq!(crate::parse::parse_project(&saved).unwrap().plan_views, e.project.plan_views);
+        assert!(e.put_plan_views(r#"[{"id":"v","name":" ","levelId":"x","kind":"floor"}]"#).is_err());
     }
 }

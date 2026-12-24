@@ -5,6 +5,7 @@
 //! WebAssembly bindings in `bim-core-wasm`; the same code runs natively for
 //! tests and for any future command-line or server use.
 
+pub mod clash;
 pub mod dxf;
 pub mod editor;
 pub mod geometry;

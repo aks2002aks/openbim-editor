@@ -816,6 +816,29 @@ fn one() -> u32 {
     1
 }
 
+/// A plan view kept under a name: a level seen as a kind of plan, with what it shows.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanView {
+    pub id: String,
+    pub name: String,
+    pub level_id: String,
+    /// "floor", "ceiling", "structural", "area" or "services".
+    pub kind: String,
+    /// "coarse", "medium" or "fine".
+    #[serde(default)]
+    pub detail: String,
+    /// The height the plan is cut at, above the level.
+    #[serde(default)]
+    pub cut_height: f64,
+    /// What rooms are coloured by: "", "name", "department" or "area".
+    #[serde(default)]
+    pub colour_fill: String,
+    /// The categories left out of it.
+    #[serde(default)]
+    pub hidden: Vec<String>,
+}
+
 /// A model group: elements that are picked and moved as one.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Group {
@@ -898,6 +921,9 @@ pub struct Project {
     /// The design option each element belongs to, by element id.
     #[serde(default, rename = "optionOf", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub option_of: std::collections::BTreeMap<String, String>,
+    /// Plan views kept under a name.
+    #[serde(default, rename = "planViews", skip_serializing_if = "Vec::is_empty")]
+    pub plan_views: Vec<PlanView>,
     /// Model groups: elements picked and moved as one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<Group>,

@@ -41,6 +41,7 @@ pub fn new_project(level_id: &str) -> Project {
         worksets: vec![],
         equal_spacing: vec![],
         groups: vec![],
+        plan_views: vec![],
         workset_of: Default::default(),
         parameters: vec![],
         values: Default::default(),

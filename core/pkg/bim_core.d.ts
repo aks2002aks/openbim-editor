@@ -113,9 +113,6 @@ export class Editor {
     duplicate(selection: string, dx: number, dy: number): string;
     endBatch(): void;
     flipWall(id: string): void;
-    /**
-     * Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
-     */
     group(selection: string, name: string): string;
     /**
      * Which handle of an element is within `reach` of a point: "a", "b" or a corner's index.
@@ -205,6 +202,10 @@ export class Editor {
      * Replace the project's phases, given as JSON `[{ id, name }, …]`, earliest first.
      */
     putPhases(json: string): void;
+    /**
+     * Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
+     */
+    putPlanViews(json: string): void;
     putRevisions(json: string): void;
     putSheets(json: string): void;
     putSystems(json: string): void;
@@ -360,6 +361,11 @@ export function scheduleCsv(project_json: string, name: string): string;
 export function scheduleNames(): string[];
 
 /**
+ * Whether two solids, each as its triangles' corners, run into each other by more than `clear` metres.
+ */
+export function solidsClash(a: Float32Array, b: Float32Array, clear: number): boolean;
+
+/**
  * A stair's steps as `[count, going, riser]`, for a run of `length` climbing `rise`.
  */
 export function stairSteps(length: number, rise: number): Float64Array;
@@ -458,6 +464,7 @@ export interface InitOutput {
     readonly editor_putOptions: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putParameters: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putPhases: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_putPlanViews: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putRevisions: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putSheets: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putSystems: (a: number, b: number, c: number, d: number) => void;
@@ -500,6 +507,7 @@ export interface InitOutput {
     readonly scene_positions: (a: number, b: number) => void;
     readonly scheduleCsv: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly scheduleNames: (a: number) => void;
+    readonly solidsClash: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly stairSteps: (a: number, b: number, c: number) => void;
     readonly toIfc: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly __wbindgen_add_to_stack_pointer: (a: number) => number;

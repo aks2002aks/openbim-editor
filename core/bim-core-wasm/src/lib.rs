@@ -281,6 +281,10 @@ impl Editor {
         self.inner.project.room_boundary_at(level, Point::new(x, y)).unwrap_or_default().iter().flat_map(|p| [p.x, p.y]).collect()
     }
     /// Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
+    #[wasm_bindgen(js_name = putPlanViews)]
+    pub fn put_plan_views(&mut self, json: &str) -> Result<(), JsError> {
+        self.inner.put_plan_views(json).map_err(refused)
+    }
     #[wasm_bindgen(js_name = group)]
     pub fn group(&mut self, selection: &str, name: &str) -> Result<String, JsError> {
         self.inner.group(&sels(selection)?, name).map_err(refused)
@@ -692,6 +696,12 @@ impl Scene {
     pub fn items(&self) -> String {
         self.items.clone()
     }
+}
+
+/// Whether two solids, each as its triangles' corners, run into each other by more than `clear` metres.
+#[wasm_bindgen(js_name = solidsClash)]
+pub fn solids_clash(a: &[f32], b: &[f32], clear: f64) -> bool {
+    bim_core::clash::solids_clash(a, b, clear)
 }
 
 /// A scan's points, at most `most` of them: how many the file held, what was taken off their places (three

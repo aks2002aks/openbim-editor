@@ -138,7 +138,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Aligned dimension | partial | between two points; drawn from wall end to wall end it follows those walls; not tied to other elements |
 | Linear, angular, radial, diameter, arc-length dimensions | partial | linear (across or down), angular, radial and diameter, between picked points; no arc length; not tied to elements |
 | Spot elevation, spot coordinate, spot slope | partial | spot elevation (the level's height, plus the ground's over a toposurface) and spot coordinate; no slopes |
-| Text | partial | several lines, bold and italic, plain, serif or fixed-width lettering, with an optional leader arrow |
+| Text | done | several lines, bold and italic, plain, serif or fixed-width lettering, with an optional leader arrow |
 | Tag by category | partial | reads the element's name, type or family, material or area; no tag families |
 | Tag all, room tag, area tag, material tag, keynotes | partial | Tag all not tagged (doors, windows, rooms, columns, components); material and area tags; no keynotes |
 | Detail line, region (filled, masking), detail component, insulation | partial | detail lines, filled and masking regions, and batt insulation on plans; no detail components |
@@ -154,7 +154,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Visual styles | partial | shaded, shaded with edges, hidden line, wireframe; no realistic or ray trace |
 | Section | partial | a line in plan gives a cut, flat view of the model with its cut faces filled, which can be placed on a sheet; text, dimensions and spot elevations can be drawn on it, catching on the model's and the cut's corners; one fill for every material |
 | Callout, drafting view, legend | partial | callouts framed on a plan and shown enlarged on a sheet; a legend view of materials, line types and colour fill; no drafting views |
-| Reflected ceiling plan, structural plan, area plan | partial | plan kinds (floor, reflected ceiling, structural, services) as category presets of the one plan window; not separate saved views |
+| Reflected ceiling plan, structural plan, area plan | partial | plan kinds (floor, reflected ceiling, structural, services, area) as category presets; a plan can be kept as a named view in the project, listed under Floor Plans, with its level, kind, detail, cut height and what it shows; one plan window shows them in turn |
 | Camera and walkthrough | partial | a walkthrough view at eye height, walked with the keyboard; saved cameras (per browser), and a path that glides through them in turn; the path is not exported as a video |
 | Schedules / quantities | partial | fixed columns per category with a column chooser, totals, CSV export; sort and filter; a row selects its element; rows follow the phase and design option shown; sizes, names and marks can be typed over in the cells; values that come from a type or are measured are not editable |
 | Sheet list, note block | done | sheet list; general notes as a note block on sheets |
@@ -196,12 +196,12 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Worksharing, sync with central, coordination review | partial | create, open and synchronise with central; element-by-element merge, first to synchronise wins a conflict; what came in from others is named and selected; a notice when someone else synchronises; an optional server password |
-| Clash detection | partial | Interference check between two groups by bounding boxes; click a result to select the pair |
+| Clash detection | partial | Interference check between two groups on the elements' real shapes (one passing through the other, or lying inside it; touching is not reported); click a result to select the pair; no saved clash reports or tolerances of your own |
 | Energy, daylight, heating and cooling loads, carbon | partial | a steady-state heat-loss estimate: fabric from areas, type layers and material conductivity, plus ventilation from room volume and air changes; embodied carbon of walls and slabs from typical figures; no solar gain, daylight or cooling |
 | Material Browser | partial | project materials with Identity, Graphics, Physical and Thermal properties; search, categories, new, duplicate, delete; no appearance assets or external libraries |
 | Paint | partial | paints whole elements, not single faces |
 | Material take-off | done | Materials schedule: volume, mass and cost of every material in walls, slabs and roofs (layer by layer), columns, beams, braces and footings |
-| Project parameters, shared parameters, project units | partial | project parameters (text, number, yes/no) by category, edited in Properties and listed in a schedule; no shared parameter files |
+| Project parameters, shared parameters, project units | partial | project parameters (text, number, yes/no) by category, edited in Properties and listed in a schedule; parameters can be saved to a file and loaded into other projects; shared parameters carry no ids of their own across projects |
 | Purge, transfer project standards, warnings review | done | Purge unused materials and types; transfer materials, types and families from another project file; a warnings review |
 | Visual programming (Dynamo-style) | partial | a Graph editor on the Manage tab: nodes for numbers, ranges, points, grids and circles, wired by clicking, that build walls, columns and floors with the editor's own commands; a run is one undo step; kept in the browser; twelve node kinds, no custom nodes |
 | Scripting API and plug-ins | partial | a script console running JavaScript against the editor's own commands, a run being one undo step; scripts saved under a name in the browser; no plug-in packaging |

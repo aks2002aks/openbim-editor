@@ -464,7 +464,15 @@ watchLink();
 $('open-script').addEventListener('click', () => openScriptConsole(store, status));
 $('open-graph').addEventListener('click', () => openGraph(store, status));
 $('open-options').addEventListener('click', () => openDesignOptions(store, view, status));
-$('open-parameters').addEventListener('click', () => openParameters(store, status));
+$('open-parameters').addEventListener('click', () =>
+  openParameters(store, status, (text, fileName) => {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    link.download = fileName;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }),
+);
 $('open-issues').addEventListener('click', () => openIssues(store, status));
 $('wall-foundation').addEventListener('click', () => {
   const made = store.addWallFoundations();
@@ -491,6 +499,34 @@ colourFill.addEventListener('change', () => {
 });
 const planType = $<HTMLSelectElement>('plan-type');
 planType.append(...PLAN_TYPES.map(([value, text]) => new Option(text, value)));
+// Plan views kept under a name, in the project: a level as a kind of plan, with what it shows.
+let currentPlanView = '';
+$('save-plan-view').addEventListener('click', () => {
+  const kindName = PLAN_TYPES.find(([id]) => id === planType.value)?.[1] ?? 'Plan';
+  const list = store.project.planViews ?? [];
+  let name = `${store.activeLevel.name} - ${kindName}`;
+  for (let n = 2; list.some((v) => v.name === name); n++) name = `${store.activeLevel.name} - ${kindName} ${n}`;
+  const id = `view-${Date.now().toString(36)}`;
+  store.putPlanViews([...list, { id, name, levelId: store.activeLevelId, kind: planType.value, detail: view.detail, cutHeight: view.cutHeight, colourFill: view.colourFill, hidden: [...view.planHidden] }]);
+  currentPlanView = id;
+  status(`Kept as "${name}" under Floor Plans in the Project Browser. Click it there to come back to this plan as it is now.`);
+});
+/** Show a kept plan view: its level, as its kind of plan, with what it shows. */
+function showPlanView(id: string): void {
+  const saved = store.project.planViews?.find((v) => v.id === id);
+  if (!saved) return;
+  openView(planView(saved.levelId));
+  planType.value = PLAN_TYPES.some(([kind]) => kind === saved.kind) ? saved.kind : 'floor';
+  view.planHidden = new Set(saved.hidden);
+  view.colourFill = (['', 'name', 'department', 'area'].includes(saved.colourFill) ? saved.colourFill : '') as typeof view.colourFill;
+  colourFill.value = view.colourFill;
+  if (['coarse', 'medium', 'fine'].includes(saved.detail)) view.detail = saved.detail as typeof view.detail;
+  if (saved.cutHeight > 0) view.cutHeight = saved.cutHeight;
+  currentPlanView = id;
+  view.changed();
+  render();
+  status(`${saved.name}. Shift-click it in the Project Browser to remove it.`);
+}
 planType.addEventListener('change', () => {
   const [, name, hidden] = PLAN_TYPES.find(([id]) => id === planType.value)!;
   view.planHidden = new Set(hidden);
@@ -1456,6 +1492,8 @@ $('do-ungroup').addEventListener('click', () => {
   const broken = store.ungroup();
   status(broken ? `Group broken up: its elements are picked one by one again.` : 'Nothing selected is in a group.', !broken);
 });
+let shiftHeld = false;
+for (const type of ['keydown', 'keyup'] as const) window.addEventListener(type, (e) => (shiftHeld = e.shiftKey));
 // Alt held: a click picks the one element, even inside a group.
 for (const type of ['keydown', 'keyup'] as const) window.addEventListener(type, (e) => (store.pickInsideGroups = e.altKey));
 $('play-cameras').addEventListener('click', async () => {
@@ -1993,6 +2031,23 @@ function renderBrowser(): void {
       () => openView(planView(l.id)),
     ]),
   );
+  // Plan views kept under a name: a click shows one, a Shift-click removes it.
+  if (project.planViews?.length) {
+    group(
+      [],
+      project.planViews.map((v) => [
+        v.name,
+        PLAN_TYPES.find(([id]) => id === v.kind)?.[1] ?? '',
+        shown.plan && v.id === currentPlanView && v.levelId === store.activeLevelId,
+        () => {
+          if (shiftHeld) {
+            store.putPlanViews((store.project.planViews ?? []).filter((x) => x.id !== v.id));
+            status(`"${v.name}" removed.`);
+          } else showPlanView(v.id);
+        },
+      ]),
+    );
+  }
   group([branch('3D Views', true)], [['{3D}', '', shown.view3d, () => openView('3d')]]);
   group(
     [branch('Schedules/Quantities', true)],
@@ -3375,5 +3430,5 @@ view3d.fit();
 
 // For debugging from the browser console in development.
 if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
-  Object.assign(window, { bim: { workshare, checkOuts, store, plan, view3d, view, openRvt, openIfc, importIfcFile, openCloud, runGraph, openDxf, openPdf, toIfc, parseProject } });
+  Object.assign(window, { bim: { workshare, checkOuts, store, plan, view3d, view, openRvt, openIfc, importIfcFile, openCloud, runGraph, showPlanView, openDxf, openPdf, toIfc, parseProject } });
 }

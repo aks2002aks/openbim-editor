@@ -159,6 +159,18 @@ export interface Stair {
 }
 
 /** A named room, drawn as a boundary. */
+/** A plan view kept under a name: a level seen as a kind of plan, with what it shows. */
+export interface PlanView {
+  id: string;
+  name: string;
+  levelId: string;
+  kind: string;
+  detail: string;
+  cutHeight: number;
+  colourFill: string;
+  hidden: string[];
+}
+
 /** An annotation drawn on an elevation or a section view, in that view's own plane. */
 export interface ViewMark {
   id: string;
@@ -495,6 +507,8 @@ export interface Project {
   /** Design options, and the option each element is in, by element id. */
   options?: Phase[];
   optionOf?: Record<string, string>;
+  /** Plan views kept under a name. */
+  planViews?: PlanView[];
   /** Model groups: elements picked and moved as one. */
   groups?: { id: string; name: string; members: string[] }[];
   /** Sets of walls kept equally spaced, by id. */
@@ -1112,6 +1126,12 @@ export class Store {
   /** Remove one of the project's own families. Throws if it is in use. */
   deleteFamily(id: string): void {
     this.editor.deleteFamily(id);
+    this.changed();
+  }
+
+  /** Replace the plan views kept under a name. */
+  putPlanViews(views: PlanView[]): void {
+    this.editor.putPlanViews(JSON.stringify(views));
     this.changed();
   }
 
