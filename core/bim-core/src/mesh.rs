@@ -1446,6 +1446,22 @@ mod tests {
     }
 
     #[test]
+    fn a_column_joined_into_a_wall_takes_the_walls_place() {
+        let model = |more: &str| build(&format!(
+            r#"{{{LEVEL},"walls":[{{"id":"w","levelId":"l","ax":0,"ay":0,"bx":6,"by":0,"thickness":0.2,"height":3}}],"columns":[{{"id":"c","levelId":"l","x":3,"y":0,"width":0.4,"depth":0.4,"height":3}}]{more}}}"#
+        ));
+        let volume = |s: &Scene, id: &str| {
+            s.items.iter().filter(|i| i.id == id).map(|i| {
+                s.positions[i.start as usize * 3..(i.start + i.count) as usize * 3].chunks_exact(9).map(|t| f64::from(t[0] * (t[4] * t[8] - t[5] * t[7]) - t[1] * (t[3] * t[8] - t[5] * t[6]) + t[2] * (t[3] * t[7] - t[4] * t[6])) / 6.0).sum::<f64>()
+            }).sum::<f64>().abs()
+        };
+        let (apart, joined) = (model(""), model(r#","data":{"c":{"join":true}}"#));
+        // The wall gives up the 400 of its length where the column stands; the column is whole.
+        assert!((volume(&apart, "w") - volume(&joined, "w") - 0.4 * 0.2 * 3.0).abs() < 1e-4, "{} {}", volume(&apart, "w"), volume(&joined, "w"));
+        assert!((volume(&joined, "c") - volume(&apart, "c")).abs() < 1e-6);
+    }
+
+    #[test]
     fn the_finish_wraps_into_an_opening_over_the_layers_behind() {
         let wall = |more: &str| build(&format!(
             r#"{{{LEVEL},"walls":[{{"id":"w","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.23,"height":3,"type":"brick230"}}],"openings":[{{"id":"o","wallId":"w","kind":"window","offset":2,"width":1.2,"height":1.2,"sill":0.9}}]{more}}}"#

@@ -987,6 +987,8 @@ impl Editor {
         let fits = match key {
             "system" => value.as_str().is_some_and(|id| self.project.systems.iter().any(|s| s.id == id)),
             "load" | "watts" => value.as_f64().is_some_and(|n| n >= 0.0),
+            // A column joined into the walls it stands in: they are cut away where it is.
+            "join" => value.as_bool() == Some(true),
             // A wall whose exterior finish wraps into its openings.
             "wrap" => value.as_bool() == Some(true),
             // A cope at a beam's start or end: the top cut away for a length and a depth (metres).

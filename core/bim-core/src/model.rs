@@ -2006,18 +2006,32 @@ impl Project {
         let on_line = |x: f64| Point::new(cax + ux * x, cay + uy * x);
         let wall_base = level.elevation + wall.base_offset.unwrap_or(0.0);
         let mut cuts = vec![];
-        for void in self.extrusions.iter().filter(|x| x.void && x.points.len() >= 3) {
-            let Some(base) = self.level(&void.level_id).map(|l| l.elevation) else { continue };
-            let (low, high) = (base + void.start.min(void.end) - wall_base, base + void.start.max(void.end) - wall_base);
+        // What cuts it: each void extrusion, and each column that is joined into the walls it stands in, as an
+        // outline in plan between two heights.
+        let mut cutters: Vec<(Vec<Point>, f64, f64)> = self
+            .extrusions
+            .iter()
+            .filter(|x| x.void && x.points.len() >= 3)
+            .filter_map(|x| self.level(&x.level_id).map(|l| (x.points.clone(), l.elevation + x.start.min(x.end), l.elevation + x.start.max(x.end))))
+            .collect();
+        for c in self.columns.iter().filter(|c| self.data.get(&c.id).and_then(|d| d.get("join")).and_then(|v| v.as_bool()) == Some(true)) {
+            let Some(base) = self.level(&c.level_id).map(|l| l.elevation) else { continue };
+            let (sin, cos) = c.rotation.to_radians().sin_cos();
+            let corner = |x: f64, y: f64| Point::new(c.x + x * cos - y * sin, c.y + x * sin + y * cos);
+            let (hw, hd) = (c.width / 2.0, c.depth / 2.0);
+            cutters.push((vec![corner(-hw, -hd), corner(hw, -hd), corner(hw, hd), corner(-hw, hd)], base, base + c.height));
+        }
+        for (outline, from, to) in &cutters {
+            let (low, high) = (from - wall_base, to - wall_base);
             let (sill, top) = (low.max(0.0), high.min(wall.height));
             if top - sill < 0.01 {
                 continue;
             }
             // Where the wall's line crosses the void's boundary, and so which stretches of it are inside.
-            let n = void.points.len();
+            let n = outline.len();
             let mut crossings = vec![0.0, length];
             for i in 0..n {
-                let (a, z) = (void.points[i], void.points[(i + 1) % n]);
+                let (a, z) = (outline[i], outline[(i + 1) % n]);
                 let den = ux * (z.y - a.y) - uy * (z.x - a.x);
                 if den.abs() < 1e-12 {
                     continue;
@@ -2030,7 +2044,7 @@ impl Project {
             }
             crossings.sort_by(f64::total_cmp);
             for w in crossings.windows(2) {
-                if w[1] - w[0] > 0.01 && crate::geometry::in_polygon(on_line((w[0] + w[1]) / 2.0), &void.points) {
+                if w[1] - w[0] > 0.01 && crate::geometry::in_polygon(on_line((w[0] + w[1]) / 2.0), outline) {
                     cuts.push((w[0], w[1], sill, top));
                 }
             }

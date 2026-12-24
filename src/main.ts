@@ -2982,6 +2982,7 @@ function columnProps(column: Column): HTMLElement[] {
     mmField('Depth', column.depth, 50, (v) => edit((c) => (c.depth = v))),
     mmField('Height', column.height, 100, (v) => edit((c) => (c.height = v))),
     numField('Rotation (°)', column.rotation ?? 0, -360, 360, (v) => edit((c) => (c.rotation = v))),
+    checkField('Join into the walls it stands in', !!store.project.data?.[column.id]?.join, (v) => store.setData('join', v ? true : null)),
     deleteButton('Delete column'),
   ];
 }
@@ -3490,7 +3491,7 @@ function renderProps(): void {
     const sel = store.selection;
     const data = store.project.data?.[sel.id] ?? {};
     const item = findElement(store.project, sel) as { role?: string; family?: string } | undefined;
-    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params' | 'paintExterior' | 'paintInterior' | 'pathSweep' | 'reveal' | 'copeA' | 'copeB' | 'wrap', value: unknown) => {
+    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params' | 'paintExterior' | 'paintInterior' | 'pathSweep' | 'reveal' | 'copeA' | 'copeB' | 'wrap' | 'join', value: unknown) => {
       try {
         store.setData(key, value);
       } catch (err) {

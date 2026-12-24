@@ -179,7 +179,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Delete | done | |
 | Align, offset, trim/extend to corner, split | done | walls, beams, ducts, pipes, railings, ramps and grid lines can be extended or trimmed to the line of another; offset; trim two walls to a corner; split |
 | Scale, pin | done | scale about the middle of the selection (lines and boundaries stretch, sections stay); pin in place |
-| Join / unjoin geometry, cut, paint, wall joins | partial | a void extrusion cuts the walls, floors, ceilings, pads and flat roofs it passes, in 3D and in the IFC export; paint; no join |
+| Join / unjoin geometry, cut, paint, wall joins | done | a void extrusion cuts the walls, floors, ceilings, pads and flat roofs it passes, in 3D and in the IFC export; paint; a column can be joined into the walls it stands in, which are then cut away where it is (3D, quantities and the IFC export), and unjoined again; walls join at their ends as above |
 | Copy / paste between levels, match type, create similar | done | copy, cut and paste to the same place on another level; Create similar; Match type |
 | Measure | done | between two points in plan |
 
