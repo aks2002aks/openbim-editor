@@ -34,6 +34,8 @@ pub fn new_project(level_id: &str) -> Project {
         topos: vec![],
         sheets: vec![],
         families: vec![],
+        systems: vec![],
+        data: Default::default(),
         options: vec![],
         option_of: Default::default(),
         parameters: vec![],

@@ -552,6 +552,55 @@ impl Editor {
     }
 
     /// Replace the list of phases. Elements keep their phasing where their phase is still there.
+    /// Replace the services systems. Elements in a system that is gone are in none.
+    pub fn put_systems(&mut self, json: &str) -> Result<(), String> {
+        let systems: Vec<System> = serde_json::from_str(json).map_err(|e| format!("Those systems are not valid: {e}"))?;
+        if systems.iter().any(|s| s.name.trim().is_empty()) {
+            return Err("A system needs a name.".into());
+        }
+        if systems.iter().any(|s| !(s.design >= 0.0)) {
+            return Err("A system's design flow or voltage cannot be below zero.".into());
+        }
+        self.checkpoint();
+        for values in self.project.data.values_mut() {
+            values.retain(|key, v| key != "system" || systems.iter().any(|s| Some(s.id.as_str()) == v.as_str()));
+        }
+        self.project.data.retain(|_, v| !v.is_empty());
+        self.project.systems = systems;
+        Ok(())
+    }
+
+    /// Set a piece of engineering data on elements: `key` is "system", "load", "watts" or "rebar"; `json` its value, or "null" to clear it.
+    pub fn set_data(&mut self, sels: &[Sel], key: &str, json: &str) -> Result<(), String> {
+        let value: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("That value is not valid: {e}"))?;
+        let fits = match key {
+            "system" => value.as_str().is_some_and(|id| self.project.systems.iter().any(|s| s.id == id)),
+            "load" | "watts" => value.as_f64().is_some_and(|n| n >= 0.0),
+            "rebar" => ["bars", "diameter", "links"].iter().all(|k| value.get(k).and_then(|n| n.as_f64()).is_some_and(|n| n > 0.0)),
+            _ => return Err("That is not a kind of engineering data.".into()),
+        };
+        if !value.is_null() && !fits {
+            return Err(match key {
+                "system" => "That system is no longer in the project.".into(),
+                "rebar" => "Reinforcement needs a number of bars, a bar diameter and a link spacing, all above zero.".into(),
+                _ => "A load cannot be below zero.".to_string(),
+            });
+        }
+        self.checkpoint();
+        let present: Vec<&Sel> = sels.iter().filter(|s| self.project.has(s)).collect();
+        for sel in present {
+            if value.is_null() {
+                if let Some(v) = self.project.data.get_mut(&sel.id) {
+                    v.remove(key);
+                }
+            } else {
+                self.project.data.entry(sel.id.clone()).or_default().insert(key.to_string(), value.clone());
+            }
+        }
+        self.project.data.retain(|_, v| !v.is_empty());
+        Ok(())
+    }
+
     /// Add a family of the project's own, or replace the one with its id.
     pub fn put_family(&mut self, json: &str) -> Result<(), String> {
         let f: FamilyDef = serde_json::from_str(json).map_err(|e| format!("That family is not valid: {e}"))?;
@@ -1068,6 +1117,7 @@ impl Editor {
         for sel in sels {
             self.project.option_of.remove(&sel.id);
             self.project.values.remove(&sel.id);
+            self.project.data.remove(&sel.id);
         }
         let p = &self.project;
         let alive: Vec<bool> = p.tags.iter().map(|t| p.anchor(&t.target).is_some()).collect();
@@ -1928,5 +1978,24 @@ mod tests {
         assert!(e.delete_family("bench").unwrap_err().contains("used by 1 component"));
         e.delete(&[Sel::new(Kind::Component, &id)]);
         e.delete_family("bench").unwrap();
+    }
+
+    #[test]
+    fn systems_and_engineering_data_hang_on_elements() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let duct = Sel::new(Kind::Member, &e.add_member(&level, "duct", Point::new(0.0, 0.0), Point::new(4.0, 0.0)));
+        e.put_systems(r#"[{"id":"sa","name":"Supply air 1","kind":"supply air","design":400}]"#).unwrap();
+        e.set_data(&[duct.clone()], "system", "\"sa\"").unwrap();
+        assert!(e.set_data(&[duct.clone()], "system", "\"gone\"").is_err());
+        e.set_data(&[duct.clone()], "rebar", r#"{"bars":4,"diameter":16,"links":150}"#).unwrap();
+        assert!(e.set_data(&[duct.clone()], "rebar", r#"{"bars":4}"#).is_err());
+        assert!(e.set_data(&[duct.clone()], "load", "-1").is_err());
+        assert_eq!(e.project.data[&duct.id].len(), 2);
+        // A system that is taken away leaves its elements in none; a deleted element leaves nothing behind.
+        e.put_systems("[]").unwrap();
+        assert!(!e.project.data[&duct.id].contains_key("system"));
+        e.delete(&[duct]);
+        assert!(e.project.data.is_empty());
     }
 }

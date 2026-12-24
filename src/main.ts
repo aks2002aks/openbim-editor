@@ -36,7 +36,7 @@ import {
   wallLength,
   wallType,
 } from './model';
-import { openWorksharing, openEnergy, openScriptConsole, openFamilies, openViewTemplates, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
+import { openWorksharing, openEnergy, openScriptConsole, openStructure, openSystems, openFamilies, openViewTemplates, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
 import { LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
 import { readIfc } from './ifc-link';
 import { fillLegend, PLAN_TYPES, ViewSettings } from './visibility';
@@ -278,6 +278,8 @@ sidesInput.addEventListener('change', () => {
 $('open-materials').addEventListener('click', () => openMaterialBrowser(store, status));
 $('open-phases').addEventListener('click', () => openPhases(store, status));
 $('open-energy').addEventListener('click', () => openEnergy(store));
+$('open-systems').addEventListener('click', () => openSystems(store, status));
+$('open-structure').addEventListener('click', () => openStructure(store));
 $('open-families').addEventListener('click', () => openFamilies(store, status, (text, fileName) => {
   // Under its own name, not the project's: the file is for other projects too.
   const link = document.createElement('a');
@@ -2160,6 +2162,42 @@ function renderProps(): void {
         selectField('Design option', [['', 'Main model (every option)'], ...options.map((o) => [o.id, o.name] as [string, string])], store.project.optionOf?.[store.selection.id] ?? '', (v) => store.setOption(v || null)),
       );
     }
+  }
+  // Engineering data: the system it is on, the load it carries, its reinforcement.
+  if (store.selection) {
+    const sel = store.selection;
+    const data = store.project.data?.[sel.id] ?? {};
+    const item = findElement(store.project, sel) as { role?: string; family?: string } | undefined;
+    const set = (key: 'system' | 'load' | 'watts' | 'rebar', value: unknown) => {
+      try {
+        store.setData(key, value);
+      } catch (err) {
+        status((err as Error).message, true);
+        renderProps();
+      }
+    };
+    const extra: HTMLElement[] = [];
+    const services = sel.kind === 'member' && !['beam', 'strip'].includes(item?.role ?? '');
+    if ((services || sel.kind === 'component') && store.project.systems?.length) {
+      extra.push(selectField('System', [['', 'None'], ...store.project.systems.map((s) => [s.id, s.name] as [string, string])], data.system ?? '', (v) => set('system', v || null)));
+    }
+    if (sel.kind === 'component' && data.system) extra.push(numField('Electrical load (W)', data.watts ?? 0, 0, 100000, (v) => set('watts', v)));
+    const structural = sel.kind === 'column' || (sel.kind === 'member' && ['beam', 'strip'].includes(item?.role ?? ''));
+    if (structural) {
+      extra.push(numField(sel.kind === 'column' ? 'Axial load (kN)' : 'Line load (kN/m)', data.load ?? 0, 0, 100000, (v) => set('load', v)));
+      const rebar = data.rebar;
+      extra.push(
+        checkField('Reinforced', !!rebar, (v) => set('rebar', v ? { bars: 4, diameter: 16, links: 150 } : null)),
+        ...(rebar
+          ? [
+              numField('Main bars', rebar.bars, 1, 60, (v) => set('rebar', { ...rebar, bars: Math.round(v) })),
+              numField('Bar diameter (mm)', rebar.diameter, 6, 50, (v) => set('rebar', { ...rebar, diameter: v })),
+              numField('Link spacing (mm)', rebar.links, 50, 600, (v) => set('rebar', { ...rebar, links: v })),
+            ]
+          : []),
+      );
+    }
+    rows.splice(rows.length - 1, 0, ...extra);
   }
   // A colour of its own in the views.
   if (store.selection) {

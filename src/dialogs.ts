@@ -9,7 +9,7 @@ import {
   typeThickness,
   WALL_FUNCTIONS,
 } from './library';
-import { FamilyDef, Issue, newId, OpeningKind, OpeningType, Parameter, Phase, Project, Revision, SelectionKind, Sheet, SheetView, Store } from './model';
+import { FamilyDef, Issue, newId, OpeningKind, OpeningType, Parameter, Phase, Project, Revision, SelectionKind, Sheet, SheetView, Store, System } from './model';
 import { CATEGORIES, CATEGORIES_3D, ViewSettings } from './visibility';
 import { readLink, writeLink } from './share';
 
@@ -1341,4 +1341,178 @@ export function openFamilies(store: Store, say: Say, save: (text: string, fileNa
     if (!foot.textContent) foot.textContent = `${family.parts.length} box${family.parts.length === 1 ? '' : 'es'}; placed ${used} time${used === 1 ? '' : 's'}. Place it with the Component tool.`;
   }
   render();
+}
+
+/** The kinds of system, what each is sized for, and which elements can be in it. */
+const SYSTEM_KINDS: [id: string, name: string, medium: 'air' | 'water' | 'power'][] = [
+  ['supply air', 'Supply air', 'air'], ['return air', 'Return air', 'air'], ['exhaust air', 'Exhaust air', 'air'],
+  ['cold water', 'Domestic cold water', 'water'], ['hot water', 'Domestic hot water', 'water'], ['sanitary', 'Sanitary', 'water'],
+  ['power', 'Power circuit', 'power'], ['lighting', 'Lighting circuit', 'power'],
+];
+/** What a component draws when no load is entered for it, in watts, by family. */
+const FAMILY_WATTS: Record<string, number> = { light: 40, socket: 180, switch: 0, ahu: 2200, fridge: 150, panel: 0 };
+const BREAKERS = [6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100];
+/** The copper cable, in mm², commonly run from each size of breaker. */
+const CABLE: Record<number, number> = { 6: 1, 10: 1.5, 16: 2.5, 20: 2.5, 25: 4, 32: 6, 40: 10, 50: 10, 63: 16, 80: 25, 100: 35 };
+
+/** Systems: the services systems, what is on each, and whether its ducts, pipes or cable are big enough. */
+export function openSystems(store: Store, say: Say): void {
+  const { body, foot } = dialog('Systems', true);
+  body.classList.add('stack');
+  const put = (systems: System[]) => {
+    try {
+      store.putSystems(systems);
+    } catch (err) {
+      say((err as Error).message, true);
+    }
+    render();
+  };
+  function render(): void {
+    const p = store.project;
+    const systems = p.systems ?? [];
+    const on = (id: string) => Object.entries(p.data ?? {}).filter(([, v]) => v.system === id).map(([element]) => element);
+    const table = el('table');
+    table.createTHead().append(el('tr', {}, ...['Name', 'Kind', 'Design', 'On it', 'Sizing', ''].map((h) => el('th', { textContent: h, class: 'text' }))));
+    const rows = table.createTBody();
+    let warnings = 0;
+    for (const system of systems) {
+      const change = (edit: Partial<System>) => put(systems.map((s) => (s.id === system.id ? { ...s, ...edit } : s)));
+      const medium = SYSTEM_KINDS.find(([id]) => id === system.kind)?.[2] ?? 'air';
+      const name = el('input', { value: system.name });
+      name.setAttribute('aria-label', 'Name');
+      name.addEventListener('change', () => change({ name: name.value.trim() }));
+      const kind = el('select');
+      kind.setAttribute('aria-label', `Kind of ${system.name}`);
+      kind.append(...SYSTEM_KINDS.map(([id, text]) => new Option(text, id)));
+      kind.value = system.kind;
+      kind.addEventListener('change', () => change({ kind: kind.value, design: SYSTEM_KINDS.find(([id]) => id === kind.value)?.[2] === 'power' ? 230 : 0 }));
+      const design = el('input', { type: 'number', value: String(system.design), min: '0', step: medium === 'power' ? '10' : '5' });
+      design.setAttribute('aria-label', medium === 'power' ? 'Voltage' : 'Design flow in litres a second');
+      design.style.width = '5.5em';
+      design.addEventListener('change', () => change({ design: Math.max(0, Number(design.value) || 0) }));
+      const ids = on(system.id);
+      const members = p.members.filter((m) => ids.includes(m.id));
+      const components = p.components.filter((c) => ids.includes(c.id));
+      const length = members.reduce((s, m) => s + Math.hypot(m.bx - m.ax, m.by - m.ay), 0);
+      // Whether what carries it is big enough for what it is designed to carry.
+      const lines: string[] = [];
+      if (medium === 'power') {
+        const watts = components.reduce((s, c) => s + Number(p.data?.[c.id]?.watts ?? FAMILY_WATTS[c.family] ?? 0), 0);
+        const amps = system.design > 0 ? watts / system.design : 0;
+        const breaker = BREAKERS.find((b) => b >= amps * 1.25);
+        lines.push(`${watts} W, ${amps.toFixed(1)} A`);
+        lines.push(breaker ? `${breaker} A breaker, ${CABLE[breaker]} mm² cable` : 'More than one 100 A circuit: split it');
+        if (!breaker) warnings++;
+      } else {
+        const flow = system.design / 1000; // m³/s
+        const limit = medium === 'air' ? 6 : 2;
+        for (const m of members) {
+          const round = m.role === 'pipe' || m.role === 'conduit';
+          const area = round ? (Math.PI * m.width * m.width) / 4 : m.width * m.depth;
+          const speed = area > 0 ? flow / area : 0;
+          if (speed > limit) {
+            warnings++;
+            // The size that would bring it down to the limit.
+            const need = flow / limit;
+            const fix = round ? `needs ${Math.ceil((Math.sqrt((4 * need) / Math.PI) * 1000) / 5) * 5} mm` : `needs ${Math.ceil(((need / m.depth) * 1000) / 50) * 50} × ${Math.round(m.depth * 1000)} mm`;
+            lines.push(`${store.label({ kind: 'member', id: m.id })}: ${speed.toFixed(1)} m/s, ${fix}`);
+          }
+        }
+        if (!lines.length) lines.push(members.length && flow ? `All within ${limit} m/s` : members.length ? 'Give a design flow to size it' : 'Nothing on it yet');
+      }
+      const show = el('button', { textContent: 'Show', title: 'Select what is on this system', disabled: !ids.length });
+      show.addEventListener('click', () => {
+        store.selectMany(ids.map((id) => store.find(id)).filter((s): s is NonNullable<typeof s> => !!s));
+        say(`Selected the ${ids.length} elements of ${system.name}.`);
+      });
+      const del = el('button', { textContent: '✕', title: 'Delete this system; its elements stay' });
+      del.addEventListener('click', () => put(systems.filter((s) => s.id !== system.id)));
+      rows.append(
+        el(
+          'tr',
+          {},
+          el('td', {}, name),
+          el('td', {}, kind),
+          el('td', {}, design, medium === 'power' ? ' V' : ' L/s'),
+          el('td', { class: 'text', textContent: `${members.length} runs (${length.toFixed(1)} m), ${components.length} items` }),
+          el('td', { class: 'text', textContent: lines.join('; ') }),
+          el('td', { class: 'row' }, show, del),
+        ),
+      );
+    }
+    const add = el('button', { textContent: 'Add system' });
+    add.addEventListener('click', () => put([...systems, { id: newId('system'), name: `System ${systems.length + 1}`, kind: 'supply air', design: 0 }]));
+    body.replaceChildren(
+      el('p', { class: 'note', textContent: 'Put ducts, pipes, cable runs and equipment on a system from Properties. Air is checked against 6 m/s and water against 2 m/s at the design flow; a circuit\'s load gives its current, breaker and cable. Every run is taken to carry the whole design flow.' }),
+      el('div', { class: 'table' }, systems.length ? table : el('div', { class: 'empty', textContent: 'No systems yet.' })),
+      el('div', { class: 'row' }, add),
+    );
+    foot.textContent = systems.length ? (warnings ? `${warnings} run${warnings === 1 ? ' is' : 's are'} too small for the design flow.` : 'Nothing is undersized.') : '';
+  }
+  render();
+}
+
+/** Structural analysis: each beam as a simply supported span, each column under its load, and the reinforcement schedule. */
+export function openStructure(store: Store): void {
+  const { body, foot } = dialog('Structural analysis', true);
+  body.classList.add('stack');
+  const p = store.project;
+  const material = (id: string | undefined, fallback: string) => p.materials.find((m) => m.id === (id ?? fallback)) ?? p.materials.find((m) => m.id === fallback);
+  // Stiffness by what the material is: steel, timber, or concrete and masonry.
+  const modulus = (density: number) => (density > 7000 ? 200e9 : density < 1000 ? 11e9 : 30e9);
+  const beams = el('table');
+  beams.createTHead().append(el('tr', {}, ...['Beam', 'Span (m)', 'Load (kN/m)', 'Moment (kNm)', 'Shear (kN)', 'Deflection (mm)', 'Limit L/250', ''].map((h, i) => el('th', { textContent: h, class: i ? '' : 'text' }))));
+  let failing = 0;
+  for (const m of p.members.filter((x) => x.role === 'beam')) {
+    const span = Math.hypot(m.bx - m.ax, m.by - m.ay);
+    const mat = material(m.materialId, 'concrete');
+    const density = mat?.density ?? 2400;
+    const self = (density * m.width * m.depth * 9.81) / 1000; // kN/m
+    const w = self + Number(p.data?.[m.id]?.load ?? 0);
+    const inertia = (m.width * m.depth ** 3) / 12;
+    const deflection = ((5 * w * 1000 * span ** 4) / (384 * modulus(density) * inertia)) * 1000;
+    const limit = (span * 1000) / 250;
+    if (deflection > limit) failing++;
+    beams.createTBody().append(
+      el('tr', {}, el('td', { class: 'text', textContent: store.label({ kind: 'member', id: m.id }) ?? 'Beam' }), el('td', { textContent: span.toFixed(2) }), el('td', { textContent: w.toFixed(2) }), el('td', { textContent: ((w * span * span) / 8).toFixed(1) }), el('td', { textContent: ((w * span) / 2).toFixed(1) }), el('td', { textContent: deflection.toFixed(1) }), el('td', { textContent: limit.toFixed(1) }), el('td', { class: 'text', textContent: deflection > limit ? 'Too flexible' : 'OK' })),
+    );
+  }
+  const columns = el('table');
+  columns.createTHead().append(el('tr', {}, ...['Column', 'Section (mm)', 'Load (kN)', 'Stress (MPa)'].map((h, i) => el('th', { textContent: h, class: i ? '' : 'text' }))));
+  for (const c of p.columns) {
+    const load = Number(p.data?.[c.id]?.load ?? 0);
+    const self = ((material(c.materialId, 'concrete')?.density ?? 2400) * c.width * c.depth * c.height * 9.81) / 1000;
+    columns.createTBody().append(
+      el('tr', {}, el('td', { class: 'text', textContent: store.label({ kind: 'column', id: c.id }) ?? 'Column' }), el('td', { textContent: `${Math.round(c.width * 1000)} × ${Math.round(c.depth * 1000)}` }), el('td', { textContent: (load + self).toFixed(1) }), el('td', { textContent: (((load + self) * 1000) / (c.width * c.depth) / 1e6).toFixed(2) })),
+    );
+  }
+  // Reinforcement: main bars along the element, links around it.
+  const bars = el('table');
+  bars.createTHead().append(el('tr', {}, ...['Element', 'Main bars', 'Bar length (m)', 'Links', 'Steel (kg)'].map((h, i) => el('th', { textContent: h, class: i ? '' : 'text' }))));
+  let steel = 0;
+  const reinforced: [string, string, number, number, number][] = [
+    ...p.columns.map((c) => [c.id, store.label({ kind: 'column', id: c.id }) ?? 'Column', c.height, c.width, c.depth] as [string, string, number, number, number]),
+    ...p.members.filter((m) => m.role === 'beam' || m.role === 'strip').map((m) => [m.id, store.label({ kind: 'member', id: m.id }) ?? 'Beam', Math.hypot(m.bx - m.ax, m.by - m.ay), m.width, m.depth] as [string, string, number, number, number]),
+  ];
+  for (const [id, name, length, width, depth] of reinforced) {
+    const r = p.data?.[id]?.rebar as { bars: number; diameter: number; links: number } | undefined;
+    if (!r) continue;
+    // A bar weighs its diameter squared over 162, in kilograms a metre. Links are 8 mm, 40 mm inside the face.
+    const main = r.bars * length * (r.diameter * r.diameter) / 162;
+    const count = Math.floor((length * 1000) / r.links) + 1;
+    const around = 2 * (width - 0.08 + depth - 0.08) + 0.2;
+    const links = count * around * (8 * 8) / 162;
+    steel += main + links;
+    bars.createTBody().append(
+      el('tr', {}, el('td', { class: 'text', textContent: name }), el('td', { textContent: `${r.bars} × ${r.diameter} mm` }), el('td', { textContent: length.toFixed(2) }), el('td', { textContent: `${count} × 8 mm at ${r.links}` }), el('td', { textContent: (main + links).toFixed(1) })),
+    );
+  }
+  const section = (title: string, table: HTMLTableElement, empty: string) => [el('h4', { textContent: title }), el('div', { class: 'table' }, table.tBodies[0]?.rows.length ? table : el('div', { class: 'empty', textContent: empty }))];
+  body.append(
+    el('p', { class: 'note', textContent: 'A first check, not a design: each beam is taken as simply supported between its ends under its own weight and the line load set in Properties; each column carries its own weight and its axial load. Set loads and reinforcement in Properties.' }),
+    ...section('Beams', beams, 'No beams in the model.'),
+    ...section('Columns', columns, 'No columns in the model.'),
+    ...section('Reinforcement', bars, 'No reinforcement set. Select a column, beam or wall foundation and give it bars in Properties.'),
+  );
+  foot.textContent = `${failing ? `${failing} beam${failing === 1 ? ' deflects' : 's deflect'} more than span/250. ` : ''}${steel ? `${steel.toFixed(0)} kg of reinforcement.` : ''}`;
 }

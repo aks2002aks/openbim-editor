@@ -183,6 +183,7 @@ export class Editor {
     putPhases(json: string): void;
     putRevisions(json: string): void;
     putSheets(json: string): void;
+    putSystems(json: string): void;
     putType(json: string): void;
     redo(): boolean;
     /**
@@ -197,6 +198,10 @@ export class Editor {
      * The whole model as triangles for the 3D view.
      */
     scene(): Scene;
+    /**
+     * `key` is "system", "load", "watts" or "rebar"; `json` is its value, or `null` to clear it.
+     */
+    setData(selection: string, key: string, json: string): void;
     setName(name: string): void;
     setOption(selection: string, option?: string | null): void;
     setPhase(selection: string, field: string, phase?: string | null): void;
@@ -395,11 +400,13 @@ export interface InitOutput {
     readonly editor_putPhases: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putRevisions: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putSheets: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_putSystems: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putType: (a: number, b: number, c: number, d: number) => void;
     readonly editor_redo: (a: number) => number;
     readonly editor_reset: (a: number) => void;
     readonly editor_roomBoundaryAt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_scene: (a: number) => number;
+    readonly editor_setData: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_setName: (a: number, b: number, c: number) => void;
     readonly editor_setOption: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_setPhase: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;

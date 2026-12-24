@@ -302,6 +302,15 @@ impl Editor {
     pub fn set_name(&mut self, name: &str) {
         self.inner.set_name(name);
     }
+    #[wasm_bindgen(js_name = putSystems)]
+    pub fn put_systems(&mut self, json: &str) -> Result<(), JsError> {
+        self.inner.put_systems(json).map_err(refused)
+    }
+    /// `key` is "system", "load", "watts" or "rebar"; `json` is its value, or `null` to clear it.
+    #[wasm_bindgen(js_name = setData)]
+    pub fn set_data(&mut self, selection: &str, key: &str, json: &str) -> Result<(), JsError> {
+        self.inner.set_data(&sels(selection)?, key, json).map_err(refused)
+    }
     #[wasm_bindgen(js_name = putFamily)]
     pub fn put_family(&mut self, json: &str) -> Result<(), JsError> {
         self.inner.put_family(json).map_err(refused)

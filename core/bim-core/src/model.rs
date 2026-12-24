@@ -504,6 +504,18 @@ pub struct Shaft {
     pub through: bool,
 }
 
+/// A building services system: the ducts, pipes, cable runs and equipment that work together.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct System {
+    pub id: String,
+    pub name: String,
+    /// "supply air", "return air", "exhaust air", "cold water", "hot water", "sanitary", "power" or "lighting".
+    pub kind: String,
+    /// What it is sized for: litres a second for air and water; volts for a circuit.
+    #[serde(default)]
+    pub design: f64,
+}
+
 /// A family the project made or loaded: a component built from boxes.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -801,6 +813,12 @@ pub struct Project {
     pub values: std::collections::BTreeMap<String, std::collections::BTreeMap<String, serde_json::Value>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub issues: Vec<Issue>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub systems: Vec<System>,
+    /// Engineering data by element id: "system" (a system's id), "load" (kN/m on a beam, kN on a column),
+    /// "watts" (an electrical load) and "rebar" (bars, their diameter and the spacing of the links).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub data: std::collections::BTreeMap<String, std::collections::BTreeMap<String, serde_json::Value>>,
     /// The project's own component families, beside the built-in ones.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub families: Vec<FamilyDef>,

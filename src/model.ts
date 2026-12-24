@@ -231,6 +231,15 @@ export interface Footing {
   materialId?: string;
 }
 
+/** A building services system: the ducts, pipes, cable runs and equipment that work together. */
+export interface System {
+  id: string;
+  name: string;
+  kind: string;
+  /** What it is sized for: litres a second for air and water; volts for a circuit. */
+  design: number;
+}
+
 /** A family the project made or loaded: a component built from boxes. */
 export interface FamilyDef {
   id: string;
@@ -441,6 +450,9 @@ export interface Project {
   details: Detail[];
   topos: Topo[];
   sheets: Sheet[];
+  systems?: System[];
+  /** Engineering data by element id: 'system', 'load', 'watts' and 'rebar'. */
+  data?: Record<string, { system?: string; load?: number; watts?: number; rebar?: { bars: number; diameter: number; links: number } }>;
   /** The project's own component families, beside the built-in ones. */
   families?: FamilyDef[];
   /** Design options, and the option each element is in, by element id. */
@@ -985,6 +997,19 @@ export class Store {
     const made = this.editor.addWallFoundations(this.picked);
     if (made) this.changed();
     return made;
+  }
+
+  /** Replace the services systems. Throws with the reason if they are not valid. */
+  putSystems(systems: System[]): void {
+    this.editor.putSystems(JSON.stringify(systems));
+    this.changed();
+  }
+
+  /** Set a piece of engineering data on everything selected; null clears it. Throws if it does not fit. */
+  setData(key: 'system' | 'load' | 'watts' | 'rebar', value: unknown): void {
+    if (!this.selection) return;
+    this.editor.setData(this.picked, key, JSON.stringify(value));
+    this.changed();
   }
 
   /** Add a family of the project's own, or replace the one with its id. Throws with the reason if it is not valid. */

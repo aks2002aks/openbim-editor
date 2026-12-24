@@ -78,11 +78,13 @@ export const editor_putParameters: (a: number, b: number, c: number, d: number) 
 export const editor_putPhases: (a: number, b: number, c: number, d: number) => void;
 export const editor_putRevisions: (a: number, b: number, c: number, d: number) => void;
 export const editor_putSheets: (a: number, b: number, c: number, d: number) => void;
+export const editor_putSystems: (a: number, b: number, c: number, d: number) => void;
 export const editor_putType: (a: number, b: number, c: number, d: number) => void;
 export const editor_redo: (a: number) => number;
 export const editor_reset: (a: number) => void;
 export const editor_roomBoundaryAt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_scene: (a: number) => number;
+export const editor_setData: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
 export const editor_setName: (a: number, b: number, c: number) => void;
 export const editor_setOption: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_setPhase: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
