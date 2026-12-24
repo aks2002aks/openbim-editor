@@ -1842,6 +1842,40 @@ function networkFlows(
   return flows;
 }
 
+/**
+ * The way from the source to each terminal of a network of runs: for each terminal, the runs passed in order.
+ * Empty when the runs make no network, as `networkFlows` has it. Exported for the checks.
+ */
+export function networkRuns(
+  members: { id: string; ax: number; ay: number; bx: number; by: number }[],
+  components: { family: string; x: number; y: number }[],
+): string[][] {
+  const terminals = components.filter((c) => !isSource(c));
+  if (!members.length || !terminals.length) return [];
+  const nodes: { x: number; y: number }[] = [];
+  const node = (x: number, y: number) => {
+    const at = nodes.findIndex((n) => Math.hypot(n.x - x, n.y - y) < 0.02);
+    return at >= 0 ? at : nodes.push({ x, y }) - 1;
+  };
+  const edges = members.map((m) => ({ id: m.id, a: node(m.ax, m.ay), b: node(m.bx, m.by) }));
+  const nearest = (x: number, y: number) => nodes.reduce((best, n, i) => (Math.hypot(n.x - x, n.y - y) < Math.hypot(nodes[best].x - x, nodes[best].y - y) ? i : best), 0);
+  const source = components.find(isSource);
+  const middle = { x: terminals.reduce((t, c) => t + c.x, 0) / terminals.length, y: terminals.reduce((t, c) => t + c.y, 0) / terminals.length };
+  const root = source ? nearest(source.x, source.y) : nodes.reduce((best, n, i) => (Math.hypot(n.x - middle.x, n.y - middle.y) > Math.hypot(nodes[best].x - middle.x, nodes[best].y - middle.y) ? i : best), 0);
+  // The way to every node, walking out from the root.
+  const way = new Map<number, string[]>([[root, []]]);
+  const walk = (at: number): void => {
+    for (const e of edges) {
+      const far = e.a === at ? e.b : e.b === at ? e.a : -1;
+      if (far < 0 || way.has(far)) continue;
+      way.set(far, [...(way.get(at) ?? []), e.id]);
+      walk(far);
+    }
+  };
+  walk(root);
+  return terminals.map((t) => way.get(nearest(t.x, t.y)) ?? []);
+}
+
 /** Systems: the services systems, what is on each, and whether its ducts, pipes or cable are big enough. */
 export function openSystems(store: Store, say: Say): void {
   const { body, foot } = dialog('Systems', true);
@@ -1897,6 +1931,8 @@ export function openSystems(store: Store, say: Say): void {
         // Friction along the runs: air or water at room temperature, in sheet steel duct or steel pipe.
         const [density, viscosity, roughness] = medium === 'air' ? [1.2, 1.5e-5, 0.00015] : [1000, 1.0e-6, 0.000045];
         let friction = 0;
+        // What each run loses, along it and at its fitting, to find the index run.
+        const lost = new Map<string, number>();
         for (const m of members) {
           const flow = carried.get(m.id) ?? system.design / 1000;
           const round = m.role === 'pipe' || m.role === 'conduit';
@@ -1907,7 +1943,9 @@ export function openSystems(store: Store, say: Say): void {
           const reynolds = (speed * across) / viscosity;
           if (reynolds > 1 && across > 0) {
             const factor = reynolds < 2300 ? 64 / reynolds : 0.25 / Math.log10(roughness / (3.7 * across) + 5.74 / reynolds ** 0.9) ** 2;
-            friction += ((factor * Math.hypot(m.bx - m.ax, m.by - m.ay, m.rise ?? 0)) / across) * ((density * speed * speed) / 2);
+            const drop = ((factor * Math.hypot(m.bx - m.ax, m.by - m.ay, m.rise ?? 0)) / across) * ((density * speed * speed) / 2);
+            friction += drop;
+            lost.set(m.id, drop);
           }
           if (speed > limit) {
             warnings++;
@@ -1929,10 +1967,21 @@ export function openSystems(store: Store, say: Say): void {
           const speed = area > 0 ? (carried.get(m.id) ?? system.design / 1000) / area : 0;
           const k = ({ Elbow: 0.3, Tee: 1.0, Cross: 1.5, Coupling: 0.05 } as Record<string, number>)[String(row[0])] ?? 0.5;
           atFittings += (k * density * speed * speed) / 2;
+          lost.set(m.id, (lost.get(m.id) ?? 0) + (k * density * speed * speed) / 2);
         });
         const pa = (v: number) => (v < 1000 ? `${v.toFixed(0)} Pa` : `${(v / 1000).toFixed(1)} kPa`);
         if (friction > 0) lines.push(`Pressure lost: ${pa(friction)} along its runs${atFittings > 0 ? ` and ${pa(atFittings)} at its fittings` : ''}, all added together`);
-        if (lines.length === (carried.size ? 1 : 0) + (friction > 0 ? 1 : 0)) lines.push(members.length && system.design ? `All within ${limit} m/s` : members.length ? 'Give a design flow to size it' : 'Nothing on it yet');
+        // The index run: the way from the source to a terminal that loses the most. The fan or pump must give that
+        // much; every other branch has pressure to spare, which its damper or valve takes up to balance the system.
+        const ways = carried.size ? networkRuns(members, components).map((ids) => ids.reduce((t, id) => t + (lost.get(id) ?? 0), 0)) : [];
+        if (ways.length > 1 && friction > 0) {
+          const index = Math.max(...ways);
+          const spare = ways.map((w) => index - w).filter((d) => d > 0.5);
+          lines.push(`Index run: ${pa(index)}, which the ${medium === 'air' ? 'fan' : 'pump'} must give`);
+          lines.push(spare.length ? `Balancing: ${spare.length} other branch${spare.length === 1 ? '' : 'es'} to throttle by ${pa(Math.min(...spare))}${spare.length > 1 ? ` to ${pa(Math.max(...spare))}` : ''}` : 'Balanced: every branch loses the same');
+        }
+        const notes = (carried.size ? 1 : 0) + (friction > 0 ? 1 : 0) + (carried.size && friction > 0 && components.filter((c) => !isSource(c)).length > 1 ? 2 : 0);
+        if (lines.length === notes) lines.push(members.length && system.design ? `All within ${limit} m/s` : members.length ? 'Give a design flow to size it' : 'Nothing on it yet');
       }
       const show = el('button', { textContent: 'Show', title: 'Select what is on this system', disabled: !ids.length });
       show.addEventListener('click', () => {

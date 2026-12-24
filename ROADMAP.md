@@ -114,7 +114,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Ducts | done | straight rectangular runs at a height, or flexible round ones, with fittings (elbow, tee, cross, and a transition where sizes change) where runs meet; diffuser, damper, fan and air handling unit families |
 | Pipes | done | straight round runs with a slope, with fittings where runs meet; plumbing fixtures, valve and pump families as components; pressure lost along a system's runs and at its fittings |
 | Cable trays, conduits, electrical equipment, devices, lighting | done | straight cable trays and conduits with fittings where they meet; panelboard, socket, switch and light families; circuits through Systems |
-| Systems, circuits, panel schedules, sizing and analysis | partial | named systems with elements assigned in Properties; flow shared among the terminals of a network and each run sized for what it feeds; pressure lost along the runs and at the fittings; circuit load, current, breaker and cable; no index-run or balancing calculation |
+| Systems, circuits, panel schedules, sizing and analysis | done | named systems with elements assigned in Properties; flow shared among the terminals of a network and each run sized for what it feeds; pressure lost along the runs and at the fittings; circuit load, current, breaker and cable; the index run that the fan or pump must overcome, and how far each other branch is throttled to balance |
 | Fabrication parts (LOD 400) | done | a Fabrication parts schedule cuts each duct, pipe, tray and conduit run into stock lengths with its cut piece and joints; a run can be cut into those lengths as runs of their own |
 
 ## Insert tab
