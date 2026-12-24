@@ -354,6 +354,11 @@ export function readCloud(bytes: Uint8Array, most: number): Float32Array;
 export function readDxf(text: string): Float64Array;
 
 /**
+ * The words written in a text DXF drawing, as JSON: where each starts, its height, its turn and what it says.
+ */
+export function readDxfText(text: string): string;
+
+/**
  * A scan's points, at most `most` of them: how many the file held, what was taken off their places (three
  * numbers), then six numbers a point: its place with z up, and its colour from 0 to 1 or -1 three times.
  */
@@ -532,6 +537,7 @@ export interface InitOutput {
     readonly planDxf: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly readCloud: (a: number, b: number, c: number, d: number) => void;
     readonly readDxf: (a: number, b: number, c: number) => void;
+    readonly readDxfText: (a: number, b: number, c: number) => void;
     readonly readPoints: (a: number, b: number, c: number, d: number) => void;
     readonly regularPolygon: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly roofTriangles: (a: number, b: number, c: number, d: number) => void;

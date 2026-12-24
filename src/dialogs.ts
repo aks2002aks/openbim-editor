@@ -1966,7 +1966,7 @@ export function openSystems(store: Store, say: Say): void {
   render();
 }
 
-/** Structural analysis: each beam as a simply supported span, each column under its load, and the reinforcement schedule. */
+/** Structural analysis: each beam as a span resting on, built in at, or cantilevering from its supports, each column under its load, and the reinforcement schedule. */
 export function openStructure(store: Store): void {
   const { body, foot } = dialog('Structural analysis', true);
   body.classList.add('stack');
@@ -1975,7 +1975,7 @@ export function openStructure(store: Store): void {
   // Stiffness by what the material is: steel, timber, or concrete and masonry.
   const modulus = (density: number) => (density > 7000 ? 200e9 : density < 1000 ? 11e9 : 30e9);
   const beams = el('table');
-  beams.createTHead().append(el('tr', {}, ...['Beam', 'Span (m)', 'Load (kN/m)', 'Moment (kNm)', 'Shear (kN)', 'Deflection (mm)', 'Limit L/250', ''].map((h, i) => el('th', { textContent: h, class: i ? '' : 'text' }))));
+  beams.createTHead().append(el('tr', {}, ...['Beam', 'Span (m)', 'Load (kN/m)', 'Moment (kNm)', 'Shear (kN)', 'Deflection (mm)', 'Limit (mm)', 'Supports', ''].map((h, i) => el('th', { textContent: h, class: i ? '' : 'text' }))));
   let failing = 0;
   for (const m of p.members.filter((x) => x.role === 'beam')) {
     const span = Math.hypot(m.bx - m.ax, m.by - m.ay);
@@ -1984,11 +1984,15 @@ export function openStructure(store: Store): void {
     const self = (density * m.width * m.depth * 9.81) / 1000; // kN/m
     const w = self + Number(p.data?.[m.id]?.load ?? 0);
     const inertia = (m.width * m.depth ** 3) / 12;
-    const deflection = ((5 * w * 1000 * span ** 4) / (384 * modulus(density) * inertia)) * 1000;
-    const limit = (span * 1000) / 250;
+    // How it is held decides the worst moment, shear and sag: resting on both ends wL²/8 and 5wL⁴/384EI; built in
+    // at both wL²/12 and wL⁴/384EI; a cantilever wL²/2, wL and wL⁴/8EI, and it may sag to a 180th of its length.
+    const held = String(p.data?.[m.id]?.supports ?? '');
+    const [kM, kV, kD, over, heldAs] = held === 'fixed' ? [1 / 12, 0.5, 1 / 384, 250, 'Fixed'] : held === 'cantilever' ? [0.5, 1, 1 / 8, 180, 'Cantilever'] : [1 / 8, 0.5, 5 / 384, 250, 'Pinned'];
+    const deflection = ((kD * w * 1000 * span ** 4) / (modulus(density) * inertia)) * 1000;
+    const limit = (span * 1000) / over;
     if (deflection > limit) failing++;
     beams.createTBody().append(
-      el('tr', {}, el('td', { class: 'text', textContent: store.label({ kind: 'member', id: m.id }) ?? 'Beam' }), el('td', { textContent: span.toFixed(2) }), el('td', { textContent: w.toFixed(2) }), el('td', { textContent: ((w * span * span) / 8).toFixed(1) }), el('td', { textContent: ((w * span) / 2).toFixed(1) }), el('td', { textContent: deflection.toFixed(1) }), el('td', { textContent: limit.toFixed(1) }), el('td', { class: 'text', textContent: deflection > limit ? 'Too flexible' : 'OK' })),
+      el('tr', {}, el('td', { class: 'text', textContent: store.label({ kind: 'member', id: m.id }) ?? 'Beam' }), el('td', { textContent: span.toFixed(2) }), el('td', { textContent: w.toFixed(2) }), el('td', { textContent: (kM * w * span * span).toFixed(1) }), el('td', { textContent: (kV * w * span).toFixed(1) }), el('td', { textContent: deflection.toFixed(1) }), el('td', { textContent: `${limit.toFixed(1)} (L/${over})` }), el('td', { class: 'text', textContent: heldAs }), el('td', { class: 'text', textContent: deflection > limit ? 'Too flexible' : 'OK' })),
     );
   }
   const columns = el('table');

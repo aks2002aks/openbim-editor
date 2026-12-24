@@ -973,6 +973,9 @@ impl Editor {
             // A railing that climbs; a band along a wall's face (a cornice, a skirting); the roof or floor a wall attaches to.
             "rise" => value.as_f64().is_some_and(|r| r.abs() <= 50.0),
             "sweep" => ["height", "size", "depth"].iter().all(|k| value.get(k).and_then(|n| n.as_f64()).is_some_and(|n| n >= 0.0)),
+            // A curtain wall's own mullion places along it, and how a beam is held at its ends.
+            "gridLines" => value.as_array().is_some_and(|a| a.len() <= 200 && a.iter().all(|n| n.as_f64().is_some_and(|x| x.is_finite() && x >= 0.0))),
+            "supports" => value.as_str().is_some_and(|k| ["fixed", "cantilever"].contains(&k)),
             "attachTo" => value.as_str().is_some_and(|id| self.project.slabs.iter().any(|s| s.id == id)),
             _ => return Err("That is not a kind of engineering data.".into()),
         };

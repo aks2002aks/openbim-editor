@@ -1743,6 +1743,23 @@ impl Project {
         out
     }
 
+    /// Where a curtain wall's upright mullions stand along it, both ends included: at the places given for
+    /// this wall, or failing those evenly at about its grid spacing.
+    pub fn curtain_lines(&self, wall: &Wall) -> Vec<f64> {
+        let length = wall.length();
+        let Some(grid) = wall.curtain else { return vec![] };
+        let mut own: Vec<f64> = self.data.get(&wall.id).and_then(|d| d.get("gridLines")).and_then(|v| v.as_array()).map(|a| a.iter().filter_map(serde_json::Value::as_f64).filter(|x| *x > 0.02 && *x < length - 0.02).collect()).unwrap_or_default();
+        if own.is_empty() {
+            return Wall::grid_lines(length, grid.u);
+        }
+        own.sort_by(f64::total_cmp);
+        own.dedup_by(|a, b| (*a - *b).abs() < 0.02);
+        let mut lines = vec![0.0];
+        lines.extend(own);
+        lines.push(length);
+        lines
+    }
+
     /// Whether a wall is set to run through at one of its ends: a butt join, the other wall stopping against it.
     fn runs_through(&self, wall: &Wall, at_b: bool) -> bool {
         let set = self.data.get(&wall.id).and_then(|d| d.get("butt")).and_then(|v| v.as_str()).unwrap_or("");

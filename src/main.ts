@@ -646,7 +646,7 @@ dxfInput.addEventListener('change', async () => {
 
 /** Show a DXF drawing's lines under the plan and on the ground in 3D. Returns a line about it. */
 function openDxf(text: string, fileName: string): string {
-  const { segments, entities } = readDxf(text);
+  const { segments, entities, texts } = readDxf(text);
   if (!segments.length) throw new Error('No lines, polylines, circles or arcs were found in its model space.');
   const positions = new Float32Array((segments.length / 2) * 3);
   for (let i = 0; i < segments.length / 2; i++) positions.set([segments[i * 2], 0, segments[i * 2 + 1]], i * 3);
@@ -655,9 +655,9 @@ function openDxf(text: string, fileName: string): string {
   const root = new THREE.Group();
   root.add(new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: 0x3f7fd6 })));
   view3d.setReferenceObject(root);
-  plan.setUnderlay(segments);
+  plan.setUnderlay(segments, texts);
   $<HTMLButtonElement>('clear-rvt').disabled = false;
-  return `${fileName} is shown under the plan: ${entities} drawing entities, ${segments.length / 4} line segments. It is not editable and is not saved with the project.`;
+  return `${fileName} is shown under the plan: ${entities} drawing entities, ${segments.length / 4} line segments${texts.length ? `, ${texts.length} pieces of text` : ''}. It is not editable and is not saved with the project.`;
 }
 $('open-opening-types').addEventListener('click', () => openOpeningTypes(store, status));
 $('open-visibility').addEventListener('click', () => openVisibility(view));
@@ -2456,6 +2456,10 @@ function wallProps(wall: Wall): HTMLElement[] {
       mmField('Vertical grid spacing', grid.u, 200, set('u')),
       mmField('Horizontal grid spacing', grid.v, 200, set('v')),
       mmField('Mullion width', grid.mullion, 10, set('mullion')),
+      textField('Own grid lines (mm from the start, with commas)', ((p.data?.[id] as { gridLines?: number[] } | undefined)?.gridLines ?? []).map((x) => Math.round(x * 1000)).join(', '), (v) => {
+        const lines = v.split(/[,;\s]+/).map((n) => Number(n) / 1000).filter((n) => Number.isFinite(n) && n > 0);
+        store.setData('gridLines', lines.length ? lines : null);
+      }),
       mmField('Mullion depth', wall.thickness, 20, (v) => edit((w) => (w.thickness = v))),
       mmField('Length', wallLength(wall), 10, (v) =>
         edit((w) => {
@@ -3184,7 +3188,7 @@ function renderProps(): void {
     const sel = store.selection;
     const data = store.project.data?.[sel.id] ?? {};
     const item = findElement(store.project, sel) as { role?: string; family?: string } | undefined;
-    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex', value: unknown) => {
+    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports', value: unknown) => {
       try {
         store.setData(key, value);
       } catch (err) {
@@ -3298,6 +3302,7 @@ function renderProps(): void {
     if (sel.kind === 'member' && item?.role === 'brace') extra.push(mmField('Rise from foot to head', (item as Member).rise, -50000, (v) => store.change(sel, (m) => ((m as Member).rise = v))));
     if (structural) {
       extra.push(numField(sel.kind === 'column' ? 'Axial load (kN)' : 'Line load (kN/m)', data.load ?? 0, 0, 100000, (v) => set('load', v)));
+      if (sel.kind === 'member' && item?.role === 'beam') extra.push(selectField('Supports', [['', 'Resting on both ends (pinned)'], ['fixed', 'Built in at both ends (fixed)'], ['cantilever', 'Built in at its start, free at its end']], data.supports ?? '', (v) => set('supports', v || null)));
       const rebar = data.rebar;
       extra.push(
         checkField('Reinforced', !!rebar, (v) => set('rebar', v ? { bars: 4, diameter: 16, links: 150 } : null)),

@@ -138,9 +138,17 @@ export function stairSteps(length: number, rise: number): { count: number; going
  * numbers each, three corners of (plan x, height above the eaves, plan y).
  */
 /** The line work of a text DXF drawing: its segments for an underlay, and how many drawing entities they came from. Throws if it is not a DXF. */
-export function readDxfLines(text: string): { segments: Float32Array; entities: number } {
+export interface DxfLabel {
+  x: number;
+  y: number;
+  height: number;
+  angle: number;
+  text: string;
+}
+
+export function readDxfLines(text: string): { segments: Float32Array; entities: number; texts: DxfLabel[] } {
   const out = wasm.readDxf(text);
-  return { entities: out[0] ?? 0, segments: Float32Array.from(out.subarray(1)) };
+  return { entities: out[0] ?? 0, segments: Float32Array.from(out.subarray(1)), texts: JSON.parse(wasm.readDxfText(text)) as DxfLabel[] };
 }
 
 export function roofTriangles(boundary: Point[], pitchDegrees: number): Float64Array {

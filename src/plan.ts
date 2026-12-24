@@ -74,6 +74,8 @@ export class PlanView {
   private poly: Point[] = [];
   /** Edges of a reference model, four numbers a segment (x1, y1, x2, y2), or null. */
   private underlay: Float32Array | null = null;
+  /** The words of a drawing shown under the plan. */
+  private underlayText: { x: number; y: number; height: number; angle: number; text: string }[] = [];
   private drag: Drag | null = null;
   /** Set when a press landed on the selected area: a click without a drag picks the next area under it. */
   private cycle: Point | null = null;
@@ -148,8 +150,9 @@ export class PlanView {
   }
 
   /** Show (or with null, remove) a reference model's edges under the plan, and zoom to them. */
-  setUnderlay(segments: Float32Array | null): void {
+  setUnderlay(segments: Float32Array | null, texts: { x: number; y: number; height: number; angle: number; text: string }[] = []): void {
     this.underlay = segments;
+    this.underlayText = segments ? texts : [];
     if (segments && segments.length) return this.fit();
     this.draw();
   }
@@ -662,6 +665,21 @@ export class PlanView {
       ctx.strokeStyle = css('--reference');
       ctx.lineWidth = 1;
       ctx.stroke();
+      // The drawing's own words, at their size; those too small to read are left out.
+      ctx.fillStyle = css('--reference');
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      for (const t of this.underlayText) {
+        const size = (t.height || 0.2) * this.scale;
+        if (size < 4) continue;
+        const [x, y] = this.toScreen(t.x, t.y);
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate((-t.angle * Math.PI) / 180);
+        ctx.font = `${Math.min(size, 200)}px system-ui, sans-serif`;
+        ctx.fillText(t.text, 0, 0);
+        ctx.restore();
+      }
     }
 
     // Nothing is shown as selected on a sheet.

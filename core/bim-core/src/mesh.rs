@@ -344,7 +344,7 @@ pub fn scene(project: &Project) -> Scene {
             b.item(start, Kind::Wall, &wall.id, &wall.level_id, if grid.solid { "wall" } else { "glass" }, grid.solid);
             let start = b.mark();
             let m = grid.mullion / 2.0;
-            for x in Wall::grid_lines(length, grid.u) {
+            for x in p.curtain_lines(wall) {
                 // A mullion stops at an opening it would cross, and carries on above it.
                 match gaps.iter().find(|g| x > g.0 + 1e-6 && x < g.1 - 1e-6) {
                     Some(g) => {
@@ -1269,6 +1269,15 @@ mod tests {
         assert!((span(&of("r")[0], 1).1 - (1.0 + 1.0 + 1.5)).abs() < 0.02, "{:?}", span(&of("r")[0], 1));
         // A channel is three plates, a tube four.
         assert_eq!((of("c")[0].len() / 108, of("t")[0].len() / 108), (3, 4));
+    }
+
+    #[test]
+    fn a_curtain_wall_takes_grid_lines_of_your_own() {
+        let even = crate::parse::parse_project(&format!(r#"{{{LEVEL},"walls":[{{"id":"c","levelId":"l","ax":0,"ay":0,"bx":6,"by":0,"thickness":0.1,"height":3,"curtain":{{"u":1.5,"v":3,"mullion":0.05}}}}]}}"#)).unwrap();
+        assert_eq!(even.curtain_lines(&even.walls[0]), vec![0.0, 1.5, 3.0, 4.5, 6.0]);
+        let own = crate::parse::parse_project(&format!(r#"{{{LEVEL},"walls":[{{"id":"c","levelId":"l","ax":0,"ay":0,"bx":6,"by":0,"thickness":0.1,"height":3,"curtain":{{"u":1.5,"v":3,"mullion":0.05}}}}],"data":{{"c":{{"gridLines":[4,1,1.005,9]}}}}}}"#)).unwrap();
+        // Sorted, a doubled line dropped, and one beyond the wall left out.
+        assert_eq!(own.curtain_lines(&own.walls[0]), vec![0.0, 1.0, 4.0, 6.0]);
     }
 
     #[test]

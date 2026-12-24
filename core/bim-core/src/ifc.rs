@@ -202,7 +202,7 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
                 // A curtain wall: one sheet of glass and its mullions, as one element.
                 let pane = w.rectangle(length / 2.0, 0.0, length, 0.024);
                 let mut solids = vec![w.extrude(&pane, wall.height, None)];
-                for x in crate::model::Wall::grid_lines(length, grid.u) {
+                for x in project.curtain_lines(wall) {
                     let post = w.rectangle(x, 0.0, grid.mullion, t);
                     solids.push(w.extrude(&post, wall.height, None));
                 }

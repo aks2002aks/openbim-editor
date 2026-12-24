@@ -10,6 +10,45 @@
 pub struct Drawing {
     pub segments: Vec<f64>,
     pub entities: usize,
+    /// The drawing's own words: where each starts (metres, y down), its height, its turn in degrees, and what it says.
+    pub texts: Vec<Label>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Label {
+    pub x: f64,
+    pub y: f64,
+    pub height: f64,
+    pub angle: f64,
+    pub text: String,
+}
+
+/// A paragraph text's words without its formatting codes: font and height changes go, a paragraph break is a space.
+fn plain(text: &str) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '{' | '}' => {}
+            '\\' => match chars.next() {
+                Some('P' | 'N' | 'X') => out.push(' '),
+                Some('\\') => out.push('\\'),
+                Some('{') => out.push('{'),
+                Some('}') => out.push('}'),
+                // A code with a value runs to its semicolon; one without is a single letter.
+                Some('f' | 'F' | 'H' | 'h' | 'W' | 'w' | 'Q' | 'q' | 'T' | 't' | 'C' | 'c' | 'A' | 'a' | 'p' | 'S' | 's') => {
+                    for d in chars.by_ref() {
+                        if d == ';' {
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            },
+            _ => out.push(c),
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Metres to a drawing unit, by the file's `$INSUNITS` code. A drawing that does not say is taken as millimetres.
@@ -41,7 +80,7 @@ pub fn read_dxf(text: &str) -> Result<Drawing, String> {
         .and_then(|i| pairs.get(i + 1))
         .map_or(0.001, |&(_, value)| unit(value.parse().unwrap_or(0)));
 
-    let mut out = Drawing { segments: vec![], entities: 0 };
+    let mut out = Drawing { segments: vec![], entities: 0, texts: vec![] };
     let path = |points: &[(f64, f64)], closed: bool, segment: &mut dyn FnMut((f64, f64), (f64, f64))| {
         for w in points.windows(2) {
             segment(w[0], w[1]);
@@ -161,6 +200,32 @@ pub fn read_dxf(text: &str) -> Result<Drawing, String> {
         out.segments.extend([l[0] * scale, -l[1] * scale, l[2] * scale, -l[3] * scale]);
     }
     out.entities = entities;
+    // The words written in the drawing itself (not those inside blocks).
+    let mut i = start.map_or(pairs.len(), |s| s + 1);
+    while i < pairs.len() {
+        let (code, kind) = pairs[i];
+        if code != 0 {
+            i += 1;
+            continue;
+        }
+        if kind == "ENDSEC" {
+            break;
+        }
+        let end = pairs[i + 1..].iter().position(|&(c, _)| c == 0).map_or(pairs.len(), |n| i + 1 + n);
+        if kind == "TEXT" || kind == "MTEXT" {
+            let values = &pairs[i + 1..end];
+            let get = |wanted: i64| values.iter().find(|&&(c, _)| c == wanted).and_then(|&(_, v)| v.parse::<f64>().ok()).unwrap_or(0.0);
+            // A long paragraph is given in pieces: those under code 3 first, then the last under code 1.
+            let words: String = values.iter().filter(|&&(c, _)| c == 3).chain(values.iter().filter(|&&(c, _)| c == 1)).map(|&(_, v)| v).collect();
+            let text = if kind == "MTEXT" { plain(&words) } else { words.trim().to_string() };
+            let label = Label { x: get(10) * scale, y: -get(20) * scale, height: get(40) * scale, angle: get(50), text };
+            if !label.text.is_empty() && out.texts.len() < 20_000 && [label.x, label.y, label.height, label.angle].iter().all(|n| n.is_finite()) {
+                out.texts.push(label);
+                out.entities += 1;
+            }
+        }
+        i = end;
+    }
     // A number that is not finite would poison the whole underlay: such a drawing has nothing usable.
     if out.segments.iter().any(|n| !n.is_finite()) {
         out.segments.clear();
@@ -171,6 +236,17 @@ pub fn read_dxf(text: &str) -> Result<Drawing, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_words_in_a_drawing_are_read_where_they_stand() {
+        let text = dxf(Some(6), &["0\nTEXT\n10\n2\n20\n3\n40\n0.25\n50\n90\n1\nKitchen", "0\nMTEXT\n10\n5\n20\n1\n40\n0.2\n3\n{\\fArial|b1;Living\n1\nroom}\\P24m2", "0\nLINE\n10\n0\n20\n0\n11\n1\n21\n0"]);
+        let drawing = read_dxf(&text).unwrap();
+        assert_eq!(drawing.texts.len(), 2);
+        assert_eq!(drawing.texts[0], Label { x: 2.0, y: -3.0, height: 0.25, angle: 90.0, text: "Kitchen".into() });
+        // The helper splits on spaces, so the pieces here have none: the two pieces join, and the paragraph break is a space.
+        assert_eq!(drawing.texts[1].text, "Livingroom 24m2");
+        assert_eq!((drawing.segments.len(), drawing.entities), (4, 3));
+    }
 
     fn dxf(units: Option<i64>, entities: &[&str]) -> String {
         let mut lines: Vec<String> = vec![];
@@ -222,7 +298,8 @@ mod tests {
         assert!(read_dxf("hello").is_err());
         assert!(read_dxf("").is_err());
         let empty = read_dxf(&dxf(None, &["0 TEXT 1 Hello"])).unwrap();
-        assert_eq!((empty.entities, empty.segments.len()), (0, 0));
+        // Its one piece of text is read, and it has no lines.
+        assert_eq!((empty.entities, empty.segments.len(), empty.texts.len()), (1, 0, 1));
     }
 
     #[test]

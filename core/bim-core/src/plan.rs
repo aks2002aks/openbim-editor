@@ -170,7 +170,7 @@ impl Project {
         for w in &walls {
             let (a, b) = body(w);
             let pattern = self.element_material(&Sel::new(Kind::Wall, &w.id)).map_or("solid", |m| m.cut_pattern.as_str());
-            let ticks = w.curtain.map_or(vec![], |c| Wall::grid_lines(w.length(), c.u));
+            let ticks = self.curtain_lines(w);
             let pattern = if w.curtain.is_some() { "none" } else { pattern };
             // A mitred wall is drawn by its corners, so that the corner comes to a point at any angle.
             let outline = if self.wall_mitres(w).iter().any(Option::is_some) || self.wall_end_cuts(w).iter().any(Option::is_some) {

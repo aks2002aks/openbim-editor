@@ -781,6 +781,13 @@ pub fn read_cloud(bytes: &[u8], most: usize) -> Result<Vec<f32>, JsError> {
     Ok(out)
 }
 
+/// The words written in a text DXF drawing, as JSON: where each starts, its height, its turn and what it says.
+#[wasm_bindgen(js_name = readDxfText)]
+pub fn read_dxf_text(text: &str) -> Result<String, JsError> {
+    let drawing = bim_core::dxf::read_dxf(text).map_err(|e| JsError::new(&e))?;
+    serde_json::to_string(&drawing.texts).map_err(|e| JsError::new(&e.to_string()))
+}
+
 /// The line work of a text DXF drawing, for an underlay: the number of drawing entities read, then four
 /// numbers a segment (x1, y1, x2, y2) in metres with y down the screen.
 #[wasm_bindgen(js_name = readDxf)]
