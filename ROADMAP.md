@@ -105,7 +105,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Steel connections, plates, bolts, welds, cuts | partial | an end plate (bolted, or welded all round) or a fin plate with its bolts at either end of a beam or brace, and a base plate with anchors under a column, built in 3D, listed in a Steel connections schedule and exported to IFC as plates; no cuts or copes |
-| Precast segmentation and shop drawings | partial | a wall can be cast in panels no wider than a width given: joints and lifting inserts show in 3D and a Precast panels schedule lists each panel's size, weight and inserts; no shop drawings or panel-by-panel editing |
+| Precast segmentation and shop drawings | done | a wall can be cast in panels no wider than a width given: joints and lifting inserts show in 3D, a Precast panels schedule lists each panel's size, weight and inserts, and a shop drawing of each panel (its size, the openings cast into it, its inserts and its weight) can be looked over and saved as SVG; panels are of equal width, and reinforcement is not drawn on them |
 
 ## Systems tab (MEP)
 

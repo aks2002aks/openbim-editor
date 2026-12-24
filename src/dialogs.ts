@@ -2354,3 +2354,76 @@ export function openShortcuts(shortcuts: Record<string, string>, tools: [string,
   }
   render();
 }
+
+/**
+ * A precast wall's panels as shop drawings: each panel seen from its face, with its size, the openings cast
+ * into it, its two lifting inserts and its weight. Exported for the checks.
+ */
+export function precastPanels(p: Project, wallId: string): { mark: string; from: number; width: number; height: number; thickness: number; weight: number; openings: { x: number; y: number; width: number; height: number }[]; inserts: number[] }[] {
+  const wall = p.walls.find((w) => w.id === wallId);
+  const most = Number(p.data?.[wallId]?.precast ?? 0);
+  if (!wall || most < 0.3) return [];
+  const length = Math.hypot(wall.bx - wall.ax, wall.by - wall.ay);
+  const count = Math.max(1, Math.ceil(length / most - 1e-9));
+  const number = p.walls.filter((w) => p.data?.[w.id]?.precast !== undefined).findIndex((w) => w.id === wallId) + 1;
+  return [...Array(count).keys()].map((i) => {
+    const [from, to] = [(length * i) / count, (length * (i + 1)) / count];
+    // The part of each door and window that falls in this panel.
+    const openings = p.openings
+      .filter((o) => o.wallId === wallId)
+      .map((o) => ({ x0: Math.max(from, o.offset - o.width / 2), x1: Math.min(to, o.offset + o.width / 2), y: o.sill, height: Math.min(o.height, wall.height - o.sill) }))
+      .filter((o) => o.x1 - o.x0 > 0.01 && o.height > 0.01)
+      .map((o) => ({ x: o.x0 - from, y: o.y, width: o.x1 - o.x0, height: o.height }));
+    const holes = openings.reduce((t, o) => t + o.width * o.height, 0);
+    const width = to - from;
+    return { mark: `P${number}.${i + 1}`, from, width, height: wall.height, thickness: wall.thickness, weight: Math.round(Math.max(0, width * wall.height - holes) * wall.thickness * 2400), openings, inserts: [width * 0.2, width * 0.8] };
+  });
+}
+
+/** One panel's shop drawing as an SVG picture, drawn at a fixed number of pixels to the metre. */
+function panelSvg(panel: ReturnType<typeof precastPanels>[number], text: (metres: number) => string): string {
+  const k = 60;
+  const [pad, w, h] = [70, panel.width * k, panel.height * k];
+  const y = (up: number) => pad + h - up * k;
+  const dim = (x1: number, y1: number, x2: number, y2: number, label: string, upright: boolean) =>
+    `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#444" stroke-width="1"/>` +
+    `<text x="${(x1 + x2) / 2}" y="${(y1 + y2) / 2}" font-size="12" text-anchor="middle" ${upright ? `transform="rotate(-90 ${(x1 + x2) / 2 - 6} ${(y1 + y2) / 2})" dx="-6"` : 'dy="-5"'} fill="#222">${label}</text>`;
+  const parts = [
+    `<rect x="${pad}" y="${pad}" width="${w}" height="${h}" fill="#eef0f4" stroke="#111" stroke-width="2"/>`,
+    ...panel.openings.map((o) => `<rect x="${pad + o.x * k}" y="${y(o.y + o.height)}" width="${o.width * k}" height="${o.height * k}" fill="#fff" stroke="#111" stroke-width="1.5"/><text x="${pad + (o.x + o.width / 2) * k}" y="${y(o.y + o.height / 2)}" font-size="11" text-anchor="middle" fill="#444">${text(o.width)} × ${text(o.height)}</text>`),
+    ...panel.inserts.map((x) => `<path d="M${pad + x * k - 6} ${pad} v-10 h12 v10" fill="none" stroke="#b0452f" stroke-width="2"/><text x="${pad + x * k}" y="${pad - 16}" font-size="10" text-anchor="middle" fill="#b0452f">${text(x)}</text>`),
+    dim(pad, pad + h + 28, pad + w, pad + h + 28, text(panel.width), false),
+    dim(pad - 28, pad, pad - 28, pad + h, text(panel.height), true),
+    `<text x="${pad}" y="${pad + h + 54}" font-size="12" fill="#222">${panel.mark}: ${text(panel.thickness)} thick, ${panel.weight} kg, 2 lifting inserts</text>`,
+  ];
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Math.max(w + pad * 2, 460)} ${h + pad * 2}" width="${Math.max(w + pad * 2, 460)}" height="${h + pad * 2}" style="width:${Math.max(w + pad * 2, 460)}px;height:${h + pad * 2}px;flex:none;fill:none;stroke:none" font-family="system-ui, sans-serif">${parts.join('')}</svg>`;
+}
+
+/** Shop drawings for a precast wall: every panel drawn with its sizes, to look over and to save as SVG files. */
+export function openShopDrawings(store: Store, wallId: string, text: (metres: number) => string, say: Say): void {
+  const { body, foot } = dialog('Precast shop drawings', true);
+  body.classList.add('stack');
+  const panels = precastPanels(store.project, wallId);
+  if (!panels.length) return void body.append(el('div', { class: 'empty', textContent: 'This wall is not cast in panels: tick "Precast, in panels" in its Properties.' }));
+  body.append(el('p', { class: 'note', textContent: `${panels.length} panel${panels.length === 1 ? '' : 's'}, each seen from its face: its size, the openings cast into it, where its two lifting inserts sit from its left edge, and its weight as concrete at 2400 kg/m³. Reinforcement and cast-in fixings are not drawn.` }));
+  const drawings = panels.map((panel) => panelSvg(panel, text));
+  for (const svg of drawings) {
+    const holder = el('div');
+    holder.style.overflow = 'auto';
+    holder.style.flex = 'none';
+    holder.innerHTML = svg;
+    body.append(holder);
+  }
+  const save = el('button', { textContent: 'Save as SVG files' });
+  save.addEventListener('click', () => {
+    panels.forEach((panel, i) => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([drawings[i]], { type: 'image/svg+xml' }));
+      a.download = `${panel.mark}.svg`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+    say(`Saved ${panels.length} shop drawing${panels.length === 1 ? '' : 's'} as SVG.`);
+  });
+  foot.prepend(save);
+}

@@ -36,7 +36,7 @@ import {
   wallLength,
   wallType,
 } from './model';
-import { openWorksharing, openEnergy, openScriptConsole, openViewProperties, openStructure, openSystems, openFamilies, openViewTemplates, openSelectionFilter, openShortcuts, openWarnings, openNotes, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
+import { openShopDrawings, openWorksharing, openEnergy, openScriptConsole, openViewProperties, openStructure, openSystems, openFamilies, openViewTemplates, openSelectionFilter, openShortcuts, openWarnings, openNotes, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
 import { LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
 import { importIfc, readIfc } from './ifc-link';
 import { openGraph, readGraph, runGraph } from './graph';
@@ -3405,7 +3405,7 @@ function renderProps(): void {
     if (sel.kind === 'wall') {
       extra.push(
         checkField('Precast, in panels', data.precast !== undefined, (v) => set('precast', v ? 3 : null)),
-        ...(data.precast !== undefined ? [mmField('Panel width at most', data.precast, 300, (v) => set('precast', Math.min(v, 12)))] : []),
+        ...(data.precast !== undefined ? [mmField('Panel width at most', data.precast, 300, (v) => set('precast', Math.min(v, 12))), linkButton('Shop drawings of its panels', () => openShopDrawings(store, sel.id, lengthWithUnit, status))] : []),
       );
     }
     if (sel.kind === 'member' && item?.role === 'brace') extra.push(mmField('Rise from foot to head', (item as Member).rise, -50000, (v) => store.change(sel, (m) => ((m as Member).rise = v))));
