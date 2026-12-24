@@ -163,9 +163,10 @@ pub fn triangulate_with_holes(outer: &[Point], holes: &[Vec<Point>]) -> (Vec<Poi
 struct Builder<'a> {
     project: &'a Project,
     scene: Scene,
-    /// For the wall being built: where along it each end is cut on a slant to mitre with the wall it meets, as
-    /// (the end's place along the wall, how far the interior face runs past it; the exterior face stops as far short).
-    skew: [Option<(f64, f64)>; 2],
+    /// For the wall being built: where along it each end is cut on a slant to meet the walls it joins, as (the
+    /// end's place along the wall, how far past it the exterior face stops, how far past it the interior face
+    /// stops). The wall's middle line stops at the end itself.
+    skew: [Option<(f64, f64, f64, bool)>; 2],
 }
 
 impl Builder<'_> {
@@ -250,7 +251,15 @@ impl Builder<'_> {
             let w = |x: f64, y: f64, side: f64| {
                 let across = if side < 0.0 { band.0 } else { band.1 };
                 // A mitred end: each face stops where it meets the other wall's.
-                let x = x + skew.iter().flatten().find(|(end, _)| (x - end).abs() < 1e-9).map_or(0.0, |(_, k)| across * k);
+                let x = x + skew.iter().flatten().find(|(end, _, _, _)| (x - end).abs() < 1e-9).map_or(0.0, |(_, outer, inner, pointed)| {
+                    // An end that comes to a point stops on the middle line at the end itself; any other runs
+                    // straight from where one face stops to where the other does.
+                    if *pointed {
+                        if across < 0.0 { -across * outer } else { across * inner }
+                    } else {
+                        outer + (inner - outer) * (across + 1.0) / 2.0
+                    }
+                });
                 f.world(x, y, across * at(y))
             };
             let (z0, z1) = (-1.0, 1.0);
@@ -440,12 +449,22 @@ pub fn scene(project: &Project) -> Scene {
         // where it meets the other wall's face, instead of the two walls overlapping in a square.
         let mitres = p.wall_mitres(wall);
         b.skew = [None, None];
+        // Where three or more walls meet, each is cut back from the point on both its faces.
+        let node_cuts = p.wall_end_cuts(wall);
         if let Some(k) = mitres[0] {
-            (lead, b.skew[0]) = (0.0, Some((0.0, k)));
+            (lead, b.skew[0]) = (0.0, Some((0.0, -k, k, false)));
         }
         if let Some(k) = mitres[1] {
-            (tail, b.skew[1]) = (0.0, Some((length, k)));
+            (tail, b.skew[1]) = (0.0, Some((length, -k, k, false)));
         }
+        if let Some((outer, inner, pointed)) = node_cuts[0] {
+            (lead, b.skew[0]) = (0.0, Some((0.0, outer, inner, pointed)));
+        }
+        if let Some((outer, inner, pointed)) = node_cuts[1] {
+            (tail, b.skew[1]) = (0.0, Some((length, outer, inner, pointed)));
+        }
+        // Such an end comes to a point on the wall's middle line, so the wall is built as two halves there.
+        let pointed = node_cuts.iter().flatten().any(|c| c.2);
         // A wall of a layered type is built layer by layer, each in its own material, from the exterior face in.
         // A painted wall is one body in its paint.
         let layers = p.assembly("wall", wall.type_id.as_deref()).filter(|t| t.layers.len() > 1 && wall.material_id.is_none());
@@ -462,6 +481,7 @@ pub fn scene(project: &Project) -> Scene {
                     })
                     .collect()
             }
+            None if pointed => vec![((-1.0, 0.0), None), ((0.0, 1.0), None)],
             None => vec![((-1.0, 1.0), None)],
         };
         let mut fills = vec![];
@@ -1249,6 +1269,29 @@ mod tests {
         assert!((span(&of("r")[0], 1).1 - (1.0 + 1.0 + 1.5)).abs() < 0.02, "{:?}", span(&of("r")[0], 1));
         // A channel is three plates, a tube four.
         assert_eq!((of("c")[0].len() / 108, of("t")[0].len() / 108), (3, 4));
+    }
+
+    #[test]
+    fn three_walls_meeting_at_a_point_close_on_it_without_overlapping() {
+        // A T: two walls in one line and a third meeting them square. Then a Y of three at 120 degrees.
+        let walls = |list: &[(f64, f64, f64, f64)]| {
+            let json: Vec<String> = list.iter().enumerate().map(|(i, w)| format!(r#"{{"id":"w{i}","levelId":"l","ax":{},"ay":{},"bx":{},"by":{},"thickness":0.2,"height":3,"unjoined":"a"}}"#, w.0, w.1, w.2, w.3)).collect();
+            build(&format!(r#"{{{LEVEL},"walls":[{}]}}"#, json.join(",")))
+        };
+        let volume = |s: &Scene| {
+            s.positions.chunks_exact(9).map(|t| f64::from(t[0] * (t[4] * t[8] - t[5] * t[7]) - t[1] * (t[3] * t[8] - t[5] * t[6]) + t[2] * (t[3] * t[7] - t[4] * t[6])) / 6.0).sum::<f64>().abs()
+        };
+        // Each wall starts free, four metres from the point, and stops square there (its start is set not to join).
+        let t = walls(&[(-4.0, 0.0, 0.0, 0.0), (4.0, 0.0, 0.0, 0.0), (0.0, 4.0, 0.0, 0.0)]);
+        // The two in line are whole to the point; the third stops at their face: 4 + 4 + 3.9 metres of wall, once.
+        assert!((volume(&t) - (4.0 + 4.0 + 3.9) * 0.2 * 3.0).abs() < 1e-3, "{}", volume(&t));
+        let r = 4.0;
+        let (c, s3) = (0.5, 3f64.sqrt() / 2.0);
+        let y = walls(&[(r, 0.0, 0.0, 0.0), (-r * c, r * s3, 0.0, 0.0), (-r * c, -r * s3, 0.0, 0.0)]);
+        // Three walls of 4 m each, less nothing and with no overlap: each a body 4 m long whose end comes to a
+        // point, which adds the little triangle between its faces' ends and the point back again.
+        let each = 4.0 * 0.2 - 0.1 * (0.1 / 3f64.sqrt());
+        assert!((volume(&y) - 3.0 * each * 3.0).abs() < 1e-3, "{} against {}", volume(&y), 3.0 * each * 3.0);
     }
 
     #[test]

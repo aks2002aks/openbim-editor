@@ -1650,34 +1650,97 @@ impl Project {
     /// at, seen with this wall's body lying behind the corner. None where the end is free, marked as not
     /// joining, met by more than one wall, or by one nearly in line with it.
     fn wall_meets(&self, wall: &Wall, at_b: bool) -> Option<(&Wall, bool, f64, f64)> {
+        let all = self.wall_node(wall, at_b);
+        match all.as_slice() {
+            [one] if one.2.abs() >= 0.17 => Some(*one),
+            _ => None,
+        }
+    }
+
+    /// Every other wall that ends at an end of a straight wall and joins it there: each with which of its
+    /// ends that is, and the sine and cosine of the angle it leaves at, seen with this wall's body behind
+    /// the point. Empty where the end is free or marked as not joining.
+    fn wall_node(&self, wall: &Wall, at_b: bool) -> Vec<(&Wall, bool, f64, f64)> {
         if wall.curtain.is_some() || wall.slant.is_some() || wall.bulge.is_some() || wall.length() < 0.001 {
-            return None;
+            return vec![];
         }
         if matches!((wall.unjoined.as_deref(), at_b), (Some("both"), _) | (Some("a"), false) | (Some("b"), true)) {
-            return None;
+            return vec![];
         }
         let (cax, cay, cbx, cby) = crate::geometry::wall_centre(wall);
         let (here, back) = if at_b { (Point::new(cbx, cby), Point::new(cax, cay)) } else { (Point::new(cax, cay), Point::new(cbx, cby)) };
-        let mut met = self.walls.iter().filter(|o| o.id != wall.id && o.level_id == wall.level_id).filter_map(|o| {
-            let (oax, oay, obx, oby) = crate::geometry::wall_centre(o);
-            let (a, z) = (Point::new(oax, oay), Point::new(obx, oby));
-            if a.distance(here) < 0.002 {
-                Some((o, false, a, z, !matches!(o.unjoined.as_deref(), Some("a" | "both"))))
-            } else if z.distance(here) < 0.002 {
-                Some((o, true, z, a, !matches!(o.unjoined.as_deref(), Some("b" | "both"))))
-            } else {
-                None
-            }
-        });
-        let (other, other_at_b, end, far, joins) = met.next()?;
-        if met.next().is_some() || !joins || other.bulge.is_some() || other.curtain.is_some() || other.slant.is_some() || end.distance(far) < 0.01 {
-            return None;
-        }
         let l = here.distance(back);
         let (ux, uy) = ((here.x - back.x) / l, (here.y - back.y) / l);
-        let (vx, vy) = ((far.x - end.x) / end.distance(far), (far.y - end.y) / end.distance(far));
-        let (cos, sin) = (vx * ux + vy * uy, -vx * uy + vy * ux);
-        (sin.abs() >= 0.17).then_some((other, other_at_b, sin, cos))
+        self.walls
+            .iter()
+            .filter(|o| o.id != wall.id && o.level_id == wall.level_id && o.bulge.is_none() && o.curtain.is_none() && o.slant.is_none())
+            .filter_map(|o| {
+                let (oax, oay, obx, oby) = crate::geometry::wall_centre(o);
+                let (a, z) = (Point::new(oax, oay), Point::new(obx, oby));
+                let (other_at_b, end, far, joins) = if a.distance(here) < 0.002 {
+                    (false, a, z, !matches!(o.unjoined.as_deref(), Some("a" | "both")))
+                } else if z.distance(here) < 0.002 {
+                    (true, z, a, !matches!(o.unjoined.as_deref(), Some("b" | "both")))
+                } else {
+                    return None;
+                };
+                if !joins || end.distance(far) < 0.01 {
+                    return None;
+                }
+                let (vx, vy) = ((far.x - end.x) / end.distance(far), (far.y - end.y) / end.distance(far));
+                Some((o, other_at_b, -vx * uy + vy * ux, vx * ux + vy * uy))
+            })
+            .collect()
+    }
+
+    /// Where three or more walls meet at a point, how each end of a wall is cut so that they meet there
+    /// without overlapping: for its start and its end, how far along the wall its exterior face and its
+    /// interior face stop from the point, and whether its middle line runs on to the point itself. A wall that
+    /// carries straight on through the point is left square at it. None at any other end.
+    pub fn wall_end_cuts(&self, wall: &Wall) -> [Option<(f64, f64, bool)>; 2] {
+        let half = wall.thickness / 2.0;
+        let cut = |at_b: bool| -> Option<(f64, f64, bool)> {
+            let node = self.wall_node(wall, at_b);
+            if node.len() < 2 {
+                return None;
+            }
+            // One that carries straight on: the two are one run through the point.
+            if node.iter().any(|n| n.2.abs() < 0.17 && n.3 > 0.0) {
+                return Some((0.0, 0.0, false));
+            }
+            // The neighbour each face turns toward: the nearest round the point on that side.
+            let angle = |n: &(&Wall, bool, f64, f64)| n.2.atan2(n.3);
+            let toward = |side: f64| {
+                let pick = if side > 0.0 { node.iter().max_by(|a, b| angle(a).total_cmp(&angle(b))) } else { node.iter().min_by(|a, b| angle(a).total_cmp(&angle(b))) };
+                pick.filter(|n| n.2.abs() >= 0.17).map_or(0.0, |n| (side * (half * n.3 - n.0.thickness / 2.0) / n.2).clamp(-6.0 * half, 6.0 * half))
+            };
+            // Past the end, seen with the body behind the point: for the far side of the wall, then the near.
+            let (minus, plus) = (toward(-1.0), toward(1.0));
+            // Its end comes to a point on the middle line, unless its two neighbours are one run that it stops against.
+            let (low, high) = node.iter().map(angle).fold((f64::MAX, f64::MIN), |(lo, hi), a| (lo.min(a), hi.max(a)));
+            let pointed = (high - low - std::f64::consts::PI).abs() > 0.05;
+            // At the wall's start the body lies the other way round: along it and across it are both reversed.
+            Some(if at_b { (minus, plus, pointed) } else { (-plus, -minus, pointed) })
+        };
+        [cut(false), cut(true)]
+    }
+
+    /// A straight wall's outline in plan: its corners, with its middle point at an end where three or more
+    /// walls meet, so that the walls there close on the point. Along the wall, and across it from -1 to 1.
+    pub fn wall_outline(&self, wall: &Wall) -> Vec<(f64, f64)> {
+        let corners = self.wall_corners(wall);
+        let cuts = self.wall_end_cuts(wall);
+        let mut out = vec![corners[0], corners[1]];
+        // Only an end whose two faces stop at different places comes to a point.
+        let pointed = |c: Option<(f64, f64, bool)>| c.is_some_and(|c| c.2);
+        if pointed(cuts[1]) {
+            out.push((wall.length(), 0.0));
+        }
+        out.extend([corners[2], corners[3]]);
+        if pointed(cuts[0]) {
+            out.push((0.0, 0.0));
+        }
+        out
     }
 
     /// Whether a wall is set to run through at one of its ends: a butt join, the other wall stopping against it.
@@ -1729,8 +1792,10 @@ impl Project {
             (Some("both"), _) | (Some("a"), false) | (Some("b"), true) => 0.0,
             _ => self.wall_butt(wall, at_b).unwrap_or(half),
         };
-        let start = |across: f64| mitres[0].map_or(-square(false), |k| across * k);
-        let end = |across: f64| length + mitres[1].map_or(square(true), |k| across * k);
+        let cuts = self.wall_end_cuts(wall);
+        let side = |cut: (f64, f64, bool), across: f64| if across < 0.0 { cut.0 } else { cut.1 };
+        let start = |across: f64| cuts[0].map_or_else(|| mitres[0].map_or(-square(false), |k| across * k), |c| side(c, across));
+        let end = |across: f64| length + cuts[1].map_or_else(|| mitres[1].map_or(square(true), |k| across * k), |c| side(c, across));
         [(start(-1.0), -1.0), (end(-1.0), -1.0), (end(1.0), 1.0), (start(1.0), 1.0)]
     }
 

@@ -245,7 +245,7 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             // Its plan outline: half a thickness past a free end, and cut on the mitre where it meets one other wall.
             // Across the wall, the interior (the right of its direction) is the frame's -y.
             let corners = project.wall_corners(wall);
-            let mitred = project.wall_mitres(wall).iter().any(Option::is_some);
+            let mitred = project.wall_mitres(wall).iter().any(Option::is_some) || project.wall_end_cuts(wall).iter().any(Option::is_some);
             // A slanted wall is pushed up at its angle from vertical, toward its interior (its right).
             let lean = wall.slant.unwrap_or(0.0).clamp(-80.0, 80.0).to_radians().tan();
             // The top of a wall attached to a roof or a floor above, run by run; one level run for any other.
@@ -270,7 +270,7 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
                 let position = w.add(format!("IFCAXIS2PLACEMENT3D({at},{through},{along})"));
                 w.extrude(&profile, t, Some(&position))
             } else if mitred {
-                let outline: Vec<(f64, f64)> = corners.iter().map(|(x, across)| (*x, -across * t / 2.0)).collect();
+                let outline: Vec<(f64, f64)> = project.wall_outline(wall).iter().map(|(x, across)| (*x, -across * t / 2.0)).collect();
                 let profile = w.outline(&outline);
                 w.extrude(&profile, wall.height, None)
             } else {

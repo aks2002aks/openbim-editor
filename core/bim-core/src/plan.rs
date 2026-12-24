@@ -173,10 +173,10 @@ impl Project {
             let ticks = w.curtain.map_or(vec![], |c| Wall::grid_lines(w.length(), c.u));
             let pattern = if w.curtain.is_some() { "none" } else { pattern };
             // A mitred wall is drawn by its corners, so that the corner comes to a point at any angle.
-            let outline = if self.wall_mitres(w).iter().any(Option::is_some) {
+            let outline = if self.wall_mitres(w).iter().any(Option::is_some) || self.wall_end_cuts(w).iter().any(Option::is_some) {
                 let length = a.distance(b).max(1e-9);
                 let (ux, uy) = ((b.x - a.x) / length, (b.y - a.y) / length);
-                self.wall_corners(w).iter().map(|(x, across)| Point::new(a.x + ux * x - uy * across * w.thickness / 2.0, a.y + uy * x + ux * across * w.thickness / 2.0)).collect()
+                self.wall_outline(w).iter().map(|(x, across)| Point::new(a.x + ux * x - uy * across * w.thickness / 2.0, a.y + uy * x + ux * across * w.thickness / 2.0)).collect()
             } else {
                 vec![]
             };
