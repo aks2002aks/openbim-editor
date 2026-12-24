@@ -49,7 +49,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Bidirectional associativity across views | done | plan, 3D, schedules, sheets and properties share one model; dimensions follow the wall ends, columns, beams and grid lines they are drawn on |
 | Phasing | done | named phases, created and demolished per element, a phase to view by; a phase filter sets how existing work (greyed, as new, hidden) and demolished work (red, hidden) show; schedules and the IFC export follow the phase shown |
 | Design options | done | named options in option sets; elements assigned in Properties; the views show the main model plus one option of each set; accept what is shown as the design |
-| Worksets / multi-user worksharing | partial | a central project on the worksharing server (`npm run share`, a Rust program; this machine only by default, with an optional password); worksets that elements are put in; a workset or the elements selected can be checked out, a change someone else makes to them is put back in their editor, and the server refuses a synchronise that changes them; names are as typed, not accounts |
+| Worksets / multi-user worksharing | done | a central project on the worksharing server (`npm run share`, a Rust program; this machine only by default); a shared password, or with USERS an account and password for each person so that nobody acts under another's name; worksets that elements are put in; check-outs that the editor and the server both enforce |
 | Units and project settings | done | lengths in mm, cm, m, inches, feet, or feet and inches with fractions (per browser) wherever they are typed or shown: Properties, the ribbon, the lists, schedules (on screen, on sheets and as CSV) and annotations |
 | Selection: multi-select, window select | done | shift-click and a selection box; group move, copy, rotate, mirror, delete |
 | Selection filters, select all instances | done | Select all instances on the level by kind and type; a filter that keeps chosen kinds in the selection |
@@ -104,14 +104,14 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 
 | Feature | Status | Notes |
 |---|---|---|
-| Steel connections, plates, bolts, welds, cuts | partial | an end plate or a fin plate with its bolts at either end of a beam or brace, and a base plate with anchors under a column, built in 3D, listed in a Steel connections schedule and exported to IFC as plates; sizes follow the member; no welds, cuts or copes |
-| Precast segmentation and shop drawings | partial | a wall can be cast in panels no wider than a width given: joints show in 3D and a Precast panels schedule lists each panel's size and weight; no shop drawings, lifting inserts or panel-by-panel editing |
+| Steel connections, plates, bolts, welds, cuts | partial | an end plate (bolted, or welded all round) or a fin plate with its bolts at either end of a beam or brace, and a base plate with anchors under a column, built in 3D, listed in a Steel connections schedule and exported to IFC as plates; no cuts or copes |
+| Precast segmentation and shop drawings | partial | a wall can be cast in panels no wider than a width given: joints and lifting inserts show in 3D and a Precast panels schedule lists each panel's size, weight and inserts; no shop drawings or panel-by-panel editing |
 
 ## Systems tab (MEP)
 
 | Feature | Status | Notes |
 |---|---|---|
-| Ducts | partial | straight rectangular runs at a height, with fittings (elbow, tee, cross, and a transition where sizes change) where runs meet; diffuser, damper, fan and air handling unit families; no flexible duct |
+| Ducts | done | straight rectangular runs at a height, or flexible round ones, with fittings (elbow, tee, cross, and a transition where sizes change) where runs meet; diffuser, damper, fan and air handling unit families |
 | Pipes | done | straight round runs with a slope, with fittings where runs meet; plumbing fixtures, valve and pump families as components; pressure lost along a system's runs and at its fittings |
 | Cable trays, conduits, electrical equipment, devices, lighting | done | straight cable trays and conduits with fittings where they meet; panelboard, socket, switch and light families; circuits through Systems |
 | Systems, circuits, panel schedules, sizing and analysis | partial | named systems with elements assigned in Properties; flow shared among the terminals of a network and each run sized for what it feeds; pressure lost along the runs and at the fittings; circuit load, current, breaker and cable; no index-run or balancing calculation |

@@ -3184,7 +3184,7 @@ function renderProps(): void {
     const sel = store.selection;
     const data = store.project.data?.[sel.id] ?? {};
     const item = findElement(store.project, sel) as { role?: string; family?: string } | undefined;
-    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo', value: unknown) => {
+    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex', value: unknown) => {
       try {
         store.setData(key, value);
       } catch (err) {
@@ -3197,6 +3197,7 @@ function renderProps(): void {
     if (services) {
       // Everything joined to this run, end to end, through its fittings.
       extra.push(
+        ...(item?.role === 'duct' ? [checkField('Flexible duct (round, ribbed)', !!data.flex, (v) => set('flex', v ? true : null))] : []),
         linkButton('Cut into stock lengths', () => {
           try {
             const pieces = store.splitRun();
@@ -3246,7 +3247,7 @@ function renderProps(): void {
     }
     // Steel connections, and walls cast in panels: built in 3D and listed in their own schedules.
     if (sel.kind === 'member' && ['beam', 'brace'].includes(item?.role ?? '')) {
-      const kinds: [string, string][] = [['', 'None'], ['endplate', 'End plate, bolted'], ['fin', 'Fin plate, bolted']];
+      const kinds: [string, string][] = [['', 'None'], ['endplate', 'End plate, bolted'], ['fin', 'Fin plate, bolted'], ['welded', 'End plate, welded all round']];
       extra.push(
         selectField('Connection at start', kinds, data.connectionA ?? '', (v) => set('connectionA', v || null)),
         selectField('Connection at end', kinds, data.connectionB ?? '', (v) => set('connectionB', v || null)),

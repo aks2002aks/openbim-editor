@@ -9,8 +9,11 @@
 //!
 //!   cargo run --release -p bim-share        (or: npm run share)
 //!   PORT=5185 HOST=127.0.0.1 DATA=server/data PASSWORD=... bim-share
+//!
+//! With USERS=asha:s3cret,ben:other each person has a password of their own, and
+//! nobody can synchronise or check out under another's name.
 
-use bim_share::{allowed_origin, same_secret, valid_name, Store, Taken, Written, MAX_BYTES};
+use bim_share::{accounts, allowed_origin, authorised, valid_name, Store, Taken, Written, MAX_BYTES};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
@@ -22,6 +25,8 @@ use tiny_http::{Header, Method, Request, Response, Server};
 struct Shared {
     store: Store,
     password: String,
+    /// People with a password of their own, if the server was given a list of them.
+    users: std::collections::BTreeMap<String, String>,
     origins: Vec<String>,
     /// The editors listening for each project, by name.
     listeners: Mutex<HashMap<String, Vec<Sender<String>>>>,
@@ -107,9 +112,12 @@ fn handle(mut request: Request, shared: &Shared) {
     }
     // With a password set, reading and writing projects needs it.
     let given = value("Authorization").unwrap_or_default();
-    if !shared.password.is_empty() && !same_secret(given.strip_prefix("Bearer ").unwrap_or(&given), &shared.password) {
-        return error(request, 401, "This server needs its password. Give it in the Worksharing dialog.", &cors);
+    let given = given.strip_prefix("Bearer ").unwrap_or(&given).to_string();
+    // To read, any account's password (or the shared one) will do; who is writing is checked once the request is read.
+    if !authorised(&shared.users, &shared.password, &given, None) {
+        return error(request, 401, if shared.users.is_empty() { "This server needs its password. Give it in the Worksharing dialog." } else { "This server needs your own password. Give your name and password in the Worksharing dialog." }, &cors);
     }
+    let may_act = |user: &str| authorised(&shared.users, &shared.password, &given, Some(user));
     if kind == "locks" {
         // Who has checked out what: read by everyone, changed by taking and giving back.
         let answer = |locks: &std::collections::BTreeMap<String, String>, held: &[String]| serde_json::json!({ "locks": locks, "held": held }).to_string();
@@ -136,6 +144,9 @@ fn handle(mut request: Request, shared: &Shared) {
                     return error(request, 400, "The request was not JSON.", &cors);
                 }
                 let Ok(ask) = serde_json::from_str::<Ask>(&body) else { return error(request, 400, "The request was not JSON.", &cors) };
+                if !may_act(&ask.user) {
+                    return error(request, 403, "That password is not that person's: nobody checks out under another's name.", &cors);
+                }
                 match shared.store.change_locks(&name, &ask.user, &ask.take, &ask.give) {
                     Ok(Taken::Done(locks)) => {
                         let event = serde_json::json!({ "locks": true, "user": ask.user }).to_string();
@@ -167,6 +178,10 @@ fn handle(mut request: Request, shared: &Shared) {
                 Ok(_) => {}
                 Err(_) => return error(request, 400, "The request was not JSON.", &cors),
             }
+            let writer = serde_json::from_str::<serde_json::Value>(&body).ok().and_then(|v| v.get("user").and_then(|u| u.as_str()).map(str::to_string)).unwrap_or_default();
+            if !may_act(&writer) {
+                return error(request, 403, "That password is not that person's: nobody synchronises under another's name.", &cors);
+            }
             let saved = httpdate::fmt_http_date(std::time::SystemTime::now());
             match shared.store.write(&name, &body, &saved) {
                 Ok(Written::Saved(revision)) => {
@@ -195,6 +210,7 @@ fn main() {
     let shared = Arc::new(Shared {
         store: Store::new(env("DATA", "server/data")),
         password: env("PASSWORD", ""),
+        users: accounts(&env("USERS", "")),
         origins: env("ORIGINS", "").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
         listeners: Mutex::new(HashMap::new()),
     });
@@ -207,7 +223,7 @@ fn main() {
     };
     println!("Worksharing server on http://{host}:{port}, projects kept in {}", shared.store.dir().display());
     if host != "127.0.0.1" && host != "localhost" {
-        println!("{}", if shared.password.is_empty() { "It is reachable from other machines and has no password: set PASSWORD to require one." } else { "It is reachable from other machines; projects need the password." });
+        println!("{}", if !shared.users.is_empty() { "It is reachable from other machines; each person needs their own password." } else if shared.password.is_empty() { "It is reachable from other machines and has no password: set PASSWORD to require one." } else { "It is reachable from other machines; projects need the password." });
     }
     for request in server.incoming_requests() {
         // A thread a request: a listening editor holds its own for as long as it listens.

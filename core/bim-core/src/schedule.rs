@@ -284,6 +284,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                     capitalise_word(end).into(),
                     match kind.as_str() {
                         "fin" => "Fin plate",
+                        "welded" => "End plate, welded",
                         "baseplate" => "Base plate",
                         _ => "End plate",
                     }
@@ -297,7 +298,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
         }
         "Precast panels" => {
             // A piece list: every panel of every wall cast in panels, with its size and what it weighs as concrete.
-            columns = vec!["Panel", "Wall", "Level", "Width (mm)", "Height (mm)", "Thickness (mm)", "Weight (kg)"];
+            columns = vec!["Panel", "Wall", "Level", "Width (mm)", "Height (mm)", "Thickness (mm)", "Weight (kg)", "Lifting inserts"];
             summed = vec![6];
             let mut number = 0;
             for w in &p.walls {
@@ -314,6 +315,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                         mm(w.height).into(),
                         mm(w.thickness).into(),
                         (((to - from) * w.height - holes).max(0.0) * w.thickness * 2400.0).round().into(),
+                        2.0.into(),
                     ]);
                 }
             }

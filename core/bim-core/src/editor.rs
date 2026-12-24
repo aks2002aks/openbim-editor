@@ -962,7 +962,9 @@ impl Editor {
             "load" | "watts" => value.as_f64().is_some_and(|n| n >= 0.0),
             "rebar" => ["bars", "diameter", "links"].iter().all(|k| value.get(k).and_then(|n| n.as_f64()).is_some_and(|n| n > 0.0)),
             // A steel connection at a beam's or brace's start or end, a base plate under a column, a wall cast in panels of a width.
-            "connectionA" | "connectionB" => value.as_str().is_some_and(|k| ["endplate", "fin"].contains(&k)),
+            "connectionA" | "connectionB" => value.as_str().is_some_and(|k| ["endplate", "fin", "welded"].contains(&k)),
+            // A duct that is flexible: round, and drawn ribbed.
+            "flex" => value.as_bool() == Some(true),
             "baseplate" => value.as_bool() == Some(true),
             "precast" => value.as_f64().is_some_and(|w| (0.3..=12.0).contains(&w)),
             // A wall that runs through at an end, the wall it meets stopping against it; a beam's rolled section.

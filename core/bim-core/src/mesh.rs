@@ -791,7 +791,8 @@ pub fn scene(project: &Project) -> Scene {
         let mut f = Frame::along(a, z, level.elevation + m.offset);
         f.slope = m.rise / length;
         let start = b.mark();
-        if m.role == "pipe" || m.role == "conduit" {
+        let flexible = m.role == "duct" && p.data.get(&m.id).and_then(|d| d.get("flex")).and_then(|v| v.as_bool()) == Some(true);
+        if m.role == "pipe" || m.role == "conduit" || flexible {
             // Round, as eight flat sides.
             let r = m.width / 2.0;
             let ring = |x: f64, k: u32| {
@@ -802,6 +803,14 @@ pub fn scene(project: &Project) -> Scene {
                 b.quad(ring(0.0, k), ring(0.0, k + 1), ring(length, k + 1), ring(length, k));
                 b.tri(f.world(0.0, 0.0, 0.0), ring(0.0, k + 1), ring(0.0, k));
                 b.tri(f.world(length, 0.0, 0.0), ring(length, k), ring(length, k + 1));
+            }
+            if flexible {
+                // Its ribs: a ring standing a little proud, every 150 mm.
+                let ribs = ((length / 0.15) as usize).clamp(1, 200);
+                for i in 0..=ribs {
+                    let x = length * i as f64 / ribs as f64;
+                    b.boxed(&f, (x - 0.01).max(0.0), (x + 0.01).min(length), -r - 0.012, r + 0.012, -r - 0.012, r + 0.012);
+                }
             }
         } else if let Some(section) = p.data.get(&m.id).and_then(|d| d.get("section")).and_then(|v| v.as_str()).filter(|k| ["i", "channel", "tube"].contains(k)) {
             // A rolled section: two flanges, and a web between them (an I), at one side (a channel) or at both (a tube).
@@ -900,6 +909,15 @@ pub fn scene(project: &Project) -> Scene {
         } else {
             let (x0, x1) = if into > 0.0 { (x - thick, x) } else { (x, x + thick) };
             b.boxed(&f, x0, x1, -height / 2.0, height / 2.0, -width / 2.0, width / 2.0);
+            // A welded plate has a bead of weld round the member where it meets the plate, and no bolts.
+            if kind == "welded" {
+                let (bead, inner) = (0.008, if into > 0.0 { (x, x + 0.008) } else { (x - 0.008, x) });
+                let (hw, hd) = (m.width / 2.0, m.depth / 2.0);
+                b.boxed(&f, inner.0, inner.1, hd, hd + bead, -hw - bead, hw + bead);
+                b.boxed(&f, inner.0, inner.1, -hd - bead, -hd, -hw - bead, hw + bead);
+                b.boxed(&f, inner.0, inner.1, -hd, hd, hw, hw + bead);
+                b.boxed(&f, inner.0, inner.1, -hd, hd, -hw - bead, -hw);
+            }
             let rows = bolts / 2;
             for i in 0..rows {
                 let y = -height / 2.0 + height * (f64::from(i) + 0.5) / f64::from(rows);
@@ -929,13 +947,19 @@ pub fn scene(project: &Project) -> Scene {
     // Precast walls: a joint between each panel and the next, standing just proud of both faces.
     for wall in &p.walls {
         let panels = p.precast_panels(wall);
-        let Some(level) = p.level(&wall.level_id).filter(|_| panels.len() > 1 && wall.bulge.is_none() && wall.curtain.is_none()) else { continue };
+        let Some(level) = p.level(&wall.level_id).filter(|_| !panels.is_empty() && wall.bulge.is_none() && wall.curtain.is_none()) else { continue };
         let (cax, cay, cbx, cby) = wall_centre(wall);
         let f = Frame::along(Point::new(cax, cay), Point::new(cbx, cby), level.elevation + wall.base_offset.unwrap_or(0.0));
         let start = b.mark();
         let half = wall.thickness / 2.0 + 0.004;
         for (_, to) in &panels[..panels.len() - 1] {
             b.boxed(&f, to - 0.008, to + 0.008, 0.0, wall.height, -half, half);
+        }
+        // Lifting inserts: two in the top of each panel, a fifth of its width in from each end.
+        for (from, to) in &panels {
+            for at in [from + (to - from) * 0.2, to - (to - from) * 0.2] {
+                b.boxed(&f, at - 0.03, at + 0.03, wall.height, wall.height + 0.04, -0.03, 0.03);
+            }
         }
         b.item(start, Kind::Wall, &wall.id, &wall.level_id, "mullion", false);
     }
@@ -1121,7 +1145,7 @@ mod tests {
         // A beam's two connections are one item each, the base plate another, the wall's joints another.
         let extra: Vec<&Item> = with.items.iter().filter(|i| i.role == "mullion").collect();
         assert_eq!(with.items.len(), plain.items.len() + extra.len());
-        assert_eq!(extra.iter().map(|i| (i.id.as_str(), i.count / 36)).collect::<Vec<_>>(), [("m", 7), ("m", 4), ("c", 5), ("w", 2)]);
+        assert_eq!(extra.iter().map(|i| (i.id.as_str(), i.count / 36)).collect::<Vec<_>>(), [("m", 7), ("m", 4), ("c", 5), ("w", 2 + 6)], "two joints, and two lifting inserts in each of three panels");
     }
 
     #[test]

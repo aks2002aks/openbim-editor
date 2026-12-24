@@ -19,6 +19,25 @@ pub fn same_secret(given: &str, wanted: &str) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+/// The people who may use the server, from a list such as `asha:s3cret,ben:other`: each a name and that
+/// person's own password. Empty when there is no such list.
+pub fn accounts(list: &str) -> std::collections::BTreeMap<String, String> {
+    list.split(',').filter_map(|pair| pair.split_once(':')).map(|(name, secret)| (name.trim().to_string(), secret.trim().to_string())).filter(|(n, s)| !n.is_empty() && !s.is_empty()).collect()
+}
+
+/// Whether a request may go ahead. With accounts, the password given must be an account's own: any account's
+/// to read, and the named person's to write or to check out, so that nobody acts under another's name.
+/// Without accounts, the one shared password is asked for, if there is one.
+pub fn authorised(accounts: &std::collections::BTreeMap<String, String>, shared: &str, given: &str, acting_as: Option<&str>) -> bool {
+    if accounts.is_empty() {
+        return shared.is_empty() || same_secret(given, shared);
+    }
+    match acting_as {
+        Some(name) => accounts.get(name).is_some_and(|secret| same_secret(given, secret)),
+        None => accounts.values().any(|secret| same_secret(given, secret)),
+    }
+}
+
 /// The origin a browser page may call from: pages served from this machine, and any listed in `extra`.
 pub fn allowed_origin(origin: &str, extra: &[String]) -> bool {
     if extra.iter().any(|e| e == origin) {
@@ -276,6 +295,20 @@ mod tests {
         // Given back, they are free again.
         s.change_locks("p", "Ben", &[], &["element:w0".to_string(), "workset:shell".to_string()]).unwrap();
         assert!(matches!(write(3, &project(6.0, 6.0, ""), "Asha"), Written::Saved(4)));
+    }
+
+    #[test]
+    fn with_accounts_nobody_acts_under_anothers_name() {
+        let people = accounts("asha:s3cret, ben:other,broken,:x");
+        assert_eq!(people.len(), 2);
+        // Anyone with an account may read; to write, the password must be the named person's own.
+        assert!(authorised(&people, "", "other", None));
+        assert!(authorised(&people, "", "s3cret", Some("asha")));
+        assert!(!authorised(&people, "", "other", Some("asha")), "Ben cannot write as Asha");
+        assert!(!authorised(&people, "", "s3cret", Some("carol")) && !authorised(&people, "shared", "shared", None));
+        // Without accounts the shared password stands, or nothing is asked.
+        let none = accounts("");
+        assert!(authorised(&none, "", "", None) && authorised(&none, "pw", "pw", Some("anyone")) && !authorised(&none, "pw", "no", None));
     }
 
     #[test]

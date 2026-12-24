@@ -1616,7 +1616,10 @@ impl Project {
             for (key, end) in [("connectionA", "start"), ("connectionB", "end")] {
                 let Some(kind) = word(&m.id, key) else { continue };
                 let rows = ((m.depth / 0.12).floor() as u32).max(2);
-                if kind == "fin" {
+                if kind == "welded" {
+                    // A plate across the end, welded all round: no bolts.
+                    out.push((m.id.clone(), end, kind, m.width + 0.06, m.depth + 0.06, 0.016, 0));
+                } else if kind == "fin" {
                     // A plate beside the web, one line of bolts through it.
                     out.push((m.id.clone(), end, kind, 0.15, m.depth * 0.7, 0.012, rows));
                 } else {
