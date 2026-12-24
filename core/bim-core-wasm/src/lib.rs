@@ -384,6 +384,10 @@ impl Editor {
     pub fn put_sheets(&mut self, json: &str) -> Result<(), JsError> {
         self.inner.put_sheets(json).map_err(refused)
     }
+    #[wasm_bindgen(js_name = putViewMarks)]
+    pub fn put_view_marks(&mut self, json: &str) -> Result<(), JsError> {
+        self.inner.put_view_marks(json).map_err(refused)
+    }
     #[wasm_bindgen(js_name = putNotes)]
     pub fn put_notes(&mut self, json: &str) -> Result<(), JsError> {
         self.inner.put_notes(json).map_err(refused)

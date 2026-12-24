@@ -53,6 +53,31 @@ export class View3D {
   /** Half the height the flat camera shows at zoom 1, in metres. */
   private orthoHalf = 10;
   viewName: ViewName = '3d';
+  /** Called after each frame is drawn, for what is laid over it. */
+  onFrame: (() => void) | null = null;
+  /** Draws what lies over a picture of a view made for a sheet. */
+  overlay: ((ctx: CanvasRenderingContext2D, w: number, h: number, name: ViewName, map: { toScreen(u: number, v: number): [number, number]; fromScreen(x: number, y: number): [number, number] }) => void) | null = null;
+
+  /**
+   * How the plane of an elevation or a section lands on a canvas `w` by `h`: across the view in metres, and
+   * height. Null in the 3D, walk and top views, which have no such plane.
+   */
+  flatMap(w: number, h: number): { toScreen(u: number, v: number): [number, number]; fromScreen(x: number, y: number): [number, number] } | null {
+    if (['3d', 'walk', 'top'].includes(this.viewName)) return null;
+    const camera = this.ortho;
+    camera.updateMatrixWorld();
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+    return {
+      toScreen: (u, v) => {
+        const p = right.clone().multiplyScalar(u).setY(v).project(camera);
+        return [((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h];
+      },
+      fromScreen: (x, y) => {
+        const p = new THREE.Vector3((x / w) * 2 - 1, 1 - (y / h) * 2, 0).unproject(camera);
+        return [p.dot(new THREE.Vector3(right.x, 0, right.z)), p.y];
+      },
+    };
+  }
   style: VisualStyle = 'shaded';
   private edgeMaterial = new THREE.LineBasicMaterial({ color: 0x1d2530 });
   private edgeLitMaterial = new THREE.LineBasicMaterial({ color: 0x0f6fde });
@@ -151,6 +176,7 @@ export class View3D {
       if (this.dirty) this.rebuild();
       this.controls.update();
       this.renderer.render(this.scene, this.active);
+      this.onFrame?.();
     };
     tick();
   }
@@ -268,7 +294,15 @@ export class View3D {
       this.setView(name);
       this.controls.update();
       this.renderer.render(this.scene, this.active);
-      return this.canvas.toDataURL('image/png');
+      const map = this.flatMap(wPx, hPx);
+      if (!map || !this.overlay) return this.canvas.toDataURL('image/png');
+      // The view's annotations go over its picture.
+      const sheet = document.createElement('canvas');
+      [sheet.width, sheet.height] = [wPx, hPx];
+      const ctx = sheet.getContext('2d')!;
+      ctx.drawImage(this.canvas, 0, 0, wPx, hPx);
+      this.overlay(ctx, wPx, hPx, name, map);
+      return sheet.toDataURL('image/png');
     } finally {
       this.exporting = false;
       this.aspect = null;

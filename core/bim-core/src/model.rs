@@ -810,6 +810,26 @@ fn one() -> u32 {
     1
 }
 
+/// An annotation drawn on an elevation or a section view, in that view's own plane.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct ViewMark {
+    pub id: String,
+    /// The view it is on: "south", "north", "east", "west", or "section:" and a section's id.
+    pub view: String,
+    /// "text", "dim" (a dimension between two points) or "spot" (a height above the project's zero).
+    pub kind: String,
+    /// Across the view, in metres, and the height.
+    pub ax: f64,
+    pub ay: f64,
+    /// A dimension's second point.
+    #[serde(default)]
+    pub bx: f64,
+    #[serde(default)]
+    pub by: f64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+}
+
 /// A project as the editor saves it. Lists a saved file leaves out are empty.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Project {
@@ -883,6 +903,9 @@ pub struct Project {
     pub sheets: Vec<Sheet>,
     #[serde(default)]
     pub revisions: Vec<Revision>,
+    /// Annotations on elevations and sections.
+    #[serde(default, rename = "viewMarks", skip_serializing_if = "Vec::is_empty")]
+    pub view_marks: Vec<ViewMark>,
     /// General notes, for a note block on sheets.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,

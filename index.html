@@ -438,7 +438,7 @@
           </section>
           <div class="splitter col" id="split-views" role="separator" aria-orientation="vertical" aria-label="Resize the plan and 3D views" tabindex="0"></div>
           <section class="view" data-pane="3d">
-            <div class="canvas"><canvas id="view3d"></canvas>
+            <div class="canvas"><canvas id="view3d"></canvas><canvas id="view3d-marks" aria-hidden="true"></canvas>
               <form class="overlay" id="sun-panel" hidden aria-label="Sun position" style="top:auto;bottom:8px">
                 <strong>Sun</strong>
                 <label>Latitude <input type="number" id="sun-latitude" min="-66" max="66" step="1" value="13" /></label>
@@ -461,6 +461,12 @@
               <select id="view3d-style" aria-label="Visual style" title="Visual style">
                 <option value="shaded">Shaded</option><option value="edges">Shaded with edges</option><option value="hidden">Hidden line</option><option value="wireframe">Wireframe</option>
               </select>
+              <span id="mark-tools" hidden title="Annotate this elevation or section">
+                <button data-mark="text" title="Text: click where it goes, type, Enter">Text</button>
+                <button data-mark="dim" title="Dimension: click two points">Dimension</button>
+                <button data-mark="spot" title="Spot elevation: click a height">Spot</button>
+                <button data-mark="erase" title="Erase: click an annotation">Erase</button>
+              </span>
               <label title="Show only what is inside a box you size"><input type="checkbox" id="section-box-on" /> Section box</label>
               <label title="Sun and shadows"><input type="checkbox" id="sun-on" /> Sun</label>
               <input type="range" id="sun-hour" min="6" max="18" step="0.5" value="15" aria-label="Hour of the day for the sun" title="Hour of the day" disabled />

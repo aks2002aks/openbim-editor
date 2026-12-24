@@ -202,6 +202,7 @@ export class Editor {
     putSheets(json: string): void;
     putSystems(json: string): void;
     putType(json: string): void;
+    putViewMarks(json: string): void;
     redo(): boolean;
     /**
      * Find again the boundary of every room placed from its walls. Returns how many changed.
@@ -439,6 +440,7 @@ export interface InitOutput {
     readonly editor_putSheets: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putSystems: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putType: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_putViewMarks: (a: number, b: number, c: number, d: number) => void;
     readonly editor_redo: (a: number) => number;
     readonly editor_refreshRooms: (a: number) => number;
     readonly editor_reset: (a: number) => void;

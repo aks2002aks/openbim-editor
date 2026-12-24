@@ -85,6 +85,7 @@ export const editor_putRevisions: (a: number, b: number, c: number, d: number) =
 export const editor_putSheets: (a: number, b: number, c: number, d: number) => void;
 export const editor_putSystems: (a: number, b: number, c: number, d: number) => void;
 export const editor_putType: (a: number, b: number, c: number, d: number) => void;
+export const editor_putViewMarks: (a: number, b: number, c: number, d: number) => void;
 export const editor_redo: (a: number) => number;
 export const editor_refreshRooms: (a: number) => number;
 export const editor_reset: (a: number) => void;

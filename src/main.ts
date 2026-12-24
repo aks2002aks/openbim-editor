@@ -43,7 +43,8 @@ import { fillLegend, PLAN_TYPES, ViewSettings } from './visibility';
 import { readDxf } from './dxf';
 import { readPdfPage } from './pdf-link';
 import { fetchCentral, merge, readLink, sendCentral, watchCentral, writeLink } from './share';
-import { currentUnit, feetInches, fromUnit, parseFeetInches, setUnit, toUnit, Unit, UNIT_NAMES, unitStep } from './units';
+import { MarkTool, paintMarks, ViewMarks } from './marks';
+import { currentUnit, feetInches, fromUnit, lengthText, lengthWithUnit, parseFeetInches, parseLength, setUnit, toUnit, Unit, UNIT_NAMES, unitLabel, unitStep } from './units';
 import { beamSystem, modifyTool, PlanView, Tool, topoTool } from './plan';
 import { buildSchedule, coreVersion, scheduleCsv, SCHEDULES, toIfc } from './core';
 import { View3D, ViewName, VisualStyle } from './view3d';
@@ -56,6 +57,39 @@ const store = new Store();
 const view = new ViewSettings();
 const plan = new PlanView($<HTMLCanvasElement>('plan'), store, view);
 const view3d = new View3D($<HTMLCanvasElement>('view3d'), store, view);
+// Annotation on elevations and sections, drawn over the 3D window and on the pictures made for sheets.
+const markTools = $('mark-tools');
+const marks: ViewMarks = new ViewMarks(
+  $<HTMLCanvasElement>('view3d-marks'),
+  store,
+  (w, h) => {
+    const map = view3d.flatMap(w, h);
+    return map ? { name: view3d.viewName, map } : null;
+  },
+  (message, isError) => status(message, isError),
+  () => markTools.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.classList.toggle('on', b.dataset.mark === marks.tool)),
+);
+view3d.onFrame = () => {
+  markTools.hidden = !view3d.flatMap(1, 1);
+  marks.draw();
+};
+view3d.overlay = (ctx, _w, h, name, map) => paintMarks(ctx, marks.of(name), map, Math.max(1, h / 420));
+markTools.addEventListener('click', (e) => {
+  const button = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-mark]');
+  if (!button) return;
+  const tool = button.dataset.mark as MarkTool;
+  marks.setTool(marks.tool === tool ? '' : tool);
+  const hints: Record<string, string> = {
+    text: 'Text: click where it goes, type it, then Enter.',
+    dim: 'Dimension: click its two points. Heights catch on the levels.',
+    spot: 'Spot elevation: click a height; it catches on the levels.',
+    erase: 'Erase: click an annotation to remove it.',
+  };
+  status(marks.tool ? `${hints[marks.tool]} Escape or the button again ends it.` : 'Annotation ended: drag pans the view again.');
+});
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && marks.tool) marks.setTool('');
+});
 
 const HINTS: Record<Tool, string> = {
   select: 'Modify: click to select. Drag an element to move it, or drag a handle to stretch it; walls that meet stay joined. Alt turns snapping off. Delete removes it.',
@@ -398,8 +432,10 @@ unitSelect.append(...UNIT_NAMES.map(([value, text]) => new Option(text, value)))
 unitSelect.value = currentUnit();
 unitSelect.addEventListener('change', () => {
   setUnit(unitSelect.value as Unit);
-  renderProps();
-  status(`Lengths in Properties are now in ${UNIT_NAMES.find(([u]) => u === currentUnit())![1].toLowerCase()}. The ribbon's distances and the lists stay in millimetres.`);
+  render();
+  if (activeView === 'schedule') renderSchedule();
+  marks.draw();
+  status(`Lengths are now in ${UNIT_NAMES.find(([u]) => u === currentUnit())![1].toLowerCase()}, in Properties, the lists, schedules and annotations. The ribbon's distances and exported files stay in millimetres.`);
 });
 
 const colourFill = $<HTMLSelectElement>('colour-fill');
@@ -826,6 +862,21 @@ const scheduleFilter = $<HTMLInputElement>('schedule-filter');
 let scheduleSort: { name: string; column: number; descending: boolean } | null = null;
 /** The columns turned off in each schedule, by schedule name. */
 const scheduleHidden = new Map<string, Set<number>>();
+/** The schedule cells that are an element's own value and can be typed over: its field, and the least a length may be. */
+const SCHEDULE_EDITS: Record<string, Record<string, { key: string; text?: boolean; min?: number }>> = {
+  Walls: { 'Height (mm)': { key: 'height', min: 0.1 } },
+  Doors: { 'Width (mm)': { key: 'width', min: 0.1 }, 'Height (mm)': { key: 'height', min: 0.1 }, 'Sill height (mm)': { key: 'sill', min: 0 } },
+  Windows: { 'Width (mm)': { key: 'width', min: 0.1 }, 'Height (mm)': { key: 'height', min: 0.1 }, 'Sill height (mm)': { key: 'sill', min: 0 } },
+  Rooms: { Name: { key: 'name', text: true } },
+  Columns: { 'Width (mm)': { key: 'width', min: 0.05 }, 'Depth (mm)': { key: 'depth', min: 0.05 }, 'Height (mm)': { key: 'height', min: 0.1 } },
+  Stairs: { 'Width (mm)': { key: 'width', min: 0.3 } },
+  Components: {
+    'Width (mm)': { key: 'width', min: 0.01 }, 'Depth (mm)': { key: 'depth', min: 0.01 }, 'Height (mm)': { key: 'height', min: 0.01 },
+    Mark: { key: 'mark', text: true }, Manufacturer: { key: 'manufacturer', text: true }, Model: { key: 'model', text: true },
+  },
+  'Beams, ducts and pipes': { 'Width (mm)': { key: 'width', min: 0.02 }, 'Depth (mm)': { key: 'depth', min: 0.02 }, 'Offset (mm)': { key: 'offset', min: -100 } },
+};
+
 function renderSchedule(): void {
   const schedule = buildSchedule(store.project, scheduleSelect.value);
   {
@@ -878,12 +929,15 @@ function renderSchedule(): void {
     });
   }
   const table = document.createElement('table');
+  // A column of lengths is kept in millimetres and shown in the unit chosen.
+  const isLength = schedule.columns.map((name) => name.endsWith('(mm)'));
   const line = (cells: (string | number)[], tag: 'th' | 'td') => {
     const tr = document.createElement('tr');
-    for (const value of cells) {
+    for (const [i, raw] of cells.entries()) {
       const cell = document.createElement(tag);
+      const value = tag === 'th' && isLength[i] ? String(raw).replace('(mm)', `(${unitLabel() || 'ft-in'})`) : tag === 'td' && isLength[i] && typeof raw === 'number' ? lengthText(raw / 1000) : raw;
       cell.textContent = String(value);
-      if (typeof value === 'string') cell.className = 'text';
+      if (typeof raw === 'string') cell.className = 'text';
       tr.append(cell);
     }
     return tr;
@@ -916,6 +970,45 @@ function renderSchedule(): void {
         tr.addEventListener('click', () => {
           store.select(sel);
           status(`${store.label(sel) ?? 'Element'} selected. Its properties are on the left; switch to a plan or the 3D view to see it.`);
+        });
+        // Cells that are the element's own values can be typed over.
+        const fields = SCHEDULE_EDITS[scheduleSelect.value] ?? {};
+        schedule.columns.forEach((column, i) => {
+          const field = fields[column];
+          const cell = tr.cells[i];
+          if (!field || !cell) return;
+          cell.classList.add('editable');
+          cell.title = 'Click to change this value';
+          cell.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (cell.querySelector('input')) return;
+            const input = document.createElement('input');
+            const before = cell.textContent ?? '';
+            input.value = before;
+            cell.replaceChildren(input);
+            input.focus();
+            input.select();
+            let done = false;
+            const finish = (keep: boolean) => {
+              if (done) return;
+              done = true;
+              if (!keep || input.value === before) return void (cell.textContent = before);
+              const value = field.text ? input.value.trim() : parseLength(input.value);
+              if (value === null || (typeof value === 'number' && value < (field.min ?? 0.01) - 1e-9)) {
+                cell.textContent = before;
+                return status(`${column.replace(' (mm)', '')}: ${value === null ? 'that is not a length' : `must be at least ${lengthWithUnit(field.min ?? 0.01)}`}.`, true);
+              }
+              store.change(sel, (item) => ((item as unknown as Record<string, unknown>)[field.key] = value === '' ? undefined : value));
+              renderSchedule();
+              status(`${store.label(sel) ?? 'Element'}: ${column.replace(' (mm)', '').toLowerCase()} changed.`);
+            };
+            input.addEventListener('keydown', (k) => {
+              if (k.key === 'Enter') finish(true);
+              else if (k.key === 'Escape') finish(false);
+              k.stopPropagation();
+            });
+            input.addEventListener('blur', () => finish(true));
+          });
         });
       }
       return tr;
@@ -1382,7 +1475,7 @@ $('undo').addEventListener('click', () => store.undo());
 $('redo').addEventListener('click', () => store.redo());
 $('fit').addEventListener('click', () => view3d.fit());
 $('add-level').addEventListener('click', () => store.addLevel());
-plan.onCursor = (x, y) => ($('coords').textContent = `X ${mm(x)}  Y ${mm(-y)} mm`);
+plan.onCursor = (x, y) => ($('coords').textContent = `X ${lengthText(x)}  Y ${lengthWithUnit(-y)}`);
 
 // ---- project ------------------------------------------------------------
 
@@ -1729,7 +1822,7 @@ function renderBrowser(): void {
     [branch('Views (all)'), branch('Floor Plans', true)],
     levels.map((l) => [
       l.name,
-      `${l.elevation >= 0 ? '+' : ''}${mm(l.elevation)}`,
+      `${l.elevation >= 0 ? '+' : ''}${lengthText(l.elevation)}`,
       shown.plan && l.id === store.activeLevelId,
       () => openView(planView(l.id)),
     ]),
@@ -1754,7 +1847,7 @@ function renderBrowser(): void {
   const before = rows.length;
   group(
     [branch('Walls', true)],
-    walls.map((w, i) => [`Wall ${i + 1}`, `${mm(wallLength(w))}`, selection?.id === w.id, () => store.select({ kind: 'wall', id: w.id })]),
+    walls.map((w, i) => [`Wall ${i + 1}`, `${lengthText(wallLength(w))}`, selection?.id === w.id, () => store.select({ kind: 'wall', id: w.id })]),
   );
   for (const kind of ['door', 'window'] as const) {
     group(
@@ -1763,7 +1856,7 @@ function renderBrowser(): void {
         .filter((o) => o.kind === kind)
         .map((o, i) => [
           `${kind === 'door' ? 'Door' : 'Window'} ${i + 1}`,
-          `${mm(o.width)} × ${mm(o.height)}`,
+          `${lengthText(o.width)} × ${lengthText(o.height)}`,
           selection?.id === o.id,
           () => store.select({ kind: 'opening', id: o.id }),
         ]),
@@ -1772,11 +1865,11 @@ function renderBrowser(): void {
   const onLevel = <T extends { levelId: string }>(all: T[]) => all.filter((x) => x.levelId === store.activeLevelId);
   group(
     [branch('Columns', true)],
-    onLevel(project.columns).map((c, i) => [`Column ${i + 1}`, `${mm(c.width)} × ${mm(c.depth)}`, selection?.id === c.id, () => store.select({ kind: 'column', id: c.id })]),
+    onLevel(project.columns).map((c, i) => [`Column ${i + 1}`, `${lengthText(c.width)} × ${lengthText(c.depth)}`, selection?.id === c.id, () => store.select({ kind: 'column', id: c.id })]),
   );
   group(
     [branch('Stairs', true)],
-    onLevel(project.stairs).map((t, i) => [`Stair ${i + 1}`, `${mm(Math.hypot(t.bx - t.ax, t.by - t.ay))}`, selection?.id === t.id, () => store.select({ kind: 'stair', id: t.id })]),
+    onLevel(project.stairs).map((t, i) => [`Stair ${i + 1}`, `${lengthText(Math.hypot(t.bx - t.ax, t.by - t.ay))}`, selection?.id === t.id, () => store.select({ kind: 'stair', id: t.id })]),
   );
   group(
     [branch('Rooms', true)],
@@ -1788,11 +1881,11 @@ function renderBrowser(): void {
   );
   group(
     [branch('Structure and services', true)],
-    onLevel(project.members).map((m) => [store.label({ kind: 'member', id: m.id }) ?? m.role, `${mm(Math.hypot(m.bx - m.ax, m.by - m.ay))}`, selection?.id === m.id, () => store.select({ kind: 'member', id: m.id })]),
+    onLevel(project.members).map((m) => [store.label({ kind: 'member', id: m.id }) ?? m.role, `${lengthText(Math.hypot(m.bx - m.ax, m.by - m.ay))}`, selection?.id === m.id, () => store.select({ kind: 'member', id: m.id })]),
   );
   group(
     [branch('Footings', true)],
-    onLevel(project.footings).map((t, i) => [`Footing ${i + 1}`, `${mm(t.width)} × ${mm(t.depth)}`, selection?.id === t.id, () => store.select({ kind: 'footing', id: t.id })]),
+    onLevel(project.footings).map((t, i) => [`Footing ${i + 1}`, `${lengthText(t.width)} × ${lengthText(t.depth)}`, selection?.id === t.id, () => store.select({ kind: 'footing', id: t.id })]),
   );
   const DETAIL_NAMES = { insulation: 'Insulation', north: 'North arrow', model: 'Model line', refplane: 'Reference plane', separator: 'Room separator', line: 'Detail line', region: 'Filled region', mask: 'Masking region', cloud: 'Revision cloud', property: 'Property line', callout: 'Callout' };
   group(
@@ -1809,7 +1902,7 @@ function renderBrowser(): void {
   );
   group(
     [branch('Extrusions', true)],
-    onLevel(project.extrusions).map((x, i) => [`Extrusion ${i + 1}${x.void ? ' (void)' : ''}`, `${mm(Math.abs(x.end - x.start))}`, selection?.id === x.id, () => store.select({ kind: 'extrusion', id: x.id })]),
+    onLevel(project.extrusions).map((x, i) => [`Extrusion ${i + 1}${x.void ? ' (void)' : ''}`, `${lengthText(Math.abs(x.end - x.start))}`, selection?.id === x.id, () => store.select({ kind: 'extrusion', id: x.id })]),
   );
   group(
     [branch('Sections', true)],
@@ -1821,15 +1914,15 @@ function renderBrowser(): void {
   );
   group(
     [branch('Railings', true)],
-    onLevel(project.railings).map((r, i) => [`Railing ${i + 1}`, `${mm(Math.hypot(r.bx - r.ax, r.by - r.ay))}`, selection?.id === r.id, () => store.select({ kind: 'railing', id: r.id })]),
+    onLevel(project.railings).map((r, i) => [`Railing ${i + 1}`, `${lengthText(Math.hypot(r.bx - r.ax, r.by - r.ay))}`, selection?.id === r.id, () => store.select({ kind: 'railing', id: r.id })]),
   );
   group(
     [branch('Ramps', true)],
-    onLevel(project.ramps).map((r, i) => [`Ramp ${i + 1}`, `${mm(Math.hypot(r.bx - r.ax, r.by - r.ay))}`, selection?.id === r.id, () => store.select({ kind: 'ramp', id: r.id })]),
+    onLevel(project.ramps).map((r, i) => [`Ramp ${i + 1}`, `${lengthText(Math.hypot(r.bx - r.ax, r.by - r.ay))}`, selection?.id === r.id, () => store.select({ kind: 'ramp', id: r.id })]),
   );
   group(
     [branch('Dimensions', true)],
-    onLevel(project.dimensions).map((d, i) => [`Dimension ${i + 1}`, `${mm(Math.hypot(d.bx - d.ax, d.by - d.ay))}`, selection?.id === d.id, () => store.select({ kind: 'dimension', id: d.id })]),
+    onLevel(project.dimensions).map((d, i) => [`Dimension ${i + 1}`, `${lengthText(Math.hypot(d.bx - d.ax, d.by - d.ay))}`, selection?.id === d.id, () => store.select({ kind: 'dimension', id: d.id })]),
   );
   group(
     [branch('Text', true)],
@@ -2025,7 +2118,7 @@ function wallProps(wall: Wall): HTMLElement[] {
     ),
     selectField('Structural usage', STRUCTURAL_USAGES.map((u) => [u, u]), wall.structural ?? STRUCTURAL_USAGES[0], (v) => edit((w) => (w.structural = v))),
     materialRow({ kind: 'wall', id }, wall.materialId, 'By type'),
-    note(`${mm(wall.thickness)} mm thick, from its type. The exterior is on the left of the direction it was drawn; Flip swaps the sides.`),
+    note(`${lengthWithUnit(wall.thickness)} thick, from its type. The exterior is on the left of the direction it was drawn; Flip swaps the sides.`),
     buttons,
   ];
 }
@@ -2106,7 +2199,7 @@ function slabProps(slab: Slab): HTMLElement[] {
     );
     if (slab.type) rows.push(linkButton('Edit type…', () => openAssemblyEditor(store, status, slab.type)));
   }
-  if (slab.type) rows.push(note(`${mm(slab.thickness)} mm thick, from its type.`));
+  if (slab.type) rows.push(note(`${lengthWithUnit(slab.thickness)} thick, from its type.`));
   else rows.push(mmField('Thickness', slab.thickness, 10, (v) => edit((s) => (s.thickness = v))));
   if (slab.kind === 'roof') {
     rows.push(numField('Pitch (degrees)', slab.pitch, 0, 70, (v) => edit((s) => (s.pitch = v))));
@@ -2208,8 +2301,8 @@ function stairProps(stair: Stair): HTMLElement[] {
     ),
     note(
       stair.shape === 'l' || stair.shape === 'u'
-        ? `${count} risers of ${mm(riser)} mm. The line drawn is the first flight; the landing and the second flight follow from its top. It climbs this level's wall height.`
-        : `${count} risers of ${mm(riser)} mm, goings of about ${mm(going)} mm. It climbs this level's wall height.`,
+        ? `${count} risers of ${lengthWithUnit(riser)}. The line drawn is the first flight; the landing and the second flight follow from its top. It climbs this level's wall height.`
+        : `${count} risers of ${lengthWithUnit(riser)}, goings of about ${lengthWithUnit(going)}. It climbs this level's wall height.`,
     ),
     deleteButton('Delete stair'),
   ];
@@ -2245,7 +2338,7 @@ function gridProps(grid: Grid): HTMLElement[] {
   const edit = editor('grid', grid.id);
   return [
     textField('Name', grid.label, (v) => edit((g) => (g.label = v))),
-    note(`${mm(Math.hypot(grid.bx - grid.ax, grid.by - grid.ay))} mm long. Grid lines show on every level.`),
+    note(`${lengthWithUnit(Math.hypot(grid.bx - grid.ax, grid.by - grid.ay))} long. Grid lines show on every level.`),
     deleteButton('Delete grid line'),
   ];
 }
@@ -2322,7 +2415,7 @@ function dimensionProps(d: Dimension): HTMLElement[] {
     return [
       note(
         d.kind === 'radial'
-          ? `A radius of ${mm(Math.hypot(d.bx - d.ax, d.by - d.ay))} mm, from the centre to the point on the circle. Drag either end.`
+          ? `A radius of ${lengthWithUnit(Math.hypot(d.bx - d.ax, d.by - d.ay))}, from the centre to the point on the circle. Drag either end.`
           : "A spot elevation: the level's height at its point, plus the ground's where a toposurface is under it. Drag its ends to move the point or the label.",
       ),
       deleteButton('Delete dimension'),
@@ -2334,7 +2427,7 @@ function dimensionProps(d: Dimension): HTMLElement[] {
       ? [selectField('Measures', [['linear-h', 'Across the plan'], ['linear-v', 'Down the plan']], d.kind, (v) => edit((x) => (x.kind = v as Dimension['kind'])))]
       : []),
     mmField('Offset', d.offset, -20000, (v) => edit((x) => (x.offset = v))),
-    note(`Measures ${mm(measured)} mm between its two points. It does not follow the walls: drag its ends to remeasure. A negative offset puts the line on the other side.`),
+    note(`Measures ${lengthWithUnit(measured)} between its two points. It does not follow the walls: drag its ends to remeasure. A negative offset puts the line on the other side.`),
     deleteButton('Delete dimension'),
   ];
 }
@@ -2390,7 +2483,7 @@ function railingProps(r: Railing): HTMLElement[] {
   const edit = editor('railing', r.id);
   return [
     mmField('Height', r.height, 300, (v) => edit((x) => (x.height = v))),
-    note(`${mm(Math.hypot(r.bx - r.ax, r.by - r.ay))} mm long, with a top rail, a mid rail and posts no more than a metre apart.`),
+    note(`${lengthWithUnit(Math.hypot(r.bx - r.ax, r.by - r.ay))} long, with a top rail, a mid rail and posts no more than a metre apart.`),
     deleteButton('Delete railing'),
   ];
 }
@@ -2401,7 +2494,7 @@ function rampProps(r: Ramp): HTMLElement[] {
   return [
     mmField('Width', r.width, 300, (v) => edit((x) => (x.width = v))),
     mmField('Rise', r.rise, 10, (v) => edit((x) => (x.rise = v))),
-    note(`Run ${mm(run)} mm, slope 1:${(run / r.rise).toFixed(1)}. Drag its ends in plan to change the run.`),
+    note(`Run ${lengthWithUnit(run)}, slope 1:${(run / r.rise).toFixed(1)}. Drag its ends in plan to change the run.`),
     deleteButton('Delete ramp'),
   ];
 }
@@ -2708,7 +2801,7 @@ function toolProps(): { title: string; icon: keyof typeof KIND_ICONS; rows: HTML
           else store.floorTypeId = v;
           renderProps();
         }),
-        note(`${mm(typeThickness(type))} mm thick, in ${type.layers.length} layer${type.layers.length === 1 ? '' : 's'}.`),
+        note(`${lengthWithUnit(typeThickness(type))} thick, in ${type.layers.length} layer${type.layers.length === 1 ? '' : 's'}.`),
         linkButton('Edit type…', () => openAssemblyEditor(store, status, type.id)),
       ],
     };
@@ -2765,7 +2858,7 @@ function toolProps(): { title: string; icon: keyof typeof KIND_ICONS; rows: HTML
           else store.windowTypeId = v;
           renderProps();
         }),
-        note(`${mm(chosen.width)} × ${mm(chosen.height)} mm${chosen.sill ? `, sill at ${mm(chosen.sill)} mm` : ''}.`),
+        note(`${lengthText(chosen.width)} × ${lengthWithUnit(chosen.height)}${chosen.sill ? `, sill at ${lengthWithUnit(chosen.sill)}` : ''}.`),
       ],
     };
   }
@@ -2779,7 +2872,7 @@ function toolProps(): { title: string; icon: keyof typeof KIND_ICONS; rows: HTML
           store.family = v;
           renderProps();
         }),
-        note(`${mm(family.width)} × ${mm(family.depth)} × ${mm(family.height)} mm. Change its size once it is placed.`),
+        note(`${lengthText(family.width)} × ${lengthText(family.depth)} × ${lengthWithUnit(family.height)}. Change its size once it is placed.`),
       ],
     };
   }
@@ -2845,7 +2938,7 @@ function memberProps(m: Member): HTMLElement[] {
   return [
     ...rows,
     mmField('Centre above level', m.offset, -20000, (v) => edit((x) => (x.offset = v))),
-    note(`${mm(length)} mm long.${slope} Drag its ends in plan to reroute it.`),
+    note(`${lengthWithUnit(length)} long.${slope} Drag its ends in plan to reroute it.`),
     deleteButton(`Delete ${m.role}`),
   ];
 }
@@ -2879,7 +2972,7 @@ function topoProps(x: Topo): HTMLElement[] {
   const high = Math.max(...x.heights);
   return [
     ...x.points.map((_, i) => mmField(`Point ${i + 1} height`, x.heights[i] ?? 0, -500000, (v) => edit((t) => (t.heights[i] = v)))),
-    note(`${x.points.length} points, from ${mm(low)} to ${mm(high)} mm above the level. Drag a point in the plan to move it; its height is set here.`),
+    note(`${x.points.length} points, from ${lengthText(low)} to ${lengthWithUnit(high)} above the level. Drag a point in the plan to move it; its height is set here.`),
     deleteButton('Delete toposurface'),
   ];
 }
@@ -2943,7 +3036,7 @@ function extrusionProps(x: Extrusion): HTMLElement[] {
     row,
     checkField('Conceptual mass', x.mass ?? false, (v) => edit((e) => (v ? (e.mass = true) : delete e.mass))),
     ...(x.mass ? massRows(x) : []),
-    note(`Area ${polygonArea(x.points).toFixed(2)} m² in plan, ${mm(Math.abs(x.end - x.start))} mm tall. A void is shown in red and left out of the IFC export; it cuts an opening in any floor, ceiling, pad or flat roof it passes through and lies wholly inside. It does not cut walls.`),
+    note(`Area ${polygonArea(x.points).toFixed(2)} m² in plan, ${lengthWithUnit(Math.abs(x.end - x.start))} tall. A void is shown in red and left out of the IFC export; it cuts an opening in any floor, ceiling, pad or flat roof it passes through and lies wholly inside. It does not cut walls.`),
     deleteButton('Delete extrusion'),
   ];
 }

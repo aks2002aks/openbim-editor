@@ -239,3 +239,13 @@ h2 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 8px; font-siz
   .statusbar { flex-wrap: wrap; }
   .brand span { display: none; }
 }
+
+/* Annotation over an elevation or section. */
+#view3d-marks { z-index: 1; pointer-events: none; }
+#mark-tools { display: inline-flex; gap: 2px; }
+#mark-tools[hidden] { display: none; }
+.view > footer #mark-tools button { width: auto; padding: 0 6px; font-size: 11.5px; color: var(--accent-ink); }
+.view > footer #mark-tools button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.mark-text { position: absolute; z-index: 3; width: 180px; padding: 2px 5px; border: 1px solid var(--accent); border-radius: 3px; background: var(--panel); font-size: 12px; }
+#schedule-table td.editable { cursor: text; box-shadow: inset 0 -1px 0 var(--accent); }
+#schedule-table td.editable input { width: 100%; min-width: 60px; padding: 0 3px; border: 1px solid var(--accent); border-radius: 2px; font: inherit; text-align: inherit; }

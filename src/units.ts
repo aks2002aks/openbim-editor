@@ -73,3 +73,16 @@ export function parseFeetInches(text: string): number | null {
   if (feet === null || inches === null) return null;
   return sign * (feet * 0.3048 + inches * 0.0254);
 }
+
+/** A length as it is written in the current unit, without the unit's name: 3000, 3.0 or 9' 10". */
+export const lengthText = (metres: number): string => (unit === 'ftin' ? feetInches(metres) : String(toUnit(metres)));
+/** The current unit as it is written after a number; feet and inches carry their own marks. */
+export const unitLabel = (): string => ({ mm: 'mm', cm: 'cm', m: 'm', in: 'in', ft: 'ft', ftin: '' })[unit];
+/** A length with its unit: 3000 mm, 9' 10". */
+export const lengthWithUnit = (metres: number): string => `${lengthText(metres)} ${unitLabel()}`.trim();
+/** A length typed in the current unit, in metres; null if it cannot be read. */
+export function parseLength(text: string): number | null {
+  if (unit === 'ftin') return parseFeetInches(text);
+  const value = Number(text);
+  return text.trim() === '' || !Number.isFinite(value) ? null : fromUnit(value);
+}

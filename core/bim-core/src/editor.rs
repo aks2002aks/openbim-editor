@@ -796,6 +796,21 @@ impl Editor {
         Ok(())
     }
 
+    /// Replace the annotations on elevations and sections. One on a view that is not there is dropped.
+    pub fn put_view_marks(&mut self, json: &str) -> Result<(), String> {
+        let mut marks: Vec<crate::model::ViewMark> = serde_json::from_str(json).map_err(|e| format!("Those annotations are not valid: {e}"))?;
+        if marks.iter().any(|m| ![m.ax, m.ay, m.bx, m.by].iter().all(|v| v.is_finite()) || !matches!(m.kind.as_str(), "text" | "dim" | "spot")) {
+            return Err("An annotation is a text, a dimension or a spot elevation, at a place in its view.".into());
+        }
+        marks.retain(|m| {
+            matches!(m.view.as_str(), "south" | "north" | "east" | "west") || self.project.sections.iter().any(|s| m.view == format!("section:{}", s.id))
+        });
+        marks.retain(|m| m.kind != "text" || !m.text.trim().is_empty());
+        self.checkpoint();
+        self.project.view_marks = marks;
+        Ok(())
+    }
+
     /// Replace the project's revisions, in the order they were issued.
     pub fn put_revisions(&mut self, json: &str) -> Result<(), String> {
         let revisions: Vec<Revision> = serde_json::from_str(json).map_err(|e| format!("Those revisions are not valid: {e}"))?;
@@ -2323,5 +2338,20 @@ mod tests {
         let kept = area(&e);
         assert_eq!(e.refresh_rooms(), 0);
         assert_eq!(area(&e), kept);
+    }
+
+    #[test]
+    fn annotations_on_views_are_kept_with_the_project_and_undone() {
+        let mut e = Editor::new("s");
+        e.put_view_marks(r#"[{"id":"a","view":"south","kind":"dim","ax":0,"ay":0,"bx":0,"by":3},
+            {"id":"b","view":"section:gone","kind":"spot","ax":1,"ay":3},{"id":"c","view":"east","kind":"text","ax":1,"ay":1,"text":" "}]"#)
+            .unwrap();
+        assert_eq!(e.project.view_marks.len(), 1, "one on a view that is not there, and an empty text, are dropped");
+        let saved = serde_json::to_string(&e.project).unwrap();
+        assert!(saved.contains("\"viewMarks\""));
+        assert_eq!(crate::parse::parse_project(&saved).unwrap().view_marks, e.project.view_marks);
+        assert!(e.put_view_marks(r#"[{"id":"a","view":"south","kind":"arrow","ax":0,"ay":0}]"#).is_err());
+        e.undo();
+        assert!(e.project.view_marks.is_empty());
     }
 }

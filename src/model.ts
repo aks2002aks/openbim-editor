@@ -159,6 +159,20 @@ export interface Stair {
 }
 
 /** A named room, drawn as a boundary. */
+/** An annotation drawn on an elevation or a section view, in that view's own plane. */
+export interface ViewMark {
+  id: string;
+  /** 'south', 'north', 'east', 'west', or 'section:' and a section's id. */
+  view: string;
+  kind: 'text' | 'dim' | 'spot';
+  /** Across the view, in metres, and the height. */
+  ax: number;
+  ay: number;
+  bx?: number;
+  by?: number;
+  text?: string;
+}
+
 export interface Room {
   id: string;
   levelId: string;
@@ -481,6 +495,8 @@ export interface Project {
   revisions: Revision[];
   /** General notes, for a note block on sheets. */
   notes?: string[];
+  /** Annotations on elevations and sections. */
+  viewMarks?: ViewMark[];
   /** The ids of elements pinned in place. */
   pinned?: string[];
   /** The project's own door and window types. The first of each kind is what a new one is unless another is chosen. */
@@ -1074,6 +1090,12 @@ export class Store {
   setValue(parameterId: string, value: string | number | boolean | null): void {
     if (!this.selection) return;
     this.editor.setValue(this.picked, parameterId, JSON.stringify(value));
+    this.changed();
+  }
+
+  /** Replace the annotations on elevations and sections. */
+  putViewMarks(marks: ViewMark[]): void {
+    this.editor.putViewMarks(JSON.stringify(marks));
     this.changed();
   }
 
