@@ -2,6 +2,9 @@
 
 import {
   clampOffset,
+  Dimension,
+  elementAnchor,
+  elementLabel,
   OPENING_DEFAULTS,
   OpeningKind,
   Point,
@@ -18,12 +21,13 @@ import {
 } from './model';
 
 /** Tools that draw from one point to another. */
-type LineTool = 'wall' | 'stair' | 'grid';
+type LineTool = 'wall' | 'stair' | 'grid' | 'dimension';
 /** Tools that draw a closed boundary. */
 type AreaTool = SlabKind | 'room';
-export type Tool = 'select' | LineTool | OpeningKind | AreaTool | 'column';
+export type Tool = 'select' | LineTool | OpeningKind | AreaTool | 'column' | 'text' | 'tag';
 
-const isLine = (tool: Tool): tool is LineTool => tool === 'wall' || tool === 'stair' || tool === 'grid';
+const isLine = (tool: Tool): tool is LineTool =>
+  tool === 'wall' || tool === 'stair' || tool === 'grid' || tool === 'dimension';
 const isOpening = (tool: Tool): tool is OpeningKind => tool === 'door' || tool === 'window';
 const isArea = (tool: Tool): tool is AreaTool =>
   tool === 'floor' || tool === 'roof' || tool === 'ceiling' || tool === 'room';
@@ -51,6 +55,17 @@ interface Drag {
 
 const css = (name: string): string =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+/** The two ends of a dimension's own line: its points moved `offset` to one side. */
+function dimensionLine(d: Dimension): [Point, Point] {
+  const len = Math.hypot(d.bx - d.ax, d.by - d.ay) || 1;
+  const nx = ((d.by - d.ay) / len) * d.offset;
+  const ny = (-(d.bx - d.ax) / len) * d.offset;
+  return [
+    { x: d.ax + nx, y: d.ay + ny },
+    { x: d.bx + nx, y: d.by + ny },
+  ];
+}
 
 /** Distance from a point to a segment. */
 function toSegment(p: Point, ax: number, ay: number, bx: number, by: number): number {
@@ -86,6 +101,8 @@ export class PlanView {
   onCursor: (x: number, y: number) => void = () => {};
   /** Called when the plan is zoomed, with the zoom in percent (100 is 60 px to a metre). */
   onZoom: (percent: number) => void = () => {};
+  /** Called when a text note has just been placed, so its words can be typed. */
+  onTextPlaced: () => void = () => {};
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -280,6 +297,7 @@ export class PlanView {
     if (tool === 'wall') this.store.addWall(s.x, s.y, end.x, end.y);
     else if (tool === 'stair') this.store.addStair(s.x, s.y, end.x, end.y);
     else if (tool === 'grid') this.store.addGrid(s.x, s.y, end.x, end.y);
+    else if (tool === 'dimension') this.store.addDimension(s.x, s.y, end.x, end.y);
   }
 
   /** Finish the boundary being drawn. */
@@ -315,6 +333,16 @@ export class PlanView {
     } else if (tool === 'column') {
       const p = this.snap(world, true, null);
       this.store.addColumn(p.x, p.y);
+    } else if (tool === 'text') {
+      const id = this.store.addText(world.x, world.y);
+      this.setTool('select');
+      this.store.select({ kind: 'text', id });
+      this.onTextPlaced();
+    } else if (tool === 'tag') {
+      // Tag what is under the pointer, the tag itself a little up and to the right of it.
+      const target = this.hit(world, false);
+      const taggable = target && target.kind !== 'tag' && target.kind !== 'text' && target.kind !== 'dimension';
+      if (taggable) this.store.addTag(target, world.x + 28 / this.scale, world.y - 28 / this.scale);
     } else {
       const p = this.polySnap(world, e.altKey);
       this.cursor = p;
@@ -341,6 +369,7 @@ export class PlanView {
       this.cursor = world;
     } else if (isLine(tool)) this.cursor = this.snap(world, e.altKey);
     else if (tool === 'column') this.cursor = this.snap(world, true, null);
+    else if (tool === 'text' || tool === 'tag') this.cursor = world;
     else this.cursor = this.polySnap(world, e.altKey);
     this.onCursor(this.cursor.x, this.cursor.y);
     this.draw();
@@ -386,7 +415,15 @@ export class PlanView {
   /** A wall, stair or grid line by selection. */
   private line(sel: NonNullable<Selection>, project: Project): Ends | null {
     const list: Ends[] | null =
-      sel.kind === 'wall' ? project.walls : sel.kind === 'stair' ? project.stairs : sel.kind === 'grid' ? project.grids : null;
+      sel.kind === 'wall'
+        ? project.walls
+        : sel.kind === 'stair'
+          ? project.stairs
+          : sel.kind === 'grid'
+            ? project.grids
+            : sel.kind === 'dimension'
+              ? project.dimensions
+              : null;
     return list?.find((x) => x.id === sel.id) ?? null;
   }
 
@@ -458,10 +495,17 @@ export class PlanView {
         const length = wallLength(wall) || 1;
         const along = ((world.x - wall.ax) * (wall.bx - wall.ax) + (world.y - wall.ay) * (wall.by - wall.ay)) / length;
         o.offset = clampOffset(wall, e.altKey ? along : Math.round(along / 0.05) * 0.05, o.width);
-      } else if (sel.kind === 'column') {
-        const c = p.columns.find((x) => x.id === sel.id);
-        const was = base.columns.find((x) => x.id === sel.id);
-        if (c && was) (c.x = was.x + dx), (c.y = was.y + dy);
+      } else if (sel.kind === 'column' || sel.kind === 'text' || sel.kind === 'tag') {
+        const find = (q: Project): (Point & { id: string }) | undefined =>
+          (sel.kind === 'column' ? q.columns : sel.kind === 'text' ? q.texts : q.tags).find((x) => x.id === sel.id);
+        const c = find(p);
+        const was = find(base);
+        // Annotations move freely; a column keeps to the grid.
+        const free = sel.kind !== 'column';
+        if (c && was) {
+          c.x = was.x + (free ? world.x - drag.from.x : dx);
+          c.y = was.y + (free ? world.y - drag.from.y : dy);
+        }
       } else if (sel.kind === 'slab' || sel.kind === 'room') {
         const find = (q: Project) => (sel.kind === 'slab' ? q.slabs : q.rooms).find((x) => x.id === sel.id);
         const item = find(p);
@@ -537,6 +581,26 @@ export class PlanView {
     const { project } = this.store;
     const near = 6 / this.scale;
     const walls = new Map(this.levelWalls().map((w) => [w.id, w]));
+
+    // Annotations sit on top of the model, so they are picked first.
+    for (const tag of this.onLevel(project.tags)) {
+      const label = elementLabel(project, tag.target);
+      if (!label) continue;
+      const { w, h } = this.tagSize(label);
+      if (Math.abs(p.x - tag.x) <= w / 2 / this.scale && Math.abs(p.y - tag.y) <= h / 2 / this.scale) {
+        return { kind: 'tag', id: tag.id };
+      }
+    }
+    for (const t of this.onLevel(project.texts)) {
+      const width = Math.max(t.text.length * t.size * 0.6, t.size);
+      if (p.x >= t.x - near && p.x <= t.x + width + near && p.y <= t.y + near && p.y >= t.y - t.size - near) {
+        return { kind: 'text', id: t.id };
+      }
+    }
+    for (const d of this.onLevel(project.dimensions)) {
+      const [a, b] = dimensionLine(d);
+      if (toSegment(p, a.x, a.y, b.x, b.y) <= near * 1.5) return { kind: 'dimension', id: d.id };
+    }
 
     for (const o of project.openings) {
       const wall = walls.get(o.wallId);
@@ -643,6 +707,17 @@ export class PlanView {
     for (const s of slabs) if (s.kind !== 'floor') this.area(s.points, s.kind, s.id === selectedId, true);
     for (const r of rooms) this.roomLabel(r.name, r.points);
     for (const g of project.grids) this.gridLine(g.ax, g.ay, g.bx, g.by, g.label, g.id === selectedId);
+    for (const d of this.onLevel(project.dimensions)) this.dimension(d, d.id === selectedId);
+    for (const t of this.onLevel(project.texts)) {
+      ctx.font = `${Math.max(6, t.size * this.scale)}px system-ui, sans-serif`;
+      ctx.fillStyle = css(t.id === selectedId ? '--accent' : '--annotation');
+      ctx.fillText(t.text, ...this.toScreen(t.x, t.y));
+    }
+    for (const tag of this.onLevel(project.tags)) {
+      const label = elementLabel(project, tag.target);
+      const anchor = elementAnchor(project, tag.target);
+      if (label && anchor) this.tag(label, tag.x, tag.y, anchor, tag.id === selectedId);
+    }
 
     if (this.tool === 'select') {
       // Handles: drag one to stretch a line or move a boundary's corner.
@@ -806,6 +881,86 @@ export class PlanView {
     ctx.textBaseline = 'alphabetic';
   }
 
+  /** A dimension: witness lines out from the two points, a ticked line between them, the length above it. */
+  private dimension(d: Dimension, lit: boolean): void {
+    const { ctx } = this;
+    const [p, q] = dimensionLine(d);
+    const [ax, ay] = this.toScreen(d.ax, d.ay);
+    const [bx, by] = this.toScreen(d.bx, d.by);
+    const [px, py] = this.toScreen(p.x, p.y);
+    const [qx, qy] = this.toScreen(q.x, q.y);
+    const colour = css(lit ? '--accent' : '--annotation');
+    ctx.strokeStyle = colour;
+    ctx.fillStyle = colour;
+    ctx.lineWidth = lit ? 1.5 : 1;
+    ctx.lineCap = 'butt';
+    const len = Math.hypot(qx - px, qy - py) || 1;
+    const ux = (qx - px) / len;
+    const uy = (qy - py) / len;
+    ctx.beginPath();
+    // Witness lines, running a little past the dimension line.
+    for (const [fx, fy, tx, ty] of [[ax, ay, px, py], [bx, by, qx, qy]]) {
+      const w = Math.hypot(tx - fx, ty - fy) || 1;
+      ctx.moveTo(fx + ((tx - fx) / w) * 4, fy + ((ty - fy) / w) * 4);
+      ctx.lineTo(tx + ((tx - fx) / w) * 5, ty + ((ty - fy) / w) * 5);
+    }
+    ctx.moveTo(px - ux * 5, py - uy * 5);
+    ctx.lineTo(qx + ux * 5, qy + uy * 5);
+    // Ticks: a short slash across each end.
+    for (const [x, y] of [[px, py], [qx, qy]]) {
+      ctx.moveTo(x - (ux - uy) * 4, y - (uy + ux) * 4);
+      ctx.lineTo(x + (ux - uy) * 4, y + (uy + ux) * 4);
+    }
+    ctx.stroke();
+    // The length, along the line and the right way up.
+    let angle = Math.atan2(qy - py, qx - px);
+    if (angle > Math.PI / 2 || angle <= -Math.PI / 2) angle += Math.PI;
+    ctx.save();
+    ctx.translate((px + qx) / 2, (py + qy) / 2);
+    ctx.rotate(angle);
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(String(Math.round(Math.hypot(d.bx - d.ax, d.by - d.ay) * 1000)), 0, -4);
+    ctx.restore();
+    ctx.textAlign = 'left';
+  }
+
+  /** A tag's box on screen, in pixels. */
+  private tagSize(label: string): { w: number; h: number } {
+    this.ctx.font = '11px system-ui, sans-serif';
+    return { w: this.ctx.measureText(label).width + 12, h: 18 };
+  }
+
+  /** A tag: a boxed name with a leader to the element it names. */
+  private tag(label: string, x: number, y: number, anchor: Point, lit: boolean): void {
+    const { ctx } = this;
+    const { w, h } = this.tagSize(label);
+    const [sx, sy] = this.toScreen(x, y);
+    const [tx, ty] = this.toScreen(anchor.x, anchor.y);
+    const colour = css(lit ? '--accent' : '--annotation');
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = lit ? 1.5 : 1;
+    if (Math.abs(tx - sx) > w / 2 || Math.abs(ty - sy) > h / 2) {
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+      ctx.fillStyle = colour;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = css('--plan-bg');
+    ctx.fillRect(sx - w / 2, sy - h / 2, w, h);
+    ctx.strokeRect(sx - w / 2, sy - h / 2, w, h);
+    ctx.fillStyle = colour;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, sx, sy + 0.5);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+  }
+
   /** A door (leaf and swing) or a window (glass lines) in its wall, drawn in the wall's frame. */
   private opening(wall: Wall, kind: OpeningKind, offset: number, width: number, lit: boolean, ghost: boolean): void {
     const { ctx } = this;
@@ -859,6 +1014,7 @@ export class PlanView {
       return;
     }
     if (tool === 'column') return this.column(this.cursor.x, this.cursor.y, 0.3, 0.3, true);
+    if (tool === 'text' || tool === 'tag') return;
     if (isArea(tool) && this.poly.length) this.area([...this.poly, this.cursor], tool, true, false);
 
     const end = isLine(tool) && this.start ? this.endPoint() : this.cursor;

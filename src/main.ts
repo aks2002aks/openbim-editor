@@ -1,6 +1,10 @@
 import {
   clampOffset,
   Column,
+  Dimension,
+  elementLabel,
+  Tag,
+  TextNote,
   emptyProject,
   Grid,
   Level,
@@ -39,6 +43,9 @@ const HINTS: Record<Tool, string> = {
   column: 'Column: click to place one. Esc returns to Modify.',
   stair: 'Stair: click the foot of the flight, then the top. It climbs one level height. Type a length in mm and press Enter.',
   grid: 'Grid: click the start of the line, then its end. Lines up the plan are numbered, lines across are lettered.',
+  dimension: 'Aligned dimension: click the two points to measure between. Points snap to wall ends. Alt frees the angle.',
+  text: 'Text: click where the note goes, then type its words in Properties.',
+  tag: 'Tag: click an element to label it with its name. Drag the tag to move it; its leader follows.',
 };
 
 function status(message: string, isError = false): void {
@@ -176,6 +183,12 @@ $('fit-all').addEventListener('click', () => {
   view3d.fit();
 });
 plan.onZoom = (percent) => ($('plan-zoom').textContent = `${percent}%`);
+// A new text note is selected: put the caret in its Text field, ready to type over.
+plan.onTextPlaced = () => {
+  const field = document.querySelector<HTMLInputElement>('#props input');
+  field?.focus();
+  field?.select();
+};
 
 // ---- ribbon tabs ----------------------------------------------------------
 
@@ -548,6 +561,18 @@ function renderBrowser(): void {
     [branch('Grids', true)],
     project.grids.map((g) => [`Grid ${g.label}`, '', selection?.id === g.id, () => store.select({ kind: 'grid', id: g.id })]),
   );
+  group(
+    [branch('Dimensions', true)],
+    onLevel(project.dimensions).map((d, i) => [`Dimension ${i + 1}`, `${mm(Math.hypot(d.bx - d.ax, d.by - d.ay))}`, selection?.id === d.id, () => store.select({ kind: 'dimension', id: d.id })]),
+  );
+  group(
+    [branch('Text', true)],
+    onLevel(project.texts).map((t) => [t.text, '', selection?.id === t.id, () => store.select({ kind: 'text', id: t.id })]),
+  );
+  group(
+    [branch('Tags', true)],
+    onLevel(project.tags).map((t) => [`Tag: ${elementLabel(project, t.target) ?? 'missing'}`, '', selection?.id === t.id, () => store.select({ kind: 'tag', id: t.id })]),
+  );
   const SLAB_NAMES = { floor: ['Floors', 'Floor'], roof: ['Roofs', 'Roof'], ceiling: ['Ceilings', 'Ceiling'] };
   for (const kind of ['floor', 'roof', 'ceiling'] as const) {
     group(
@@ -759,10 +784,41 @@ const KIND_ICONS = {
   stair: 'M3 20h4v-4h4v-4h4V8h4V4h2',
   room: 'M4 4h16v16H4zM9 15l3-6 3 6M10 13h4',
   grid: 'M8 3v18M16 3v18M3 8h18M3 16h18',
+  dimension: 'M4 6v12M20 6v12M4 12h16M7 9l-3 3 3 3M17 9l3 3-3 3',
+  text: 'M5 6V4h14v2M12 4v16M9 20h6',
+  tag: 'M3 12V4h8l10 10-8 8zM7.5 8.5h.01',
   level: 'M3 17l9 4 9-4M3 12l9 4 9-4M12 3l9 4-9 4-9-4z',
 };
 
+function dimensionProps(d: Dimension): HTMLElement[] {
+  const edit = editor((p) => p.dimensions, d.id);
+  return [
+    mmField('Offset', d.offset, -20000, (v) => edit((x) => (x.offset = v))),
+    note(`Measures ${mm(Math.hypot(d.bx - d.ax, d.by - d.ay))} mm between its two points. It does not follow the walls: drag its ends to remeasure. A negative offset puts the line on the other side.`),
+    deleteButton('Delete dimension'),
+  ];
+}
+
+function textProps(t: TextNote): HTMLElement[] {
+  const edit = editor((p) => p.texts, t.id);
+  return [
+    textField('Text', t.text, (v) => edit((x) => (x.text = v))),
+    mmField('Letter height', t.size, 20, (v) => edit((x) => (x.size = v))),
+    deleteButton('Delete text'),
+  ];
+}
+
+function tagProps(t: Tag): HTMLElement[] {
+  return [
+    note(`Names ${elementLabel(store.project, t.target) ?? 'an element that is gone'} and follows it. Rename a room to change its tag. Drag the tag to move it.`),
+    deleteButton('Delete tag'),
+  ];
+}
+
 function renderProps(): void {
+  const dimension = store.selected('dimension');
+  const text = store.selected('text');
+  const tag = store.selected('tag');
   const wall = store.selected('wall');
   const opening = store.selected('opening');
   const slab = store.selected('slab');
@@ -790,7 +846,13 @@ function renderProps(): void {
                 ? roomProps(room)
                 : grid
                   ? gridProps(grid)
-                  : levelProps(store.activeLevel)),
+                  : dimension
+                    ? dimensionProps(dimension)
+                    : text
+                      ? textProps(text)
+                      : tag
+                        ? tagProps(tag)
+                        : levelProps(store.activeLevel)),
   );
 }
 
@@ -806,6 +868,7 @@ function renderCounts(): void {
     [p.stairs.length, 'stairs'],
     [p.rooms.length, 'rooms'],
     [p.grids.length, 'grids'],
+    [p.dimensions.length + p.texts.length + p.tags.length, 'annotations'],
   ];
   $('counts').textContent = parts.filter(([n]) => n).map(([n, name]) => `${n} ${name}`).join(' · ') || 'Empty model';
 }

@@ -102,6 +102,36 @@ export interface Grid {
   by: number;
 }
 
+/** A dimension between two points, its line drawn `offset` metres to one side. */
+export interface Dimension {
+  id: string;
+  levelId: string;
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  offset: number;
+}
+
+/** A line of text in plan. `size` is the letter height in metres. */
+export interface TextNote {
+  id: string;
+  levelId: string;
+  x: number;
+  y: number;
+  text: string;
+  size: number;
+}
+
+/** A label that names another element and points at it. */
+export interface Tag {
+  id: string;
+  levelId: string;
+  target: { kind: SelectionKind; id: string };
+  x: number;
+  y: number;
+}
+
 /** The steps of a stair climbing `rise` metres: how many, and each one's going and riser. */
 export function stairSteps(stair: Stair, rise: number): { count: number; going: number; riser: number } {
   const count = Math.max(2, Math.round(rise / 0.17));
@@ -119,9 +149,14 @@ export interface Project {
   stairs: Stair[];
   rooms: Room[];
   grids: Grid[];
+  dimensions: Dimension[];
+  texts: TextNote[];
+  tags: Tag[];
 }
 
-export type SelectionKind = 'wall' | 'opening' | 'slab' | 'column' | 'stair' | 'room' | 'grid';
+export type SelectionKind =
+  | 'wall' | 'opening' | 'slab' | 'column' | 'stair' | 'room' | 'grid'
+  | 'dimension' | 'text' | 'tag';
 export type Selection = { kind: SelectionKind; id: string } | null;
 
 /** Where each kind of element is kept in the project. */
@@ -133,6 +168,9 @@ const LISTS = {
   stair: 'stairs',
   room: 'rooms',
   grid: 'grids',
+  dimension: 'dimensions',
+  text: 'texts',
+  tag: 'tags',
 } as const satisfies Record<SelectionKind, keyof Project>;
 
 /** Area of a boundary in square metres. */
@@ -175,6 +213,9 @@ export function emptyProject(): Project {
     stairs: [],
     rooms: [],
     grids: [],
+    dimensions: [],
+    texts: [],
+    tags: [],
   };
 }
 
@@ -223,7 +264,7 @@ export function parseProject(data: unknown): Project {
     if (!ok) throw new Error('The project has a damaged floor or roof.');
   }
   // Projects saved before these existed have none.
-  for (const key of ['columns', 'stairs', 'rooms', 'grids'] as const) {
+  for (const key of ['columns', 'stairs', 'rooms', 'grids', 'dimensions', 'texts', 'tags'] as const) {
     if (p[key] === undefined) (p[key] as unknown[]) = [];
     if (!Array.isArray(p[key])) throw new Error(`The project has damaged ${key}.`);
   }
@@ -235,9 +276,69 @@ export function parseProject(data: unknown): Project {
       (r) => onLevel(r) && typeof r.name === 'string' && Array.isArray(r.points) &&
         r.points.length >= 3 && r.points.every((q) => q && num(q.x) && num(q.y)),
     ) &&
-    p.grids.every((g) => typeof g.label === 'string' && [g.ax, g.ay, g.bx, g.by].every(num));
-  if (!fine) throw new Error('The project has a damaged column, stair, room or grid.');
+    p.grids.every((g) => typeof g.label === 'string' && [g.ax, g.ay, g.bx, g.by].every(num)) &&
+    p.dimensions.every((d) => onLevel(d) && [d.ax, d.ay, d.bx, d.by, d.offset].every(num)) &&
+    p.texts.every((t) => onLevel(t) && typeof t.text === 'string' && [t.x, t.y, t.size].every(num)) &&
+    p.tags.every((t) => onLevel(t) && typeof t.target?.id === 'string' && [t.x, t.y].every(num));
+  if (!fine) throw new Error('The project has a damaged column, stair, room, grid or annotation.');
   return p;
+}
+
+/** The level an element is on, or null for a grid line (every level) or a missing element. */
+function levelOf(p: Project, sel: NonNullable<Selection>): string | null {
+  if (sel.kind === 'grid') return null;
+  if (sel.kind === 'opening') {
+    const o = p.openings.find((x) => x.id === sel.id);
+    return p.walls.find((w) => w.id === o?.wallId)?.levelId ?? null;
+  }
+  const list = p[LISTS[sel.kind]] as { id: string; levelId: string }[];
+  return list.find((x) => x.id === sel.id)?.levelId ?? null;
+}
+
+/** An element's name as the project browser lists it, such as "Door 2"; null if it is gone. */
+export function elementLabel(p: Project, sel: NonNullable<Selection>): string | null {
+  const levelId = levelOf(p, sel);
+  if (sel.kind === 'grid') {
+    const g = p.grids.find((x) => x.id === sel.id);
+    return g ? `Grid ${g.label}` : null;
+  }
+  if (!levelId) return null;
+  if (sel.kind === 'room') return p.rooms.find((r) => r.id === sel.id)?.name ?? null;
+  const name = (word: string, peers: { id: string }[]) => `${word} ${peers.findIndex((x) => x.id === sel.id) + 1}`;
+  const here = <T extends { levelId: string }>(all: T[]) => all.filter((x) => x.levelId === levelId);
+  if (sel.kind === 'opening') {
+    const kind = p.openings.find((o) => o.id === sel.id)!.kind;
+    const walls = new Set(here(p.walls).map((w) => w.id));
+    return name(kind === 'door' ? 'Door' : 'Window', p.openings.filter((o) => o.kind === kind && walls.has(o.wallId)));
+  }
+  if (sel.kind === 'slab') {
+    const kind = p.slabs.find((s) => s.id === sel.id)!.kind;
+    return name(kind[0].toUpperCase() + kind.slice(1), here(p.slabs).filter((s) => s.kind === kind));
+  }
+  const word = sel.kind[0].toUpperCase() + sel.kind.slice(1);
+  return name(word, here(p[LISTS[sel.kind]] as { id: string; levelId: string }[]));
+}
+
+/** The point in plan a tag's leader points at: the middle of the element. */
+export function elementAnchor(p: Project, sel: NonNullable<Selection>): Point | null {
+  const middle = (pts: Point[]) => ({
+    x: pts.reduce((sum, q) => sum + q.x, 0) / pts.length,
+    y: pts.reduce((sum, q) => sum + q.y, 0) / pts.length,
+  });
+  if (sel.kind === 'opening') {
+    const o = p.openings.find((x) => x.id === sel.id);
+    const w = p.walls.find((x) => x.id === o?.wallId);
+    if (!o || !w) return null;
+    const t = o.offset / (wallLength(w) || 1);
+    return { x: w.ax + (w.bx - w.ax) * t, y: w.ay + (w.by - w.ay) * t };
+  }
+  const item = (p[LISTS[sel.kind]] as { id: string }[]).find((x) => x.id === sel.id) as
+    | (Partial<Point> & { points?: Point[]; ax?: number; ay?: number; bx?: number; by?: number })
+    | undefined;
+  if (!item) return null;
+  if (item.points) return middle(item.points);
+  if (item.ax !== undefined) return { x: (item.ax + item.bx!) / 2, y: (item.ay! + item.by!) / 2 };
+  return item.x !== undefined ? { x: item.x, y: item.y! } : null;
 }
 
 /** Keep an opening inside its wall. */
@@ -389,6 +490,25 @@ export class Store {
     return (list.find((x) => x.id === sel.id) as Project[(typeof LISTS)[K]][number]) ?? null;
   }
 
+  addDimension(ax: number, ay: number, bx: number, by: number): void {
+    const levelId = this.activeLevelId;
+    this.edit((p) => p.dimensions.push({ id: newId('dimension'), levelId, ax, ay, bx, by, offset: 0.6 }));
+  }
+
+  /** Add a text note and return its id. */
+  addText(x: number, y: number): string {
+    const id = newId('text');
+    const levelId = this.activeLevelId;
+    this.edit((p) => p.texts.push({ id, levelId, x, y, text: 'Text', size: 0.25 }));
+    return id;
+  }
+
+  /** Tag an element with its name, the tag placed at (x, y). */
+  addTag(target: NonNullable<Selection>, x: number, y: number): void {
+    const levelId = this.activeLevelId;
+    this.edit((p) => p.tags.push({ id: newId('tag'), levelId, target: { ...target }, x, y }));
+  }
+
   addColumn(x: number, y: number): void {
     const level = this.activeLevel;
     this.edit((p) =>
@@ -480,6 +600,8 @@ export class Store {
         const key = LISTS[sel.kind];
         (p[key] as { id: string }[]) = (p[key] as { id: string }[]).filter((x) => x.id !== sel.id);
       }
+      // A tag goes with the element it names.
+      p.tags = p.tags.filter((t) => elementAnchor(p, t.target) !== null);
     });
   }
 

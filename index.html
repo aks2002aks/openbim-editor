@@ -34,6 +34,7 @@
     <nav class="ribbon" aria-label="Tools">
       <div class="tabs" role="tablist">
         <button role="tab" data-tab="architecture" aria-selected="true">Architecture</button>
+        <button role="tab" data-tab="annotate" aria-selected="false">Annotate</button>
         <button role="tab" data-tab="insert" aria-selected="false">Insert</button>
         <button role="tab" data-tab="view" aria-selected="false">View</button>
       </div>
@@ -75,6 +76,33 @@
             <button class="tool" data-tool="grid" title="Grid line (G)"><svg viewBox="0 0 24 24"><path d="M8 3v18M16 3v18M3 8h18M3 16h18" /><circle cx="8" cy="3" r="1.6" /><circle cx="3" cy="8" r="1.6" /></svg><span>Grid</span></button>
           </div>
           <div class="caption">Datum</div>
+        </div>
+      </div>
+
+      <div class="tabpanel" data-panel="annotate" hidden>
+        <div class="group">
+          <div class="tools">
+            <button class="tool big" data-tool="select" title="Modify: select and edit elements (V)"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-2 6z" /></svg><span>Modify</span></button>
+          </div>
+          <div class="caption">Select</div>
+        </div>
+        <div class="group">
+          <div class="tools">
+            <button class="tool" data-tool="dimension" title="Aligned dimension: click two points"><svg viewBox="0 0 24 24"><path d="M4 6v12M20 6v12M4 12h16M7 9l-3 3 3 3M17 9l3 3-3 3" /></svg><span>Aligned</span></button>
+          </div>
+          <div class="caption">Dimension</div>
+        </div>
+        <div class="group">
+          <div class="tools">
+            <button class="tool" data-tool="text" title="Text: click where it goes, then type it in Properties"><svg viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6" /></svg><span>Text</span></button>
+          </div>
+          <div class="caption">Text</div>
+        </div>
+        <div class="group">
+          <div class="tools">
+            <button class="tool" data-tool="tag" title="Tag: click an element to label it with its name"><svg viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8zM7.5 8.5h.01" /></svg><span>Tag</span></button>
+          </div>
+          <div class="caption">Tag</div>
         </div>
       </div>
 
