@@ -1781,6 +1781,31 @@ impl Project {
         out
     }
 
+    /// Path reinforcement: the bars laid along a model line that is marked for it, each as (where it starts,
+    /// where it ends), with their diameter in metres. The bars lie square to the line, to its left as drawn,
+    /// one at each spacing along every stretch of it.
+    pub fn path_bars(&self, line: &Detail) -> (Vec<(Point, Point)>, f64) {
+        let Some(r) = self.data.get(&line.id).and_then(|d| d.get("pathRebar")).filter(|_| line.shape == "model") else { return (vec![], 0.0) };
+        let mm = |k: &str| r.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0) / 1000.0;
+        let (diameter, spacing, length) = (mm("diameter"), mm("spacing").max(0.05), mm("length"));
+        let mut bars = vec![];
+        for s in line.points.windows(2) {
+            let run = s[0].distance(s[1]);
+            if run < 0.01 || length <= 0.0 {
+                continue;
+            }
+            let (ux, uy) = ((s[1].x - s[0].x) / run, (s[1].y - s[0].y) / run);
+            // To the left of the way it is drawn, on a plan whose y runs down.
+            let (nx, ny) = (uy, -ux);
+            let count = ((run / spacing).floor() as usize).min(2000);
+            for i in 0..=count {
+                let at = Point::new(s[0].x + ux * spacing * i as f64, s[0].y + uy * spacing * i as f64);
+                bars.push((at, Point::new(at.x + nx * length, at.y + ny * length)));
+            }
+        }
+        (bars, diameter)
+    }
+
     /// Where a curtain wall's upright mullions stand along it, both ends included: at the places given for
     /// this wall, or failing those evenly at about its grid spacing.
     pub fn curtain_lines(&self, wall: &Wall) -> Vec<f64> {

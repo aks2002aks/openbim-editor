@@ -2069,6 +2069,17 @@ export function openStructure(store: Store): void {
       el('tr', {}, el('td', { class: 'text', textContent: store.label({ kind: 'slab', id: s.id }) ?? 'Slab' }), el('td', { textContent: `${r.diameter} mm mesh at ${r.links} both ways` }), el('td', { textContent: `${area.toFixed(1)} m²` }), el('td', { textContent: '' }), el('td', { textContent: kg.toFixed(1) })),
     );
   }
+  // Path reinforcement: bars square to a model line, one at each spacing along it.
+  for (const d of p.details.filter((x) => x.shape === 'model')) {
+    const r = p.data?.[d.id]?.pathRebar;
+    if (!r) continue;
+    const count = d.points.slice(1).reduce((n, q, i) => n + Math.floor((Math.hypot(q.x - d.points[i].x, q.y - d.points[i].y) * 1000) / Math.max(r.spacing, 50)) + 1, 0);
+    const kg = ((count * r.length) / 1000) * ((r.diameter * r.diameter) / 162);
+    steel += kg;
+    bars.createTBody().append(
+      el('tr', {}, el('td', { class: 'text', textContent: 'Path reinforcement' }), el('td', { textContent: `${count} × ${r.diameter} mm at ${r.spacing}` }), el('td', { textContent: (r.length / 1000).toFixed(2) }), el('td', { textContent: '-' }), el('td', { textContent: kg.toFixed(0) })),
+    );
+  }
   const reinforced: [string, string, number, number, number][] = [
     ...p.columns.map((c) => [c.id, store.label({ kind: 'column', id: c.id }) ?? 'Column', c.height, c.width, c.depth] as [string, string, number, number, number]),
     ...p.members.filter((m) => m.role === 'beam' || m.role === 'strip').map((m) => [m.id, store.label({ kind: 'member', id: m.id }) ?? 'Beam', Math.hypot(m.bx - m.ax, m.by - m.ay), m.width, m.depth] as [string, string, number, number, number]),

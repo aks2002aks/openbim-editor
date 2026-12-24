@@ -885,6 +885,18 @@ pub fn scene(project: &Project) -> Scene {
         b.item(start, Kind::Member, &m.id, &m.level_id, if matches!(m.role.as_str(), "beam" | "strip" | "brace") { "structure" } else { "service" }, true);
     }
 
+    // Path reinforcement: bars square to a model line, just under the top of the floor.
+    for line in p.details.iter().filter(|d| d.shape == "model") {
+        let (bars, d) = p.path_bars(line);
+        let Some(level) = p.level(&line.level_id).filter(|_| !bars.is_empty()) else { continue };
+        let (start, r) = (b.mark(), (d / 2.0).max(0.004));
+        for (from, to) in &bars {
+            let f = Frame::along(*from, *to, level.elevation - 0.04);
+            b.boxed(&f, 0.0, from.distance(*to), -r, r, -r, r);
+        }
+        b.item(start, Kind::Detail, &line.id, &line.level_id, "rebar", false);
+    }
+
     // Mesh reinforcement in floors and slab foundations: bars both ways at one spacing, at the middle of the slab.
     for slab in p.slabs.iter().filter(|s| matches!(s.kind.as_str(), "floor" | "pad") && s.points.len() >= 3) {
         let (Some(level), Some((_, d, spacing))) = (p.level(&slab.level_id), rebar(&slab.id)) else { continue };
@@ -1306,6 +1318,23 @@ mod tests {
         assert!((span(&of("r")[0], 1).1 - (1.0 + 1.0 + 1.5)).abs() < 0.02, "{:?}", span(&of("r")[0], 1));
         // A channel is three plates, a tube four.
         assert_eq!((of("c")[0].len() / 108, of("t")[0].len() / 108), (3, 4));
+    }
+
+    #[test]
+    fn path_reinforcement_lays_bars_square_to_its_line() {
+        let s = build(&format!(
+            r#"{{{LEVEL},"details":[{{"id":"p","levelId":"l","shape":"model","points":[{{"x":0,"y":0}},{{"x":2,"y":0}}]}}],"data":{{"p":{{"pathRebar":{{"diameter":12,"spacing":200,"length":1500}}}}}}}}"#
+        ));
+        let bars = s.items.iter().find(|i| i.id == "p" && i.role == "rebar").unwrap();
+        // Eleven bars at 200 along two metres, a box of twelve triangles each.
+        assert_eq!(bars.count, 11 * 36);
+        let v = &s.positions[bars.start as usize * 3..(bars.start + bars.count) as usize * 3];
+        // They run 1.5 m to the left of the line (up the plan, so toward -z), just under the level.
+        let reach = v.chunks_exact(3).map(|p| p[2]).fold(f32::MAX, f32::min);
+        assert!((reach + 1.5).abs() < 1e-5, "{reach}");
+        // All at one height, as thick as a bar.
+        let (low, high) = v.chunks_exact(3).fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])));
+        assert!((high - low - 0.012).abs() < 1e-5, "{low} {high}");
     }
 
     #[test]

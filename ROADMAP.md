@@ -96,7 +96,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Beam | done | rectangular, rolled I, channel or tube section hung from the top of the level, in 3D and in the IFC export as its own profile; beam systems; braces; trusses from a line |
 | Structural wall and floor | done | structural usage on walls; a floor can be marked structural, shown in its schedule and in the IFC export |
 | Foundation: isolated | done | pad footings, strip foundations under walls and slab foundations (the pad element, exported as a base slab) |
-| Rebar, area and path reinforcement, fabric | partial | main bars and links on columns, beams and wall foundations, and mesh in floors and slab foundations, drawn in 3D; a schedule with steel weight; no path reinforcement |
+| Rebar, area and path reinforcement, fabric | done | main bars and links on columns, beams and wall foundations, mesh in floors and slab foundations, and path reinforcement (bars square to a model line at a spacing), drawn in 3D; a schedule with steel weight |
 | Analytical model, loads, boundary conditions | partial | line loads on beams and axial loads on columns; each beam checked for how it is held (resting on both ends, built in at both, or a cantilever): moment, shear and deflection against its limit; no frame analysis |
 | Links to analysis packages (ETABS, STAAD and others) | blocked | proprietary third-party software |
 

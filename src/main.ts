@@ -3199,7 +3199,7 @@ function renderProps(): void {
     const sel = store.selection;
     const data = store.project.data?.[sel.id] ?? {};
     const item = findElement(store.project, sel) as { role?: string; family?: string } | undefined;
-    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports', value: unknown) => {
+    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar', value: unknown) => {
       try {
         store.setData(key, value);
       } catch (err) {
@@ -3618,7 +3618,24 @@ function detailProps(x: Detail): HTMLElement[] {
   const edit = editor('detail', x.id);
   const rows: HTMLElement[] = [];
   if (x.shape === 'refplane') rows.push(textField('Name', x.name ?? 'Reference plane', (v) => edit((d) => (d.name = v))));
-  if (x.shape === 'model') return [note('A model line on this level. It shows in plan and in the 3D view. Drag its points to reshape it.'), deleteButton('Delete')];
+  if (x.shape === 'model') {
+    // A model line can carry path reinforcement: bars square to it, to its left as drawn.
+    const bars = store.project.data?.[x.id]?.pathRebar;
+    const put = (next: { diameter: number; spacing: number; length: number } | null) => store.setData('pathRebar', next);
+    return [
+      note('A model line on this level. It shows in plan and in the 3D view. Drag its points to reshape it.'),
+      checkField('Path reinforcement along it', !!bars, (v) => put(v ? { diameter: 12, spacing: 200, length: 1500 } : null)),
+      ...(bars
+        ? [
+            numField('Bar diameter (mm)', bars.diameter, 6, 50, (v) => put({ ...bars, diameter: v })),
+            numField('Spacing (mm)', bars.spacing, 50, 2000, (v) => put({ ...bars, spacing: v })),
+            numField('Bar length (mm)', bars.length, 100, 20000, (v) => put({ ...bars, length: v })),
+            note('The bars lie square to the line, to its left as it was drawn, just under the top of the floor. They are counted in the reinforcement schedule.'),
+          ]
+        : []),
+      deleteButton('Delete'),
+    ];
+  }
   if (x.shape === 'callout') rows.push(textField('View name', x.name ?? 'Callout', (v) => edit((d) => (d.name = v))));
   if (x.shape === 'symbol') {
     rows.push(selectField('Symbol', [['break', 'Break line'], ['centre', 'Centre line'], ['level', 'Level mark'], ['slope', 'Slope arrow'], ['arrow', 'Arrow'], ['steel', 'Detail: steel I section'], ['timber', 'Detail: timber section'], ['block', 'Detail: masonry unit'], ...(store.project.symbols ?? []).map((o) => [`own:${o.id}`, `Yours: ${o.name}`] as [string, string])], x.style ?? 'break', (v) => edit((d) => (d.style = v))));

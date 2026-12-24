@@ -960,6 +960,8 @@ impl Editor {
         let fits = match key {
             "system" => value.as_str().is_some_and(|id| self.project.systems.iter().any(|s| s.id == id)),
             "load" | "watts" => value.as_f64().is_some_and(|n| n >= 0.0),
+            // Path reinforcement along a model line: bars of a length, square to the line, at a spacing (all in mm).
+            "pathRebar" => ["diameter", "spacing", "length"].iter().all(|k| value.get(k).and_then(|n| n.as_f64()).is_some_and(|n| n > 0.0)),
             "rebar" => ["bars", "diameter", "links"].iter().all(|k| value.get(k).and_then(|n| n.as_f64()).is_some_and(|n| n > 0.0)),
             // A steel connection at a beam's or brace's start or end, a base plate under a column, a wall cast in panels of a width.
             "connectionA" | "connectionB" => value.as_str().is_some_and(|k| ["endplate", "fin", "welded"].contains(&k)),
