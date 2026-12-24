@@ -2118,9 +2118,39 @@ function download(data: BlobPart, extension: string, type: string): void {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-$('save').addEventListener('click', () =>
-  download(JSON.stringify(store.project, null, 2), 'bim.json', 'application/json'),
-);
+/** A scan to keep in a saved project file: no more than 40,000 of its points, taken evenly, as text. */
+function scanForFile(points: Float32Array): { points: number; data: string } {
+  const count = Math.floor(points.length / 6);
+  const step = Math.max(1, Math.ceil(count / 40_000));
+  const kept = new Float32Array(Math.ceil(count / step) * 6);
+  for (let i = 0, k = 0; i < count; i += step, k++) kept.set(points.subarray(i * 6, i * 6 + 6), k * 6);
+  const bytes = new Uint8Array(kept.buffer);
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { points: kept.length / 6, data: btoa(text) };
+}
+
+/** The scan kept in a project file, as the points it holds; null if what is there cannot be read. */
+function scanFromFile(scan: unknown): Float32Array | null {
+  const data = (scan as { data?: unknown } | null)?.data;
+  if (typeof data !== 'string') return null;
+  try {
+    const text = atob(data);
+    const bytes = new Uint8Array(text.length - (text.length % 24));
+    for (let i = 0; i < bytes.length; i++) bytes[i] = text.charCodeAt(i);
+    const points = new Float32Array(bytes.buffer);
+    return points.length >= 6 && points.every((v) => Number.isFinite(v)) ? points : null;
+  } catch {
+    return null;
+  }
+}
+
+$('save').addEventListener('click', () => {
+  // A scan that is on show is kept in the file with the project, thinned; the editor's own state does not hold it.
+  const scan = view3d.cloud ? scanForFile(view3d.cloud) : null;
+  download(JSON.stringify(scan ? { ...store.project, scan } : store.project, null, 2), 'bim.json', 'application/json');
+  if (scan) status(`Saved, with ${scan.points.toLocaleString()} points of the scan kept in the file.`);
+});
 
 // ---- exchange -----------------------------------------------------------
 
@@ -2304,9 +2334,17 @@ fileInput.addEventListener('change', async () => {
   fileInput.value = '';
   if (!file) return;
   try {
-    store.load(parseProject(JSON.parse(await file.text())));
+    const raw = JSON.parse(await file.text()) as Record<string, unknown>;
+    // A scan kept in the file is taken out before the project is read, and shown again as the reference.
+    const scan = scanFromFile(raw.scan);
+    delete raw.scan;
+    store.load(parseProject(raw));
+    if (scan) {
+      plan.setUnderlay(view3d.setReferenceCloud(scan));
+      $<HTMLButtonElement>('clear-rvt').disabled = false;
+    }
     view3d.fit();
-    status(`Opened ${file.name}.`);
+    status(scan ? `Opened ${file.name}, with the ${(scan.length / 6).toLocaleString()} points of its scan.` : `Opened ${file.name}.`);
   } catch (err) {
     const reason = err instanceof SyntaxError ? 'It is not valid JSON.' : (err as Error).message;
     status(`Could not open ${file.name}. ${reason}`, true);

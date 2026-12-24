@@ -888,6 +888,7 @@ export class View3D {
    */
   setReferenceCloud(points: Float32Array, from = 1.0, to = 1.3): Float32Array {
     this.clearReference();
+    this.cloud = points;
     const count = Math.floor(points.length / 6);
     const positions = new Float32Array(count * 3);
     const colours = new Float32Array(count * 3);
@@ -945,7 +946,11 @@ export class View3D {
     return new Float32Array(segments);
   }
 
+  /** The scan shown as the reference, as it was given (six numbers a point); null when the reference is something else or nothing. */
+  cloud: Float32Array | null = null;
+
   clearReference(): void {
+    this.cloud = null;
     if (!this.reference) return;
     this.scene.remove(this.reference);
     this.reference.traverse((obj) => (obj as THREE.Mesh).geometry?.dispose());
