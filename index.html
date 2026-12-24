@@ -267,6 +267,7 @@
             <label class="inline"><input id="mirror-copy" type="checkbox" checked /> Keep original</label>
             <button class="tool" data-modify="match-type" title="Match type: give the other selected elements the type of the first one selected"><svg viewBox="0 0 24 24"><path d="M4 6h8v5H4zM12 8h4v10M13 18h6" /></svg><span>Match type</span></button>
             <button class="tool" data-modify="select-similar" title="Select all instances: everything on this level of the same kind and type as the selection"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" /></svg><span>Select all instances</span></button>
+            <button class="tool" id="filter-selection" title="Filter: keep only some kinds of element in the selection"><svg viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4-2v-4z" /></svg><span>Filter</span></button>
             <button class="tool" data-modify="create-similar" title="Create similar: start the tool that draws another of the selected element, with its type"><svg viewBox="0 0 24 24"><path d="M4 4h9v9H4zM17 14v6M14 17h6" /></svg><span>Create similar</span></button>
             <button class="tool" data-modify="delete" title="Delete the selected element (Delete)"><svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13" /></svg><span>Delete</span></button>
           </div>
@@ -322,6 +323,10 @@
             <button class="tool" id="open-script" title="Script: run JavaScript against the model with the editor's own commands"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13 5l-2 14" /></svg><span>Script</span></button>
             <button class="tool" id="open-clash" title="Interference check: find elements of one group that run into another, such as ducts through beams"><svg viewBox="0 0 24 24"><path d="M3 9h12v6H3zM11 4h6v16h-6z" /><path d="M11 9h4v6h-4z" fill="currentColor" stroke="none" opacity=".35" /></svg><span>Interference check</span></button>
             <button class="tool" id="purge" title="Purge unused: remove the materials and types nothing in the project uses"><svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 11l4 5M14 11l-4 5" /></svg><span>Purge unused</span></button>
+            <button class="tool" id="open-warnings" title="Review warnings: things in the model that are probably mistakes"><svg viewBox="0 0 24 24"><path d="M12 3l10 18H2zM12 10v5M12 18h.01" /></svg><span>Warnings</span></button>
+            <button class="tool" id="transfer-standards" title="Transfer project standards: bring the materials, types and families of another project file into this one"><svg viewBox="0 0 24 24"><path d="M4 7h11M12 4l3 3-3 3M20 17H9M12 14l-3 3 3 3" /></svg><span>Transfer standards</span></button>
+            <input id="standards-file" type="file" accept=".json,application/json" hidden />
+            <button class="tool" id="open-shortcuts" title="Keyboard shortcuts: choose the key that starts each tool"><svg viewBox="0 0 24 24"><path d="M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M7 14h10" /></svg><span>Shortcuts</span></button>
             <button class="tool" id="open-materials" title="Material Browser: the project's materials and their properties"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 000 16M4 12h16" /></svg><span>Materials</span></button>
             <button class="tool" id="open-types" title="Edit Assembly: the layers of the project's wall and floor types"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 9h16M4 13h16M4 19h16" /><path d="M4 15.5h16" opacity=".5" /></svg><span>Wall &amp; floor types</span></button>
             <button class="tool" id="open-families" title="Families: make your own components from boxes, and load or save family files"><svg viewBox="0 0 24 24"><path d="M4 9l8-4 8 4-8 4zM4 9v6l8 4 8-4V9M12 13v6" /><path d="M17 3v4M15 5h4" /></svg><span>Families</span></button>
@@ -428,6 +433,11 @@
           <div class="splitter col" id="split-views" role="separator" aria-orientation="vertical" aria-label="Resize the plan and 3D views" tabindex="0"></div>
           <section class="view" data-pane="3d">
             <div class="canvas"><canvas id="view3d"></canvas>
+              <form class="overlay" id="sun-panel" hidden aria-label="Sun position" style="top:auto;bottom:8px">
+                <strong>Sun</strong>
+                <label>Latitude <input type="number" id="sun-latitude" min="-66" max="66" step="1" value="13" /></label>
+                <label>Date <input type="date" id="sun-date" value="2026-06-21" /></label>
+              </form>
               <form class="overlay" id="section-box" hidden aria-label="Section box">
                 <strong>Section box</strong>
                 <label>Left <input type="range" data-edge="x0" min="0" max="100" value="0" /></label>
@@ -448,6 +458,7 @@
               <label title="Show only what is inside a box you size"><input type="checkbox" id="section-box-on" /> Section box</label>
               <label title="Sun and shadows"><input type="checkbox" id="sun-on" /> Sun</label>
               <input type="range" id="sun-hour" min="6" max="18" step="0.5" value="15" aria-label="Hour of the day for the sun" title="Hour of the day" disabled />
+              <button id="save-camera" title="Save this 3D view as a camera to come back to" style="width:auto;padding:0 6px">+ Camera</button>
               <button id="fit" title="Zoom the 3D view to the model"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg></button>
               <span class="spacer"></span>
               <span>Drag to orbit · scroll to zoom</span>

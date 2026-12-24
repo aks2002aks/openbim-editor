@@ -1574,3 +1574,112 @@ export function openNotes(store: Store, say: Say, onClose: () => void): void {
   body.append(el('p', { class: 'note', textContent: 'One note a line. They are numbered in this order in the note block.' }), text);
   foot.textContent = `${store.project.notes?.length ?? 0} notes.`;
 }
+
+/** Filter the selection: keep only the kinds of element ticked. */
+export function openSelectionFilter(store: Store, say: Say): void {
+  const { box, body, foot } = dialog('Filter selection', false);
+  body.classList.add('stack');
+  const all = store.allSelected;
+  const kinds = new Map<string, number>();
+  const kindOf = (sel: { kind: SelectionKind; id: string }) => {
+    const item = (store.project as unknown as Record<string, { id: string; kind?: string; role?: string; shape?: string }[]>)[`${sel.kind}s`]?.find((x) => x.id === sel.id);
+    return item?.kind && sel.kind !== 'dimension' ? item.kind : (item?.role ?? item?.shape ?? sel.kind);
+  };
+  for (const sel of all) kinds.set(kindOf(sel), (kinds.get(kindOf(sel)) ?? 0) + 1);
+  const boxes = [...kinds].map(([kind, count]) => {
+    const input = el('input', { type: 'checkbox', checked: true });
+    return { kind, input, row: el('label', { class: 'field' }, `${kind[0].toUpperCase()}${kind.slice(1)} (${count})`, input) };
+  });
+  const apply = el('button', { textContent: 'Keep the ticked kinds' });
+  apply.addEventListener('click', () => {
+    const keep = new Set(boxes.filter((b) => b.input.checked).map((b) => b.kind));
+    const kept = all.filter((sel) => keep.has(kindOf(sel)));
+    if (kept.length) store.selectMany(kept);
+    else store.select(null);
+    say(`${kept.length} of ${all.length} elements kept in the selection.`);
+    box.close();
+  });
+  body.append(...(all.length ? [...boxes.map((b) => b.row), el('div', { class: 'row' }, apply)] : [el('div', { class: 'empty', textContent: 'Nothing is selected. Drag a box round elements in the plan first.' })]));
+  foot.textContent = `${all.length} selected, of ${kinds.size} kind${kinds.size === 1 ? '' : 's'}.`;
+}
+
+/** Warnings: things in the model that are probably mistakes. Clicking one selects what it is about. */
+export function openWarnings(store: Store, say: Say): void {
+  const { box, body, foot } = dialog('Review warnings', true);
+  const p = store.project;
+  const found: [string, { kind: SelectionKind; id: string }[]][] = [];
+  const name = (sel: { kind: SelectionKind; id: string }) => store.label(sel) ?? sel.kind;
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.005;
+  p.walls.forEach((w, i) => {
+    const sel = { kind: 'wall' as const, id: w.id };
+    const length = Math.hypot(w.bx - w.ax, w.by - w.ay);
+    if (length < 0.05) found.push([`${name(sel)} is shorter than 50 mm.`, [sel]]);
+    for (const o of p.walls.slice(i + 1)) {
+      if (o.levelId !== w.levelId) continue;
+      const same = (near(w.ax, o.ax) && near(w.ay, o.ay) && near(w.bx, o.bx) && near(w.by, o.by)) || (near(w.ax, o.bx) && near(w.ay, o.by) && near(w.bx, o.ax) && near(w.by, o.ay));
+      if (same) found.push([`${name(sel)} and ${name({ kind: 'wall', id: o.id })} are in the same place.`, [sel, { kind: 'wall', id: o.id }]]);
+    }
+    // Doors and windows that run into each other, or past the end of their wall.
+    const openings = p.openings.filter((o) => o.wallId === w.id).sort((a, b) => a.offset - b.offset);
+    openings.forEach((o, k) => {
+      const here = { kind: 'opening' as const, id: o.id };
+      if (o.offset - o.width / 2 < -0.001 || o.offset + o.width / 2 > length + 0.001) found.push([`${name(here)} runs past the end of ${name(sel)}.`, [here, sel]]);
+      const next = openings[k + 1];
+      if (next && o.offset + o.width / 2 > next.offset - next.width / 2 + 0.001) found.push([`${name(here)} overlaps ${name({ kind: 'opening', id: next.id })}.`, [here, { kind: 'opening', id: next.id }]]);
+      if (o.sill + o.height > w.height + 0.001) found.push([`${name(here)} is taller than ${name(sel)}.`, [here, sel]]);
+    });
+  });
+  for (const r of p.rooms) {
+    const area = Math.abs(r.points.reduce((s, q, i) => s + q.x * r.points[(i + 1) % r.points.length].y - r.points[(i + 1) % r.points.length].x * q.y, 0)) / 2;
+    if (area < 1) found.push([`Room "${r.name}" is under 1 m².`, [{ kind: 'room', id: r.id }]]);
+  }
+  for (const t of p.tags) if (!store.find(t.target.id)) found.push(['A tag points at an element that is gone.', [{ kind: 'tag', id: t.id }]]);
+  for (const c of p.columns.filter((c, i) => p.columns.findIndex((o) => o.levelId === c.levelId && near(o.x, c.x) && near(o.y, c.y)) !== i)) {
+    found.push([`${name({ kind: 'column', id: c.id })} stands where another column already is.`, [{ kind: 'column', id: c.id }]]);
+  }
+  const table = el('table');
+  const rows = table.createTBody();
+  found.forEach(([text, sels], i) => {
+    const tr = el('tr', {}, el('td', { textContent: String(i + 1) }), el('td', { class: 'text', textContent: text }));
+    tr.style.cursor = 'pointer';
+    tr.title = 'Select what this is about';
+    tr.addEventListener('click', () => {
+      store.selectMany(sels);
+      say(text);
+      box.close();
+    });
+    rows.append(tr);
+  });
+  body.append(el('div', { class: 'table' }, found.length ? table : el('div', { class: 'empty', textContent: 'No warnings: nothing looks wrong.' })));
+  foot.textContent = `${found.length} warning${found.length === 1 ? '' : 's'}. Checked: short and doubled walls, doors and windows that overlap or do not fit, tiny rooms, orphan tags, doubled columns.`;
+}
+
+/** Keyboard shortcuts: the key that starts each tool. */
+export function openShortcuts(shortcuts: Record<string, string>, tools: [string, string][], save: () => void): void {
+  const { body, foot } = dialog('Keyboard shortcuts', false);
+  body.classList.add('stack');
+  function render(): void {
+    const table = el('table');
+    table.createTHead().append(el('tr', {}, ...['Tool', 'Key'].map((h) => el('th', { textContent: h, class: 'text' }))));
+    const rows = table.createTBody();
+    for (const [tool, label] of tools) {
+      const current = Object.entries(shortcuts).find(([, t]) => t === tool)?.[0] ?? '';
+      const input = el('input', { value: current.toUpperCase(), maxLength: 1 });
+      input.setAttribute('aria-label', `Key for ${label}`);
+      input.style.width = '3em';
+      input.addEventListener('change', () => {
+        const key = input.value.trim().toLowerCase();
+        if (key && !/^[a-z0-9]$/.test(key)) return void (foot.textContent = 'A shortcut is one letter or digit.');
+        // A key starts one tool: taking it for this one frees it from the other.
+        for (const [k, t] of Object.entries(shortcuts)) if (t === tool || k === key) delete shortcuts[k];
+        if (key) shortcuts[key] = tool;
+        save();
+        foot.textContent = key ? `${key.toUpperCase()} now starts ${label}.` : `${label} has no shortcut.`;
+        render();
+      });
+      rows.append(el('tr', {}, el('td', { class: 'text', textContent: label }), el('td', {}, input)));
+    }
+    body.replaceChildren(el('p', { class: 'note', textContent: 'Type a letter or digit beside a tool, or clear it. Undo, redo, copy, paste and delete keep their usual keys. Kept in this browser.' }), el('div', { class: 'table' }, table));
+  }
+  render();
+}

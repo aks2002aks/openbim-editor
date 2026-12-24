@@ -40,7 +40,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Project browser with search | done | views, schedules, elements by category |
 | Tabbed and tiled views, resizable panels | partial | one plan window and one 3D window; no free tiling |
 | Quick-access bar, ribbon tabs | done | Architecture, Annotate, Insert, View, Modify |
-| Keyboard shortcuts | partial | tool keys, undo/redo, delete, duplicate; not customisable |
+| Keyboard shortcuts | done | tool keys, undo/redo, delete, duplicate; the key for each tool can be chosen |
 | Type system (families and types) | partial | editable wall, floor, door and window types; your own component families built from boxes, with a family editor; no parametric family editor |
 | Type selector for new elements | partial | walls, floors and components, in Properties while the tool is active |
 | Clipboard: copy, cut, paste, paste to another level | done | Ctrl/Cmd+C, X, V; pasting on another level lands in the same place |
@@ -52,7 +52,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Worksets / multi-user worksharing | partial | a central project on the worksharing server (`npm run share`, this machine only by default); no worksets, borrowing or element locks |
 | Units and project settings | partial | Properties lengths in mm, cm, m, inches or feet (per browser); lists and ribbon fields stay in mm; no feet-and-inches entry |
 | Selection: multi-select, window select | done | shift-click and a selection box; group move, copy, rotate, mirror, delete |
-| Selection filters, select all instances | partial | Select all instances on the level, by kind and type; no filter dialog |
+| Selection filters, select all instances | done | Select all instances on the level by kind and type; a filter that keeps chosen kinds in the selection |
 
 ## Architecture tab
 
@@ -71,14 +71,14 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Door, Window | done | hosted, cut openings, slide along the wall |
 | Door and window types, swing direction, flip | done | project-owned types (name, size, sill, leaves, swing/sliding/fixed) with a type editor; hinge side and flip |
 | Component | partial | twenty built-in families plus your own, with size, material and identity fields |
-| In-place extrusion (solid and void) | partial | boundary, start and end, material; a void cuts the slabs it passes and is excluded from IFC; no work planes, sweeps or blends |
+| In-place extrusion (solid and void) | partial | boundary, start and end, material; a void cuts the walls and slabs it passes and is excluded from IFC; no work planes, sweeps or blends |
 | Column (architectural) | done | rectangular |
 | Roof by footprint | partial | flat; hip or gable on rectangles; single peak otherwise; overhang |
 | Roof by extrusion, by face; fascia, gutter, soffit | partial | a section pushed along a rectangle (shed, butterfly, barrel vault, or your own points); fascia boards and gutters along the eaves (3D only); no roof by face, no soffits |
 | Ceiling | done | boundary and height |
 | Floor | done | boundary by corners or rectangle, layered types; no slope or openings |
 | Sketch aids: rectangle, polygon, circle | partial | for floors, roofs, ceilings, rooms and extrusions; no arcs or splines |
-| Curtain wall, curtain grid, mullion | partial | glass with an even grid of mullions; no panel types, no doors in it, no per-line grid editing |
+| Curtain wall, curtain grid, mullion | partial | glass with an even grid of mullions; doors and windows stand in it, framed by mullions; no panel types, no per-line grid editing |
 | Stair | partial | straight, straight with a landing, L (quarter turn) and U (half turn), turning left or right; no winders, spirals or sketched stairs |
 | Railing | partial | straight runs with posts, mid and top rail; handrails on a stair's flights (left, right or both); none on landings |
 | Ramp | partial | straight, solid; no landings |
@@ -92,7 +92,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 
 | Feature | Status | Notes |
 |---|---|---|
-| Structural column | partial | same element as the architectural column |
+| Structural column | partial | same element as the architectural column; can be turned to any angle |
 | Beam | partial | rectangular section hung from the top of the level; beam systems fill a rectangular bay at a spacing; no braces or trusses |
 | Structural wall and floor | partial | structural usage on walls; floors are the architectural ones |
 | Foundation: isolated | partial | pad footings and strip foundations under walls; no slab foundations |
@@ -136,13 +136,13 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Aligned dimension | partial | between two points; not tied to elements |
-| Linear, angular, radial, diameter, arc-length dimensions | partial | linear (across or down), angular and radial, between picked points; no diameter or arc length; not tied to elements |
-| Spot elevation, spot coordinate, spot slope | partial | spot elevation: the level's height, plus the ground's over a toposurface; no coordinates or slopes |
-| Text | partial | single line, with an optional leader arrow; no formatting |
-| Tag by category | partial | names the element; no tag families or parameters |
-| Tag all, room tag, area tag, material tag, keynotes | partial | Tag all not tagged (doors, windows, rooms, columns, components); no material tags or keynotes |
+| Linear, angular, radial, diameter, arc-length dimensions | partial | linear (across or down), angular, radial and diameter, between picked points; no arc length; not tied to elements |
+| Spot elevation, spot coordinate, spot slope | partial | spot elevation (the level's height, plus the ground's over a toposurface) and spot coordinate; no slopes |
+| Text | partial | several lines, bold and italic, with an optional leader arrow; one font |
+| Tag by category | partial | reads the element's name, type or family, material or area; no tag families |
+| Tag all, room tag, area tag, material tag, keynotes | partial | Tag all not tagged (doors, windows, rooms, columns, components); material and area tags; no keynotes |
 | Detail line, region (filled, masking), detail component, insulation | partial | detail lines (solid, dashed, centre), filled regions (hatch, crosshatch, solid) and masking regions on plans; no detail components or insulation |
-| Symbols, revision cloud | partial | revision clouds; no symbols or revision table |
+| Symbols, revision cloud | partial | revision clouds and a revision table on sheets; a north arrow; no other symbols |
 
 ## View tab
 
@@ -155,9 +155,9 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Section | partial | a line in plan gives a cut, flat view of the model; cut faces are not filled and it cannot be annotated |
 | Callout, drafting view, legend | partial | callouts framed on a plan and shown enlarged on a sheet; a legend view of materials, line types and colour fill; no drafting views |
 | Reflected ceiling plan, structural plan, area plan | partial | plan kinds (floor, reflected ceiling, structural, services) as category presets of the one plan window; not separate saved views |
-| Camera and walkthrough | partial | a walkthrough view at eye height, walked with the keyboard; no saved cameras or recorded paths |
-| Schedules / quantities | partial | fixed columns per category, totals, CSV export; sort by a column and filter rows; not editable |
-| Sheet list, note block | partial | sheet list; no note block |
+| Camera and walkthrough | partial | a walkthrough view at eye height, walked with the keyboard; saved cameras (per browser); no recorded paths |
+| Schedules / quantities | partial | fixed columns per category with a column chooser, totals, CSV export; sort by a column and filter rows; not editable |
+| Sheet list, note block | done | sheet list; general notes as a note block on sheets |
 | Sheets, title blocks, print to PDF | partial | sheets stored in the project, each with a number, name, paper size and several views (plans, callouts, schedules, legends) sharing the sheet evenly; fixed title block; views cannot be placed freely |
 | Viewports, sheet list, revisions on sheets | partial | sheet list, revisions with a table on every sheet and the latest in the title block; viewports are laid out automatically |
 | Visibility/Graphics by category, per view kind | done | plan and 3D; remembered per browser |
@@ -165,7 +165,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Graphic overrides per element, view templates, filters | partial | a colour per element in the views (per session); view templates saved in the browser; no rule-based filters |
 | View range, crop region, scale, detail level | partial | plan cut plane height; coarse, medium and fine detail (wall layers at fine); crop to the model or to a callout; no view depth, no per-view scale on screen |
 | Section box | done | six sliders cut into the 3D model from each side |
-| Rendering, sun and shadows | partial | sun shadows for an hour of the day; no location, date or ray-traced rendering |
+| Rendering, sun and shadows | partial | sun shadows for a latitude, date and hour; no ray-traced rendering |
 
 ## Modify tab
 
@@ -173,14 +173,14 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 |---|---|---|
 | Move (drag), stretch by handles | done | plan only |
 | Copy | done | offset copy; Ctrl/Cmd+D |
-| Rotate | partial | quarter turns about the element's middle |
-| Mirror | partial | about the element's middle; no pick-axis or draw-axis |
-| Array | partial | linear; no radial |
+| Rotate | done | quarter turns, or by any angle about the middle of the selection; columns and components turn with it |
+| Mirror | done | left to right, top to bottom, or across a line you draw, keeping the original if wanted |
+| Array | done | linear, and radial round a centre you click |
 | Delete | done | |
 | Align, offset, trim/extend to corner, split | partial | walls only; offset also on other lines; no trim to a single boundary |
-| Scale, pin | partial | pin in place (no drag, turn, mirror or delete); no scale |
-| Join / unjoin geometry, cut, paint, wall joins | partial | a void extrusion cuts the floors, ceilings, pads and flat roofs it passes; paint; no join, and voids do not cut walls |
-| Copy / paste between levels, match type, create similar | partial | copy, cut and paste to the same place on another level; Create similar; no match type |
+| Scale, pin | done | scale about the middle of the selection (lines and boundaries stretch, sections stay); pin in place |
+| Join / unjoin geometry, cut, paint, wall joins | partial | a void extrusion cuts the walls, floors, ceilings, pads and flat roofs it passes (3D; the IFC export keeps them whole); paint; no join |
+| Copy / paste between levels, match type, create similar | done | copy, cut and paste to the same place on another level; Create similar; Match type |
 | Measure | done | between two points in plan |
 
 ## Massing & Site tab
@@ -188,7 +188,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Conceptual mass, mass floors, model by face | partial | an extrusion as a mass, with its mass floors and gross floor area; floors and walls made from the mass on every level it passes; no free-form masses, roofs or curtain systems by face |
-| Toposolid / toposurface, building pad, property line | partial | toposurface from points with heights (plan, 3D, IFC), building pad, property line; the pad does not cut the ground; no contours, grading or subregions |
+| Toposolid / toposurface, building pad, property line | partial | toposurface from points with heights (plan with contour lines, 3D, IFC), building pad, property line; the pad does not cut the ground; no grading or subregions |
 | Site and parking components | partial | tree, car and parking space families; no site-specific tools |
 
 ## Collaborate, Analyze, Manage, Add-ins
@@ -202,7 +202,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Paint | partial | paints whole elements, not single faces |
 | Material take-off | partial | Materials schedule: volume, mass and cost of wall and floor layers |
 | Project parameters, shared parameters, project units | partial | project parameters (text, number, yes/no) by category, edited in Properties and listed in a schedule; no shared parameter files |
-| Purge, transfer project standards, warnings review | partial | Purge unused materials and types; no transfer or warnings |
+| Purge, transfer project standards, warnings review | done | Purge unused materials and types; transfer materials, types and families from another project file; a warnings review |
 | Visual programming (Dynamo-style) | todo | |
 | Scripting API and plug-ins | partial | a script console running JavaScript against the editor's own commands; no plug-in packaging |
 | Issue tracking, mobile and offline field sync | partial | issues with status and note, tied to elements and saved in the project; no mobile or field sync |

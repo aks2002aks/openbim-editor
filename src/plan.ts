@@ -1032,6 +1032,32 @@ export class PlanView {
     ctx.strokeStyle = css(lit ? '--accent' : '--topo');
     ctx.lineWidth = 0.75;
     ctx.stroke();
+    // Contour lines: where the ground is at each whole step of height.
+    const [low, high] = [Math.min(...heights), Math.max(...heights)];
+    const step = [0.1, 0.25, 0.5, 1, 2, 5, 10].find((s) => (high - low) / s <= 12) ?? 20;
+    if (high - low > step / 2) {
+      ctx.beginPath();
+      for (let z = Math.ceil(low / step) * step; z < high; z += step) {
+        for (const tri of triangles) {
+          const cross: [number, number][] = [];
+          for (let k = 0; k < 3; k++) {
+            const [i, j] = [tri[k], tri[(k + 1) % 3]];
+            const [hi, hj] = [heights[i], heights[j]];
+            if (hi < z !== hj < z) {
+              const t = (z - hi) / (hj - hi);
+              cross.push([screen[i][0] + (screen[j][0] - screen[i][0]) * t, screen[i][1] + (screen[j][1] - screen[i][1]) * t]);
+            }
+          }
+          if (cross.length === 2) {
+            ctx.moveTo(...cross[0]);
+            ctx.lineTo(...cross[1]);
+          }
+        }
+      }
+      ctx.lineWidth = 1;
+      ctx.globalAlpha = 0.8;
+      ctx.stroke();
+    }
     ctx.globalAlpha = 1;
     ctx.fillStyle = css('--topo');
     ctx.font = '10px system-ui, sans-serif';

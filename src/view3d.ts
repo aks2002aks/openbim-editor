@@ -236,6 +236,19 @@ export class View3D {
     }
   }
 
+  /** Where the 3D camera is and what it looks at, to save and come back to. */
+  cameraState(): number[] {
+    return [...this.camera.position.toArray(), ...this.controls.target.toArray()];
+  }
+
+  /** Put the 3D camera where a saved state had it. */
+  applyCamera(state: number[]): void {
+    this.camera.position.fromArray(state, 0);
+    this.controls.target.fromArray(state, 3);
+    this.controls.update();
+    this.dirty = true;
+  }
+
   /** The box that holds the model, for sizing a section box. Null while there is nothing to hold. */
   modelBounds(): THREE.Box3 | null {
     if (this.dirty) this.rebuild();
@@ -254,7 +267,7 @@ export class View3D {
    * Turn sun shadows on or off, for the sun at an hour of the day (6 to 18).
    * The sun rises in the east (plan right), is highest at noon in the south (plan down) and sets in the west.
    */
-  setSun(on: boolean, hour = 15): void {
+  setSun(on: boolean, hour = 15, latitude = 20, dayOfYear = 172): void {
     this.shadows = on;
     this.renderer.shadowMap.enabled = on;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -262,10 +275,16 @@ export class View3D {
     this.ground.visible = on;
     const bounds = this.modelBounds() ?? new THREE.Box3(new THREE.Vector3(-5, 0, -5), new THREE.Vector3(5, 3, 5));
     const sphere = bounds.getBoundingSphere(new THREE.Sphere());
-    const day = Math.min(Math.max((hour - 6) / 12, 0.02), 0.98) * Math.PI;
-    // East to west across the south, at most 60 degrees up.
-    const altitude = Math.sin(day) * (Math.PI / 3);
-    const direction = new THREE.Vector3(Math.cos(day) * Math.cos(altitude), Math.sin(altitude), Math.sin(day) * Math.cos(altitude) * 0.6 + 0.15).normalize();
+    // Where the sun is, from the latitude, the day of the year and the hour of solar time.
+    const rad = Math.PI / 180;
+    const declination = 23.44 * rad * Math.sin((2 * Math.PI * (284 + dayOfYear)) / 365);
+    const hourAngle = 15 * rad * (hour - 12);
+    const phi = latitude * rad;
+    // Never quite at or below the horizon, so that there is always a light to see by.
+    const altitude = Math.max(2 * rad, Math.asin(Math.sin(phi) * Math.sin(declination) + Math.cos(phi) * Math.cos(declination) * Math.cos(hourAngle)));
+    // Clockwise from north. Plan north is the scene's -z, east its +x.
+    const azimuth = Math.atan2(Math.sin(hourAngle), Math.cos(hourAngle) * Math.sin(phi) - Math.tan(declination) * Math.cos(phi)) + Math.PI;
+    const direction = new THREE.Vector3(Math.sin(azimuth) * Math.cos(altitude), Math.sin(altitude), -Math.cos(azimuth) * Math.cos(altitude)).normalize();
     const reach = Math.max(sphere.radius, 3) * 1.6;
     this.sun.target.position.copy(sphere.center);
     this.sun.position.copy(sphere.center).addScaledVector(direction, reach * 2);

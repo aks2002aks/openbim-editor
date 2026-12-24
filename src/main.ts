@@ -36,7 +36,7 @@ import {
   wallLength,
   wallType,
 } from './model';
-import { openWorksharing, openEnergy, openScriptConsole, openViewProperties, openStructure, openSystems, openFamilies, openViewTemplates, openNotes, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
+import { openWorksharing, openEnergy, openScriptConsole, openViewProperties, openStructure, openSystems, openFamilies, openViewTemplates, openSelectionFilter, openShortcuts, openWarnings, openNotes, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
 import { LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
 import { readIfc } from './ifc-link';
 import { fillLegend, PLAN_TYPES, ViewSettings } from './visibility';
@@ -823,7 +823,14 @@ $('schedule-csv').addEventListener('click', () => {
 // ---- 3D view controls -----------------------------------------------------
 
 $<HTMLSelectElement>('view3d-view').addEventListener('change', (e) => {
-  const name = (e.target as HTMLSelectElement).value as ViewName;
+  const picked = (e.target as HTMLSelectElement).value;
+  if (picked.startsWith('camera:')) {
+    view3d.setView('3d');
+    view3d.applyCamera(cameras[picked.slice(7)]);
+    (e.target as HTMLSelectElement).value = picked;
+    return;
+  }
+  const name = picked as ViewName;
   view3d.setView(name);
   if (name === 'walk') {
     $<HTMLCanvasElement>('view3d').focus();
@@ -1091,7 +1098,11 @@ const sunOn = $<HTMLInputElement>('sun-on');
 const sunHour = $<HTMLInputElement>('sun-hour');
 const applySun = () => {
   sunHour.disabled = !sunOn.checked;
-  view3d.setSun(sunOn.checked, Number(sunHour.value));
+  $('sun-panel').hidden = !sunOn.checked;
+  // The day of the year, from the date.
+  const date = new Date(`${$<HTMLInputElement>('sun-date').value || '2026-06-21'}T12:00:00Z`);
+  const day = Math.round((date.getTime() - Date.UTC(date.getUTCFullYear(), 0, 0)) / 86400000);
+  view3d.setSun(sunOn.checked, Number(sunHour.value), Number($<HTMLInputElement>('sun-latitude').value) || 0, day);
 };
 sunOn.addEventListener('change', () => {
   applySun();
@@ -1099,6 +1110,29 @@ sunOn.addEventListener('change', () => {
   status(sunOn.checked ? `Sun and shadows on, at ${Math.floor(h)}:${h % 1 ? '30' : '00'}. The slider beside it sets the hour.` : 'Sun and shadows off.');
 });
 sunHour.addEventListener('input', applySun);
+$('sun-latitude').addEventListener('change', applySun);
+$('sun-date').addEventListener('change', applySun);
+
+/** Cameras: saved 3D views, kept in this browser. */
+const cameras: Record<string, number[]> = (() => {
+  try {
+    return JSON.parse(localStorage.getItem('web-bim-editor.cameras') ?? '{}');
+  } catch {
+    return {};
+  }
+})();
+$('save-camera').addEventListener('click', () => {
+  let n = Object.keys(cameras).length + 1;
+  while (cameras[`Camera ${n}`]) n++;
+  cameras[`Camera ${n}`] = view3d.cameraState();
+  try {
+    localStorage.setItem('web-bim-editor.cameras', JSON.stringify(cameras));
+  } catch {
+    // It still holds for this session.
+  }
+  renderViewList();
+  status(`Saved this view as Camera ${n}. Pick it from the 3D window's view list to come back to it.`);
+});
 
 $('mirror-copy').addEventListener('change', (e) => (modifyTool.copy = (e.target as HTMLInputElement).checked));
 $('radial-count').addEventListener('change', (e) => (modifyTool.count = Math.min(72, Math.max(2, Math.round(Number((e.target as HTMLInputElement).value) || 2)))));
@@ -1370,6 +1404,65 @@ fileInput.addEventListener('change', async () => {
 const SHORTCUTS: Record<string, Tool> = {
   v: 'select', w: 'wall', d: 'door', n: 'window', f: 'floor', r: 'roof', c: 'column', s: 'stair', g: 'grid',
 };
+// The keys someone chose for themselves replace the standard ones.
+try {
+  const own = JSON.parse(localStorage.getItem('web-bim-editor.shortcuts') ?? 'null');
+  if (own && typeof own === 'object') {
+    for (const key of Object.keys(SHORTCUTS)) delete SHORTCUTS[key];
+    Object.assign(SHORTCUTS, own);
+  }
+} catch {
+  // The standard keys it is.
+}
+$('open-shortcuts').addEventListener('click', () => {
+  // Every tool with a button, by the name on its button.
+  const tools = new Map<string, string>();
+  for (const b of toolButtons) if (!tools.has(b.dataset.tool!)) tools.set(b.dataset.tool!, b.querySelector('span')?.textContent ?? b.dataset.tool!);
+  openShortcuts(SHORTCUTS, [...tools], () => {
+    try {
+      localStorage.setItem('web-bim-editor.shortcuts', JSON.stringify(SHORTCUTS));
+    } catch {
+      // They still hold for this session.
+    }
+  });
+});
+$('filter-selection').addEventListener('click', () => openSelectionFilter(store, status));
+$('open-warnings').addEventListener('click', () => openWarnings(store, status));
+
+const standardsInput = $<HTMLInputElement>('standards-file');
+$('transfer-standards').addEventListener('click', () => standardsInput.click());
+standardsInput.addEventListener('change', async () => {
+  const file = standardsInput.files?.[0];
+  standardsInput.value = '';
+  if (!file) return;
+  let other: Project;
+  try {
+    other = parseProject(JSON.parse(await file.text()));
+  } catch (err) {
+    return status(`Could not read ${file.name} as a project. ${(err as Error).message}`, true);
+  }
+  // Whatever this project does not have yet, by id: materials first, since types and families use them.
+  const p = store.project;
+  const brought: string[] = [];
+  const bring = (what: string, list: { id: string }[], have: { id: string }[], put: (item: never) => void) => {
+    let count = 0;
+    for (const item of list) {
+      if (have.some((x) => x.id === item.id)) continue;
+      try {
+        put(item as never);
+        count++;
+      } catch {
+        // One that does not fit this project is left behind.
+      }
+    }
+    if (count) brought.push(`${count} ${what}`);
+  };
+  bring('materials', other.materials, p.materials, (m) => store.putMaterial(m));
+  bring('wall and floor types', other.types, p.types, (t) => store.putType(t));
+  bring('door and window types', other.openingTypes, p.openingTypes, (t) => store.putOpeningType(t));
+  bring('families', other.families ?? [], p.families ?? [], (f) => store.putFamily(f));
+  status(brought.length ? `Brought in from ${file.name}: ${brought.join(', ')}.` : `${file.name} has no materials, types or families that this project lacks.`);
+});
 
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement) return;
@@ -2662,13 +2755,14 @@ function renderViewList(): void {
     ['3d', '3D'], ['walk', 'Walkthrough'], ['top', 'Top'], ['south', 'South elevation'], ['north', 'North elevation'], ['east', 'East elevation'], ['west', 'West elevation'],
   ];
   const sections = store.project.sections.map((s) => [`section:${s.id}`, s.name] as [string, string]);
-  const wanted = [...fixed, ...sections];
+  const wanted = [...fixed, ...sections, ...Object.keys(cameras).map((name) => [`camera:${name}`, name] as [string, string])];
   if (wanted.map((w) => w.join('=')).join('|') !== [...select.options].map((o) => `${o.value}=${o.text}`).join('|')) {
     select.replaceChildren(...wanted.map(([value, text]) => new Option(text, value)));
   }
   // A section view whose line was deleted goes back to 3D.
   if (!wanted.some(([value]) => value === view3d.viewName)) view3d.setView('3d');
-  select.value = view3d.viewName;
+  // A saved camera is the 3D view from somewhere: leave the list on it while it is the one chosen.
+  if (!select.value.startsWith('camera:') || view3d.viewName !== '3d') select.value = view3d.viewName;
 }
 
 /** Show a section's view in the 3D window. */
