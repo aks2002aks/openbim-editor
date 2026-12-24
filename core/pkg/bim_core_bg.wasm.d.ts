@@ -20,6 +20,7 @@ export const editor_addRailing: (a: number, b: number, c: number, d: number, e: 
 export const editor_addRamp: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
 export const editor_addRoom: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_addSection: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+export const editor_addShaft: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_addSlab: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
 export const editor_addStair: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
 export const editor_addTag: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
@@ -35,6 +36,7 @@ export const editor_contains: (a: number, b: number, c: number, d: number, e: nu
 export const editor_copy: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_delete: (a: number, b: number, c: number, d: number) => void;
 export const editor_deleteMaterial: (a: number, b: number, c: number, d: number) => void;
+export const editor_deleteOpeningType: (a: number, b: number, c: number, d: number) => void;
 export const editor_deleteType: (a: number, b: number, c: number, d: number) => void;
 export const editor_dragBegin: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => void;
 export const editor_dragEnd: (a: number) => number;
@@ -61,6 +63,7 @@ export const editor_plan: (a: number, b: number, c: number, d: number) => void;
 export const editor_put: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
 export const editor_putLevel: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_putMaterial: (a: number, b: number, c: number, d: number) => void;
+export const editor_putOpeningType: (a: number, b: number, c: number, d: number) => void;
 export const editor_putPhases: (a: number, b: number, c: number, d: number) => void;
 export const editor_putType: (a: number, b: number, c: number, d: number) => void;
 export const editor_redo: (a: number) => number;

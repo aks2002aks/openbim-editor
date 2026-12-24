@@ -74,10 +74,5 @@ export const STRUCTURAL_USAGES: string[] = library.structuralUsages;
 export const LOCATION_LINES: string[] = library.locationLines;
 export const FAMILIES: Family[] = library.families;
 
-/** A door or window type: its size and how it opens. */
-export type OpeningType = (typeof library.openingTypes)[number];
-/** The door and window types on offer. The first of each kind is what a new one is unless another is chosen. */
-export const OPENING_TYPES: OpeningType[] = library.openingTypes;
-
 export const typeThickness = (type: AssemblyType): number =>
   type.layers.reduce((sum, l) => sum + l.thickness, 0);

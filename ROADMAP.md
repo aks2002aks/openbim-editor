@@ -63,17 +63,17 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Wall location line | partial | centreline or either finish face; no core lines |
 | Wall function, structural usage, base offset, flip | done | function is on the type |
 | Top constraint to a level | done | a wall tied to a level keeps reaching it when the level moves; top offset |
-| Attach walls to a roof | todo | |
+| Attach walls to a roof | partial | a wall can follow the underside of a pitched roof on its level (3D); IFC exports it level-topped; no attach to floors or a chosen roof |
 | Slanted walls | partial | angle from vertical in 3D and IFC; doors and windows lean with the wall; plan shows the base |
 | Tapered walls, wall profile editing | todo | |
 | Wall joins and clean-up | partial | walls overlap at corners; joined ends follow when dragged |
 | Curved and elliptical walls, sweeps and reveals, embedded walls | todo | |
 | Door, Window | done | hosted, cut openings, slide along the wall |
-| Door and window types, swing direction, flip | partial | twelve built-in types (single, double, sliding, casement, fixed); hinge side and flip; no user-made types |
+| Door and window types, swing direction, flip | done | project-owned types (name, size, sill, leaves, swing/sliding/fixed) with a type editor; hinge side and flip |
 | Component | partial | ten built-in families (furniture, casework, plumbing fixtures, equipment) with size, material and identity fields; no family files or editor |
 | In-place extrusion (solid and void) | partial | boundary, start and end, material; a void is shown and excluded from IFC but does not cut other elements; no work planes |
 | Column (architectural) | done | rectangular |
-| Roof by footprint | partial | flat; hip on rectangles; single peak otherwise; no overhang |
+| Roof by footprint | partial | flat; hip or gable on rectangles; single peak otherwise; no overhang |
 | Roof by extrusion, by face; fascia, gutter, soffit | todo | |
 | Ceiling | done | boundary and height |
 | Floor | done | boundary by corners or rectangle, layered types; no slope or openings |
@@ -85,7 +85,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Model text, model line, model group | todo | |
 | Room, room separator, room tag | partial | drawn by boundary, not detected from walls |
 | Area and area boundary, colour-fill legends | todo | |
-| Openings: by face, shaft, wall, vertical, dormer | todo | |
+| Openings: by face, shaft, wall, vertical, dormer | partial | shaft openings through floors, ceilings and flat roofs, in 3D and IFC; no face, wall or dormer openings |
 | Reference planes, work planes | todo | |
 
 ## Structure tab
@@ -125,7 +125,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Export IFC | done | IFC4; validated by parsing with web-ifc |
 | Export glTF | done | |
 | Export `.rvt` | blocked | no open tool writes a file Revit opens; Autodesk's cloud Revit engine is the one real route |
-| Link or import IFC | todo | |
+| Link or import IFC | partial | an `.ifc` shown as a read-only reference in 3D and as a plan underlay; not converted to editable elements |
 | Link or import CAD (DWG, DXF, DGN), SKP, 3DM, OBJ, STEP | todo | DWG and DGN are proprietary formats |
 | Import PDF and images as underlays | todo | |
 | Point clouds | todo | |

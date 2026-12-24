@@ -2,7 +2,7 @@
 //! and the component families that can be placed. Projects carry their own
 //! copies of the materials and types, so editing them never changes these.
 
-use crate::model::{AssemblyType, Layer, Material};
+use crate::model::{AssemblyType, Layer, Material, OpeningType};
 use serde::Serialize;
 
 /// How a material's cut or surface is drawn in plan.
@@ -127,47 +127,27 @@ pub const FAMILIES: &[Family] = &[
     fam("fridge", "Refrigerator", "Specialty equipment", 0.7, 0.7, 1.8, "steel"),
 ];
 
-/// A door or window type: its size and how it opens.
-#[derive(Debug, Clone, Copy, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OpeningType {
-    pub id: &'static str,
-    /// "door" or "window".
-    pub kind: &'static str,
-    pub name: &'static str,
-    pub width: f64,
-    pub height: f64,
-    pub sill: f64,
-    /// One leaf or two.
-    pub leaves: u8,
-    /// "swing", "sliding" or "fixed".
-    pub style: &'static str,
+fn opening(id: &str, kind: &str, name: &str, width: f64, height: f64, sill: f64, leaves: u8, style: &str) -> OpeningType {
+    OpeningType { id: id.into(), kind: kind.into(), name: name.into(), width, height, sill, leaves, style: style.into() }
 }
 
-const fn opening(id: &'static str, kind: &'static str, name: &'static str, width: f64, height: f64, sill: f64, leaves: u8, style: &'static str) -> OpeningType {
-    OpeningType { id, kind, name, width, height, sill, leaves, style }
-}
-
-/// The first of each kind is what a new door or window is unless another is chosen.
-pub const OPENING_TYPES: &[OpeningType] = &[
-    opening("door-900", "door", "Single flush 900 × 2100", 0.9, 2.1, 0.0, 1, "swing"),
-    opening("door-800", "door", "Single flush 800 × 2100", 0.8, 2.1, 0.0, 1, "swing"),
-    opening("door-750", "door", "Single flush 750 × 2000", 0.75, 2.0, 0.0, 1, "swing"),
-    opening("door-double-1500", "door", "Double flush 1500 × 2100", 1.5, 2.1, 0.0, 2, "swing"),
-    opening("door-double-1800", "door", "Double glass 1800 × 2400", 1.8, 2.4, 0.0, 2, "swing"),
-    opening("door-sliding-1800", "door", "Sliding 1800 × 2100", 1.8, 2.1, 0.0, 2, "sliding"),
-    opening("door-opening-1000", "door", "Opening 1000 × 2100", 1.0, 2.1, 0.0, 1, "fixed"),
-    opening("window-1200", "window", "Fixed 1200 × 1200", 1.2, 1.2, 0.9, 1, "fixed"),
-    opening("window-600", "window", "Fixed 600 × 600", 0.6, 0.6, 1.5, 1, "fixed"),
-    opening("window-casement-1200", "window", "Casement 1200 × 1500", 1.2, 1.5, 0.75, 2, "swing"),
-    opening("window-sliding-1800", "window", "Sliding 1800 × 1200", 1.8, 1.2, 0.9, 2, "sliding"),
-    opening("window-full-1500", "window", "Full height 1500 × 2400", 1.5, 2.4, 0.0, 1, "fixed"),
-];
-
-/// A door or window type by id, or the first type of that kind.
-pub fn opening_type(kind: &str, id: Option<&str>) -> &'static OpeningType {
-    let of_kind = || OPENING_TYPES.iter().filter(move |t| t.kind == kind);
-    id.and_then(|id| of_kind().find(|t| t.id == id)).or_else(|| of_kind().next()).unwrap_or(&OPENING_TYPES[0])
+/// The door and window types a new project starts with. The first of each
+/// kind is what a new door or window is unless another is chosen.
+pub fn default_opening_types() -> Vec<OpeningType> {
+    vec![
+        opening("door-900", "door", "Single flush 900 × 2100", 0.9, 2.1, 0.0, 1, "swing"),
+        opening("door-800", "door", "Single flush 800 × 2100", 0.8, 2.1, 0.0, 1, "swing"),
+        opening("door-750", "door", "Single flush 750 × 2000", 0.75, 2.0, 0.0, 1, "swing"),
+        opening("door-double-1500", "door", "Double flush 1500 × 2100", 1.5, 2.1, 0.0, 2, "swing"),
+        opening("door-double-1800", "door", "Double glass 1800 × 2400", 1.8, 2.4, 0.0, 2, "swing"),
+        opening("door-sliding-1800", "door", "Sliding 1800 × 2100", 1.8, 2.1, 0.0, 2, "sliding"),
+        opening("door-opening-1000", "door", "Opening 1000 × 2100", 1.0, 2.1, 0.0, 1, "fixed"),
+        opening("window-1200", "window", "Fixed 1200 × 1200", 1.2, 1.2, 0.9, 1, "fixed"),
+        opening("window-600", "window", "Fixed 600 × 600", 0.6, 0.6, 1.5, 1, "fixed"),
+        opening("window-casement-1200", "window", "Casement 1200 × 1500", 1.2, 1.5, 0.75, 2, "swing"),
+        opening("window-sliding-1800", "window", "Sliding 1800 × 1200", 1.8, 1.2, 0.9, 2, "sliding"),
+        opening("window-full-1500", "window", "Full height 1500 × 2400", 1.5, 2.4, 0.0, 1, "fixed"),
+    ]
 }
 
 pub fn family(id: &str) -> Option<&'static Family> {
@@ -184,7 +164,6 @@ pub fn library_json() -> String {
         "structuralUsages": STRUCTURAL_USAGES,
         "locationLines": LOCATION_LINES,
         "families": FAMILIES,
-        "openingTypes": OPENING_TYPES,
     })
     .to_string()
 }

@@ -72,11 +72,69 @@ pub fn stair_steps(length: f64, rise: f64) -> Steps {
     Steps { count, going: length / f64::from(count), riser: rise / f64::from(count) }
 }
 
+/// Whether a plan point is inside a boundary.
+pub fn in_polygon(p: Point, points: &[Point]) -> bool {
+    let n = points.len();
+    let mut inside = false;
+    let mut j = n.wrapping_sub(1);
+    for i in 0..n {
+        let (a, b) = (points[i], points[j]);
+        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+/// How high a pitched roof's surface is above its eaves over a plan point, or
+/// None where the point is not under it.
+pub fn roof_height(tris: &[f64], p: Point) -> Option<f64> {
+    tris.chunks_exact(9).find_map(|t| {
+        let (ax, ay, bx, by, cx, cy) = (t[0], t[2], t[3], t[5], t[6], t[8]);
+        let d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+        if d.abs() < 1e-12 {
+            return None; // upright: a gable end
+        }
+        let u = ((by - cy) * (p.x - cx) + (cx - bx) * (p.y - cy)) / d;
+        let v = ((cy - ay) * (p.x - cx) + (ax - cx) * (p.y - cy)) / d;
+        let w = 1.0 - u - v;
+        (u >= -1e-9 && v >= -1e-9 && w >= -1e-9).then(|| u * t[1] + v * t[4] + w * t[7])
+    })
+}
+
+/// Where the line from `a` to `b` crosses the edges of a roof's faces in plan,
+/// as distances from `a`: the places where the roof over the line changes slope or ends.
+pub fn roof_breaks(tris: &[f64], a: Point, b: Point) -> Vec<f64> {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let len = dx.hypot(dy);
+    let mut out = vec![];
+    for t in tris.chunks_exact(9) {
+        let c = [(t[0], t[2]), (t[3], t[5]), (t[6], t[8])];
+        for i in 0..3 {
+            let (p, q) = (c[i], c[(i + 1) % 3]);
+            let (ex, ey) = (q.0 - p.0, q.1 - p.1);
+            let d = dx * ey - dy * ex;
+            if d.abs() < 1e-12 {
+                continue;
+            }
+            let s = ((p.0 - a.x) * ey - (p.1 - a.y) * ex) / d;
+            let e = ((p.0 - a.x) * dy - (p.1 - a.y) * dx) / d;
+            if s > 1e-9 && s < 1.0 - 1e-9 && (-1e-9..=1.0 + 1e-9).contains(&e) {
+                out.push(s * len);
+            }
+        }
+    }
+    out.sort_by(f64::total_cmp);
+    out.dedup_by(|x, y| (*x - *y).abs() < 1e-6);
+    out
+}
+
 /// The sloped surfaces of a pitched roof over a boundary, as triangles: nine
 /// numbers each, three corners of (plan x, height above the eaves, plan y).
 /// A rectangle gets a hip roof with a ridge along its longer side; any other
 /// boundary gets faces rising to a single peak over its centre.
-pub fn roof_triangles(boundary: &[Point], pitch_degrees: f64) -> Vec<f64> {
+pub fn roof_triangles(boundary: &[Point], pitch_degrees: f64, gable: bool) -> Vec<f64> {
     let slope = pitch_degrees.min(80.0).to_radians().tan();
     let mut tris: Vec<f64> = Vec::new();
     let mut tri = |a: (Point, f64), b: (Point, f64), c: (Point, f64)| {
@@ -109,6 +167,18 @@ pub fn roof_triangles(boundary: &[Point], pitch_degrees: f64) -> Vec<f64> {
         let r0 = (Point { x: (p0.x + p3.x) / 2.0 + ux * half, y: (p0.y + p3.y) / 2.0 + uy * half }, h);
         let r1 = (Point { x: (p1.x + p2.x) / 2.0 - ux * half, y: (p1.y + p2.y) / 2.0 - uy * half }, h);
         let flat = |p: Point| (p, 0.0);
+        if gable {
+            // Two slopes from a ridge that runs the whole length, and an upright triangle closing each end.
+            let m0 = (Point { x: (p0.x + p3.x) / 2.0, y: (p0.y + p3.y) / 2.0 }, h);
+            let m1 = (Point { x: (p1.x + p2.x) / 2.0, y: (p1.y + p2.y) / 2.0 }, h);
+            tri(flat(p0), flat(p1), m1);
+            tri(flat(p0), m1, m0);
+            tri(flat(p2), flat(p3), m0);
+            tri(flat(p2), m0, m1);
+            tri(flat(p1), flat(p2), m1);
+            tri(flat(p3), flat(p0), m0);
+            return tris;
+        }
         tri(flat(p0), flat(p1), r1);
         tri(flat(p0), r1, r0);
         tri(flat(p1), flat(p2), r1);
@@ -232,7 +302,7 @@ mod tests {
 
     #[test]
     fn a_rectangle_gets_a_hip_roof_with_a_ridge() {
-        let tris = roof_triangles(&rect(4.0, 3.0), 30.0);
+        let tris = roof_triangles(&rect(4.0, 3.0), 30.0, false);
         assert_eq!(tris.len(), 6 * 9);
         let top = tris.chunks(3).map(|v| v[1]).fold(0.0, f64::max);
         // The ridge is half the short side in, at the pitch.
@@ -240,17 +310,31 @@ mod tests {
     }
 
     #[test]
+    fn a_gable_roof_has_a_full_length_ridge_and_upright_ends() {
+        let tris = roof_triangles(&rect(4.0, 3.0), 45.0, true);
+        assert_eq!(tris.len(), 6 * 9);
+        // Over the middle of a short side the roof is already at ridge height; a hip roof is at the eaves there.
+        let end = Point { x: 0.001, y: 1.5 };
+        assert!((roof_height(&tris, end).unwrap() - 1.5).abs() < 0.01);
+        assert!(roof_height(&roof_triangles(&rect(4.0, 3.0), 45.0, false), end).unwrap() < 0.01);
+        assert_eq!(roof_height(&tris, Point { x: 9.0, y: 1.0 }), None);
+        // A line along a short side crosses the ridge once, half way.
+        let breaks = roof_breaks(&tris, Point { x: 0.5, y: 0.0 }, Point { x: 0.5, y: 3.0 });
+        assert!(breaks.iter().any(|x| (x - 1.5).abs() < 1e-6));
+    }
+
+    #[test]
     fn other_boundaries_rise_to_one_peak() {
         let triangle = vec![Point { x: 0.0, y: 0.0 }, Point { x: 4.0, y: 0.0 }, Point { x: 0.0, y: 4.0 }];
-        assert_eq!(roof_triangles(&triangle, 20.0).len(), 3 * 9);
-        assert!(roof_triangles(&triangle[..2], 20.0).is_empty());
+        assert_eq!(roof_triangles(&triangle, 20.0, false).len(), 3 * 9);
+        assert!(roof_triangles(&triangle[..2], 20.0, false).is_empty());
     }
 
     #[test]
     fn a_face_located_wall_runs_half_a_thickness_from_its_line() {
         let mut wall = Wall {
             id: "w".into(), level_id: "l".into(), ax: 0.0, ay: 0.0, bx: 4.0, by: 0.0, thickness: 0.2, height: 3.0,
-            type_id: None, material_id: None, location: None, base_offset: None, structural: None, top_level: None, top_offset: None, slant: None, curtain: None,
+            type_id: None, material_id: None, location: None, base_offset: None, structural: None, top_level: None, top_offset: None, slant: None, attach: None, curtain: None,
         };
         assert_eq!(wall_centre(&wall), (0.0, 0.0, 4.0, 0.0));
         wall.location = Some(1); // the line is the exterior face, which is on the left (up the screen)

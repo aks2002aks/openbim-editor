@@ -104,6 +104,54 @@ pub fn triangulate(points: &[Point]) -> Vec<[usize; 3]> {
     out
 }
 
+/// Cut a boundary with openings in it into triangles. Each opening is joined
+/// to the outline by a bridge, which makes one ring to clip ears from; the
+/// triangles index into the ring that is returned with them.
+pub fn triangulate_with_holes(outer: &[Point], holes: &[Vec<Point>]) -> (Vec<Point>, Vec<[usize; 3]>) {
+    let mut ring: Vec<Point> = outer.to_vec();
+    if signed_area(&ring) < 0.0 {
+        ring.reverse();
+    }
+    let cross = |a: Point, b: Point, c: Point| (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    // Whether two segments properly cross (sharing an end does not count).
+    let crosses = |a: Point, b: Point, c: Point, d: Point| {
+        if a == c || a == d || b == c || b == d {
+            return false;
+        }
+        let (d1, d2, d3, d4) = (cross(c, d, a), cross(c, d, b), cross(a, b, c), cross(a, b, d));
+        ((d1 > 0.0) != (d2 > 0.0)) && ((d3 > 0.0) != (d4 > 0.0))
+    };
+    // Rightmost openings first, so that each bridges to an outline that already includes those beyond it.
+    let mut order: Vec<&Vec<Point>> = holes.iter().filter(|h| h.len() >= 3).collect();
+    let right = |h: &Vec<Point>| h.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max);
+    order.sort_by(|a, b| right(b).total_cmp(&right(a)));
+    for (k, hole) in order.iter().enumerate() {
+        // An opening runs the other way round from the outline.
+        let mut hole: Vec<Point> = (*hole).clone();
+        if signed_area(&hole) > 0.0 {
+            hole.reverse();
+        }
+        let start = (0..hole.len()).max_by(|&i, &j| hole[i].x.total_cmp(&hole[j].x)).unwrap_or(0);
+        let m = hole[start];
+        // The nearest corner of the ring that the bridge reaches without crossing anything.
+        let clear = |q: Point| {
+            let n = ring.len();
+            (0..n).all(|i| !crosses(m, q, ring[i], ring[(i + 1) % n]))
+                && order[k..].iter().all(|h| (0..h.len()).all(|i| !crosses(m, q, h[i], h[(i + 1) % h.len()])))
+        };
+        let mut candidates: Vec<usize> = (0..ring.len()).collect();
+        candidates.sort_by(|&i, &j| ring[i].distance(m).total_cmp(&ring[j].distance(m)));
+        let Some(&at) = candidates.iter().find(|&&i| clear(ring[i])) else { continue };
+        let mut joined = Vec::with_capacity(ring.len() + hole.len() + 2);
+        joined.extend_from_slice(&ring[..=at]);
+        joined.extend((0..=hole.len()).map(|i| hole[(start + i) % hole.len()]));
+        joined.extend_from_slice(&ring[at..]);
+        ring = joined;
+    }
+    let tris = triangulate(&ring);
+    (ring, tris)
+}
+
 struct Builder<'a> {
     project: &'a Project,
     scene: Scene,
@@ -150,6 +198,47 @@ impl Builder<'_> {
         for i in 0..n {
             let (a, b) = if forward { (points[(i + 1) % n], points[i]) } else { (points[i], points[(i + 1) % n]) };
             self.quad(at(a, y0), at(b, y0), at(b, y1), at(a, y1));
+        }
+    }
+
+    /// A boundary with openings cut through it, pushed up from `y0` to `y1`.
+    fn prism_with_holes(&mut self, points: &[Point], holes: &[Vec<Point>], y0: f64, y1: f64) {
+        if holes.is_empty() {
+            return self.prism(points, y0, y1);
+        }
+        let at = |p: Point, y: f64| [p.x, y, p.y];
+        let (ring, tris) = triangulate_with_holes(points, holes);
+        for [a, b, c] in tris {
+            let (a, b, c) = (ring[a], ring[b], ring[c]);
+            self.tri(at(a, y0), at(b, y0), at(c, y0));
+            self.tri(at(a, y1), at(c, y1), at(b, y1));
+        }
+        // The outer edge faces out; the edge of each opening faces into it.
+        for (loop_, hole) in std::iter::once((points, false)).chain(holes.iter().map(|h| (h.as_slice(), true))) {
+            let n = loop_.len();
+            let forward = (signed_area(loop_) > 0.0) != hole;
+            for i in 0..n {
+                let (a, b) = if forward { (loop_[(i + 1) % n], loop_[i]) } else { (loop_[i], loop_[(i + 1) % n]) };
+                self.quad(at(a, y0), at(b, y0), at(b, y1), at(a, y1));
+            }
+        }
+    }
+
+    /// Wall from `y0` up to a top that may slope: one block for each run of `tops`.
+    fn rising(&mut self, f: &Frame, tops: &[(f64, f64, f64, f64)], y0: f64, half: f64) {
+        for &(x0, x1, t0, t1) in tops {
+            if x1 - x0 < 0.001 || (t0 - y0 < 0.001 && t1 - y0 < 0.001) {
+                continue;
+            }
+            let (t0, t1) = (t0.max(y0), t1.max(y0));
+            let w = |x, y, z| f.world(x, y, z);
+            let (z0, z1) = (-half, half);
+            self.quad(w(x1, y0, z0), w(x1, t1, z0), w(x1, t1, z1), w(x1, y0, z1)); // +x
+            self.quad(w(x0, y0, z0), w(x0, y0, z1), w(x0, t0, z1), w(x0, t0, z0)); // -x
+            self.quad(w(x0, t0, z0), w(x0, t0, z1), w(x1, t1, z1), w(x1, t1, z0)); // top
+            self.quad(w(x0, y0, z0), w(x1, y0, z0), w(x1, y0, z1), w(x0, y0, z1)); // bottom
+            self.quad(w(x0, y0, z1), w(x1, y0, z1), w(x1, t1, z1), w(x0, t0, z1)); // +z
+            self.quad(w(x0, y0, z0), w(x0, t0, z0), w(x1, t1, z0), w(x1, y0, z0)); // -z
         }
     }
 
@@ -222,13 +311,13 @@ pub fn scene(project: &Project) -> Scene {
                 continue; // overlaps the one before it
             }
             let top = (o.sill + o.height).min(wall.height);
-            b.boxed(&frame, cursor, x0, 0.0, wall.height, -half, half);
+            b.rising(&frame, &p.wall_tops(wall, cursor, x0), 0.0, half);
             b.boxed(&frame, x0, x1, 0.0, o.sill, -half, half);
-            b.boxed(&frame, x0, x1, top, wall.height, -half, half);
+            b.rising(&frame, &p.wall_tops(wall, x0, x1), top, half);
             fills.push((o, x0, x1, top));
             cursor = x1;
         }
-        b.boxed(&frame, cursor, length + half, 0.0, wall.height, -half, half);
+        b.rising(&frame, &p.wall_tops(wall, cursor, length + half), 0.0, half);
         b.item(start, Kind::Wall, &wall.id, &wall.level_id, "wall", true);
 
         // What fills each opening: a door leaf or a pane of glass.
@@ -253,7 +342,7 @@ pub fn scene(project: &Project) -> Scene {
         };
         if role == "roof" && slab.pitch > 0.0 {
             let base = level.elevation + level.height;
-            for t in roof_triangles(&slab.points, slab.pitch).chunks_exact(9) {
+            for t in roof_triangles(&slab.points, slab.pitch, slab.shape.as_deref() == Some("gable")).chunks_exact(9) {
                 b.tri([t[0], base + t[1], t[2]], [t[3], base + t[4], t[5]], [t[6], base + t[7], t[8]]);
             }
         } else {
@@ -266,7 +355,7 @@ pub fn scene(project: &Project) -> Scene {
                 }
                 _ => (level.elevation + level.height, level.elevation + level.height + slab.thickness),
             };
-            b.prism(&slab.points, y0, y1);
+            b.prism_with_holes(&slab.points, &p.slab_holes(slab), y0, y1);
         }
         b.item(start, Kind::Slab, &slab.id, &slab.level_id, role, true);
     }
@@ -564,5 +653,53 @@ mod tests {
         assert!(faces_outward(verts("c")) && faces_outward(verts("p")));
         let top = verts("p").chunks_exact(3).map(|c| c[1]).fold(f32::MIN, f32::max);
         assert_eq!(top, 1.5);
+    }
+
+    #[test]
+    fn a_shaft_cuts_a_hole_through_the_floors_it_passes() {
+        let mut p = crate::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l1","name":"G","elevation":0,"height":3},{"id":"l2","name":"F","elevation":3,"height":3}],
+            "slabs":[{"id":"f1","levelId":"l1","kind":"floor","points":[{"x":0,"y":0},{"x":6,"y":0},{"x":6,"y":4},{"x":0,"y":4}],"thickness":0.2},
+                     {"id":"f2","levelId":"l2","kind":"floor","points":[{"x":0,"y":0},{"x":6,"y":0},{"x":6,"y":4},{"x":0,"y":4}],"thickness":0.2}]}"#,
+        )
+        .unwrap();
+        let top_area = |p: &Project, id: &str, y: f32| {
+            let s = scene(p);
+            let item = s.items.iter().find(|i| i.id == id).unwrap();
+            let v = &s.positions[item.start * 3..(item.start + item.count) * 3];
+            v.chunks_exact(9)
+                .filter(|t| t[1] == y && t[4] == y && t[7] == y)
+                .map(|t| (((t[3] - t[0]) * (t[8] - t[2]) - (t[5] - t[2]) * (t[6] - t[0])) / 2.0).abs())
+                .sum::<f32>()
+        };
+        assert!((top_area(&p, "f2", 3.0) - 24.0).abs() < 1e-4);
+        let square = |x: f64, y: f64| vec![Point::new(x, y), Point::new(x + 1.0, y), Point::new(x + 1.0, y + 2.0), Point::new(x, y + 2.0)];
+        p.shafts.push(crate::model::Shaft { id: "s1".into(), level_id: "l1".into(), points: square(1.0, 1.0), through: true });
+        p.shafts.push(crate::model::Shaft { id: "s2".into(), level_id: "l2".into(), points: square(4.0, 1.0), through: false });
+        // The lower floor loses one opening, the upper one both.
+        assert!((top_area(&p, "f1", 0.0) - 22.0).abs() < 1e-4);
+        assert!((top_area(&p, "f2", 3.0) - 20.0).abs() < 1e-4);
+        // A shaft that is not wholly inside a floor leaves it alone.
+        p.shafts[0].points = square(5.5, 1.0);
+        assert!((top_area(&p, "f1", 0.0) - 24.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_wall_attached_to_a_gable_roof_rises_to_its_ridge() {
+        let mut p = crate::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l1","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"w","levelId":"l1","ax":0,"ay":0,"bx":0,"by":4,"thickness":0.2,"height":3}],
+            "slabs":[{"id":"r","levelId":"l1","kind":"roof","pitch":45,"shape":"gable","points":[{"x":-0.5,"y":0},{"x":8,"y":0},{"x":8,"y":4},{"x":-0.5,"y":4}],"thickness":0.2}]}"#,
+        )
+        .unwrap();
+        let top = |p: &Project| {
+            let s = scene(p);
+            let item = s.items.iter().find(|i| i.id == "w").unwrap();
+            s.positions[item.start * 3..(item.start + item.count) * 3].chunks_exact(3).map(|v| v[1]).fold(0.0, f32::max)
+        };
+        assert!((top(&p) - 3.0).abs() < 1e-5);
+        p.walls[0].attach = Some(true);
+        // The ridge is 2 m in from each eave, at 45 degrees: 2 m above the eaves.
+        assert!((top(&p) - 5.0).abs() < 1e-3, "{}", top(&p));
     }
 }

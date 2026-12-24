@@ -116,6 +116,21 @@ impl Writer {
         self.add(format!("IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,{line})"))
     }
 
+    /// A closed outline with openings in it.
+    fn outline_with_voids(&mut self, corners: &[(f64, f64)], voids: &[Vec<(f64, f64)>]) -> String {
+        if voids.is_empty() {
+            return self.outline(corners);
+        }
+        let loop_ = |w: &mut Self, c: &[(f64, f64)]| {
+            let mut refs: Vec<String> = c.iter().map(|(x, y)| w.point(&[*x, *y])).collect();
+            refs.push(refs[0].clone());
+            w.add(format!("IFCPOLYLINE(({}))", refs.join(",")))
+        };
+        let outer = loop_(self, corners);
+        let inner: Vec<String> = voids.iter().map(|v| loop_(self, v)).collect();
+        self.add(format!("IFCARBITRARYPROFILEDEFWITHVOIDS(.AREA.,$,{outer},({}))", inner.join(",")))
+    }
+
     fn box_shape(&mut self, width: f64, depth: f64, height: f64) -> String {
         let profile = self.rectangle(width / 2.0, 0.0, width, depth);
         let solid = self.extrude(&profile, height, None);
@@ -266,7 +281,8 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             let name = text(&format!("{} {}", if is_floor { "Floor" } else if is_ceiling { "Ceiling" } else { "Roof" }, i + 1));
             if slab.kind == "roof" && slab.pitch > 0.0 {
                 // Sloped faces, eaves on top of the level's walls.
-                let tris = roof_triangles(&slab.points, slab.pitch);
+                let gable = slab.shape.as_deref() == Some("gable");
+                let tris = roof_triangles(&slab.points, slab.pitch, gable);
                 let mut faces: Vec<String> = Vec::new();
                 for tri in tris.chunks(9) {
                     let corners: Vec<String> = tri.chunks(3).map(|c| w.point(&[c[0], -c[2], c[1]])).collect();
@@ -280,11 +296,12 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
                 let roof_placement = w.placement(Some(&storey_placement), &frame);
                 let roof_shape = w.shape(&[surface], "SurfaceModel");
                 let id = w.guid();
-                contained.push(w.add(format!("IFCROOF('{id}',$,{name},$,$,{roof_placement},{roof_shape},$,.HIP_ROOF.)")));
+                contained.push(w.add(format!("IFCROOF('{id}',$,{name},$,$,{roof_placement},{roof_shape},$,{})", if gable { ".GABLE_ROOF." } else { ".HIP_ROOF." })));
                 continue;
             }
             let corners: Vec<(f64, f64)> = slab.points.iter().map(|p| (p.x, -p.y)).collect();
-            let profile = w.outline(&corners);
+            let voids: Vec<Vec<(f64, f64)>> = project.slab_holes(slab).iter().map(|h| h.iter().map(|p| (p.x, -p.y)).collect()).collect();
+            let profile = w.outline_with_voids(&corners, &voids);
             // A floor's top is at the level; a flat roof sits on the level's walls; a ceiling hangs below them.
             let bottom = if is_floor {
                 -slab.thickness

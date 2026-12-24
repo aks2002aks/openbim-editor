@@ -25,6 +25,7 @@ export class Editor {
     addRamp(level: string, ax: number, ay: number, bx: number, by: number): string;
     addRoom(level: string, boundary: Float64Array): string;
     addSection(ax: number, ay: number, bx: number, by: number): string;
+    addShaft(level: string, boundary: Float64Array): string;
     /**
      * `boundary` is `[x, y, x, y, …]`.
      */
@@ -55,6 +56,7 @@ export class Editor {
     copy(selection: string, level: string): number;
     delete(selection: string): void;
     deleteMaterial(id: string): void;
+    deleteOpeningType(id: string): void;
     deleteType(id: string): void;
     /**
      * Take hold of an element at (x, y). `part` is "a", "b", "body" or a
@@ -145,6 +147,7 @@ export class Editor {
     put(kind_word: string, id: string, json: string): void;
     putLevel(id: string, json: string): void;
     putMaterial(json: string): void;
+    putOpeningType(json: string): void;
     /**
      * Replace the project's phases, given as JSON `[{ id, name }, …]`, earliest first.
      */
@@ -293,6 +296,7 @@ export interface InitOutput {
     readonly editor_addRamp: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_addRoom: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_addSection: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly editor_addShaft: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_addSlab: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
     readonly editor_addStair: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_addTag: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
@@ -308,6 +312,7 @@ export interface InitOutput {
     readonly editor_copy: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_delete: (a: number, b: number, c: number, d: number) => void;
     readonly editor_deleteMaterial: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_deleteOpeningType: (a: number, b: number, c: number, d: number) => void;
     readonly editor_deleteType: (a: number, b: number, c: number, d: number) => void;
     readonly editor_dragBegin: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => void;
     readonly editor_dragEnd: (a: number) => number;
@@ -334,6 +339,7 @@ export interface InitOutput {
     readonly editor_put: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_putLevel: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_putMaterial: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_putOpeningType: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putPhases: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putType: (a: number, b: number, c: number, d: number) => void;
     readonly editor_redo: (a: number) => number;

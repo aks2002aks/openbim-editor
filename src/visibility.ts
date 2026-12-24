@@ -13,7 +13,7 @@ export const CATEGORIES: [id: string, name: string][] = [
   ['wall', 'Walls'], ['door', 'Doors'], ['window', 'Windows'], ['floor', 'Floors'], ['roof', 'Roofs'],
   ['ceiling', 'Ceilings'], ['room', 'Rooms'], ['column', 'Columns'], ['stair', 'Stairs'], ['railing', 'Railings'],
   ['ramp', 'Ramps'], ['component', 'Components'], ['structure', 'Beams and footings'], ['services', 'Ducts and pipes'],
-  ['extrusion', 'Extrusions'], ['grid', 'Grids'], ['section', 'Sections'], ['dimension', 'Dimensions'],
+  ['extrusion', 'Extrusions'], ['shaft', 'Shaft openings'], ['grid', 'Grids'], ['section', 'Sections'], ['dimension', 'Dimensions'],
   ['text', 'Text'], ['tag', 'Tags'], ['underlay', 'Level below'],
 ];
 /** The categories that have something to show in 3D. */

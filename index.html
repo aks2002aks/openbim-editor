@@ -61,6 +61,7 @@
             <button class="tool" data-tool="ceiling" title="Ceiling: draw its boundary"><svg viewBox="0 0 24 24"><path d="M3 6h18M5 6v3M12 6v3M19 6v3M3 9h18M9 9v9l3 2 3-2V9" /></svg><span>Ceiling</span></button>
             <button class="tool" data-tool="column" title="Column (C)"><svg viewBox="0 0 24 24"><path d="M7 3h10v3H7zM9 6v12M15 6v12M7 18h10v3H7z" /></svg><span>Column</span></button>
             <button class="tool" data-tool="component" title="Component: place furniture, casework and fixtures; choose the family in Properties"><svg viewBox="0 0 24 24"><path d="M4 11h16v3H4zM6 14v6M18 14v6M7 11V5h10v6" /></svg><span>Component</span></button>
+            <button class="tool" data-tool="shaft" title="Shaft opening: sketch a boundary to cut through the floors, ceilings and flat roofs it passes"><svg viewBox="0 0 24 24"><path d="M4 8l8-4 8 4-8 4zM9 7.5l3-1.5 3 1.5-3 1.5zM4 8v8l8 4 8-4V8" /></svg><span>Shaft</span></button>
             <button class="tool" data-tool="extrusion" title="Model in place: sketch a boundary and push it up; a solid or a void"><svg viewBox="0 0 24 24"><path d="M4 9l8-4 8 4-8 4zM4 9v7l8 4 8-4V9M12 13v7" /></svg><span>Extrusion</span></button>
           </div>
           <div class="caption">Build</div>
@@ -171,7 +172,9 @@
           <div class="tools">
             <button class="tool" id="open-rvt" title="Open a Revit file as a reference model to design around"><svg viewBox="0 0 24 24"><path d="M4 20V4h10l6 6v10zM14 4v6h6M12 18v-6M9 15l3-3 3 3" /></svg><span>Link RVT</span></button>
             <button class="tool" id="clear-rvt" title="Remove the reference model" disabled><svg viewBox="0 0 24 24"><path d="M4 20V4h10l6 6v10zM14 4v6h6M9.5 13l5 5M14.5 13l-5 5" /></svg><span>Remove link</span></button>
+            <button class="tool" id="open-ifc" title="Open an IFC file as a reference model to design around"><svg viewBox="0 0 24 24"><path d="M4 20V4h10l6 6v10zM14 4v6h6M8 17v-4M11 17v-4h3M11 15h2M17 13h-1.5v4H17" /></svg><span>Link IFC</span></button>
             <input id="rvt-file" type="file" accept=".rvt,.rfa,.rte,.rft" hidden />
+            <input id="ifc-file" type="file" accept=".ifc" hidden />
           </div>
           <div class="caption">Reference</div>
         </div>
@@ -243,6 +246,7 @@
           <div class="tools">
             <button class="tool" id="open-materials" title="Material Browser: the project's materials and their properties"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 000 16M4 12h16" /></svg><span>Materials</span></button>
             <button class="tool" id="open-types" title="Edit Assembly: the layers of the project's wall and floor types"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 9h16M4 13h16M4 19h16" /><path d="M4 15.5h16" opacity=".5" /></svg><span>Wall &amp; floor types</span></button>
+            <button class="tool" id="open-opening-types" title="Door and window types: the sizes and ways of opening the project offers"><svg viewBox="0 0 24 24"><path d="M5 21V3h9v18M14 6l5 2v11l-5 2M11 12h.5M3 21h18" /></svg><span>Door &amp; window types</span></button>
             <button class="tool" id="open-phases" title="Phases: the stages of the project, such as existing and new construction"><svg viewBox="0 0 24 24"><path d="M3 18h5v-5h5V8h5V4" /><path d="M3 21h18" /></svg><span>Phases</span></button>
           </div>
           <div class="caption">Settings</div>

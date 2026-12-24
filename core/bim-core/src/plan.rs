@@ -3,7 +3,8 @@
 
 use crate::editor::{clamp_offset, Part};
 use crate::geometry::{polygon_area, stair_steps, wall_centre};
-use crate::library::{family, opening_type};
+use crate::geometry::in_polygon;
+use crate::library::family;
 use crate::model::{Kind, Point, Project, Sel, Wall};
 use serde::Serialize;
 
@@ -11,7 +12,7 @@ use serde::Serialize;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "t", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Draw {
-    /// A boundary: `kind` is "floor", "room", "roof", "ceiling", "extrusion" or "void".
+    /// A boundary: `kind` is "floor", "room", "roof", "ceiling", "extrusion", "void" or "shaft".
     Area { id: String, kind: String, points: Vec<Point> },
     /// A wall of the level below, shown faintly for reference.
     WallBelow { ax: f64, ay: f64, bx: f64, by: f64, thickness: f64 },
@@ -62,20 +63,6 @@ fn to_segment(p: Point, a: Point, b: Point) -> f64 {
     p.distance(Point::new(a.x + t * dx, a.y + t * dy))
 }
 
-fn in_polygon(p: Point, points: &[Point]) -> bool {
-    let n = points.len();
-    let mut inside = false;
-    let mut j = n.wrapping_sub(1);
-    for i in 0..n {
-        let (a, b) = (points[i], points[j]);
-        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
-            inside = !inside;
-        }
-        j = i;
-    }
-    inside
-}
-
 /// A wall's body: the ends of its centre line.
 fn body(wall: &Wall) -> (Point, Point) {
     let (ax, ay, bx, by) = wall_centre(wall);
@@ -102,6 +89,13 @@ impl Project {
             out.push(Draw::Footing { id: t.id.clone(), x: t.x, y: t.y, width: t.width, depth: t.depth });
         }
         out.extend(self.extrusions.iter().filter(|e| here(&e.level_id)).map(|e| area(&e.id, if e.void { "void" } else { "extrusion" }, &e.points)));
+        // A shaft shows on its own level, and on those above that it cuts through.
+        out.extend(
+            self.shafts
+                .iter()
+                .filter(|s| here(&s.level_id) || (s.through && self.level(&s.level_id).is_some_and(|l| l.elevation < level.elevation)))
+                .map(|s| area(&s.id, "shaft", &s.points)),
+        );
 
         // The level below shows through, so walls can be stacked.
         let below = self
@@ -128,7 +122,7 @@ impl Project {
             let Some(w) = walls.iter().find(|w| w.id == o.wall_id) else { continue };
             let (a, b) = body(w);
             let t = o.offset / if w.length() > 0.0 { w.length() } else { 1.0 };
-            let ty = opening_type(&o.kind, o.type_id.as_deref());
+            let ty = self.opening_type(&o.kind, o.type_id.as_deref());
             out.push(Draw::Opening {
                 id: o.id.clone(),
                 kind: o.kind.clone(),
@@ -137,8 +131,8 @@ impl Project {
                 angle: (b.y - a.y).atan2(b.x - a.x),
                 width: o.width,
                 thickness: w.thickness,
-                leaves: ty.leaves,
-                style: ty.style.into(),
+                leaves: ty.map_or(1, |t| t.leaves),
+                style: ty.map_or("swing", |t| t.style.as_str()).into(),
                 hinge_right: o.hinge.as_deref() == Some("right"),
                 flipped: o.flipped.unwrap_or(false),
             });
@@ -239,6 +233,7 @@ impl Project {
             Kind::Slab => self.slabs.iter().find(|s| s.id == sel.id).is_some_and(|s| in_polygon(p, &s.points)),
             Kind::Room => self.rooms.iter().find(|r| r.id == sel.id).is_some_and(|r| in_polygon(p, &r.points)),
             Kind::Extrusion => self.extrusions.iter().find(|e| e.id == sel.id).is_some_and(|e| in_polygon(p, &e.points)),
+            Kind::Shaft => self.shafts.iter().find(|e| e.id == sel.id).is_some_and(|e| in_polygon(p, &e.points)),
             _ => false,
         }
     }
@@ -331,7 +326,8 @@ impl Project {
                 return Some(Sel::new(Kind::Footing, &t.id));
             }
         }
-        let mut under: Vec<Sel> = self.extrusions.iter().filter(|e| here(&e.level_id) && in_polygon(p, &e.points)).map(|e| Sel::new(Kind::Extrusion, &e.id)).collect();
+        let mut under: Vec<Sel> = self.shafts.iter().filter(|e| here(&e.level_id) && in_polygon(p, &e.points)).map(|e| Sel::new(Kind::Shaft, &e.id)).collect();
+        under.extend(self.extrusions.iter().filter(|e| here(&e.level_id) && in_polygon(p, &e.points)).map(|e| Sel::new(Kind::Extrusion, &e.id)));
         under.extend(self.rooms.iter().filter(|r| here(&r.level_id) && in_polygon(p, &r.points)).map(|r| Sel::new(Kind::Room, &r.id)));
         under.extend(self.slabs.iter().filter(|s| here(&s.level_id) && in_polygon(p, &s.points)).map(|s| Sel::new(Kind::Slab, &s.id)));
         if under.is_empty() {
@@ -345,7 +341,7 @@ impl Project {
     pub fn everything(&self, level: &str) -> Vec<Sel> {
         let kinds = [
             Kind::Wall, Kind::Slab, Kind::Column, Kind::Component, Kind::Stair, Kind::Room, Kind::Railing, Kind::Ramp,
-            Kind::Dimension, Kind::Text, Kind::Tag, Kind::Member, Kind::Footing, Kind::Extrusion,
+            Kind::Dimension, Kind::Text, Kind::Tag, Kind::Member, Kind::Footing, Kind::Extrusion, Kind::Shaft,
         ];
         let mut out: Vec<Sel> = kinds.iter().flat_map(|&k| self.list(k).ids(Some(level)).into_iter().map(move |id| Sel::new(k, id))).collect();
         out.extend(

@@ -122,7 +122,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                     label.into(),
                     wall.map_or(String::new(), |w| level(&w.level_id)).into(),
                     wall.map_or(String::new(), |w| wall_label(p, w)).into(),
-                    crate::library::opening_type(&o.kind, o.type_id.as_deref()).name.into(),
+                    p.opening_type(&o.kind, o.type_id.as_deref()).map_or("", |t| t.name.as_str()).into(),
                     mm(o.width).into(),
                     mm(o.height).into(),
                     mm(o.sill).into(),

@@ -309,6 +309,11 @@ export class View3D {
    */
   async setReference(glb: ArrayBuffer): Promise<Float32Array> {
     const gltf = await new GLTFLoader().parseAsync(glb, '');
+    return this.setReferenceObject(gltf.scene);
+  }
+
+  /** Show an object as the reference model. Returns its visible edges in plan, as setReference does. */
+  setReferenceObject(root: THREE.Object3D): Float32Array {
     this.clearReference();
     const ghost = new THREE.MeshStandardMaterial({
       color: 0x3f7fd6,
@@ -320,8 +325,8 @@ export class View3D {
     const segments: number[] = [];
     const a = new THREE.Vector3();
     const b = new THREE.Vector3();
-    gltf.scene.updateMatrixWorld(true);
-    gltf.scene.traverse((obj) => {
+    root.updateMatrixWorld(true);
+    root.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh) return;
       mesh.material = ghost;
@@ -334,8 +339,8 @@ export class View3D {
         if (Math.hypot(a.x - b.x, a.z - b.z) > 0.01) segments.push(a.x, a.z, b.x, b.z);
       }
     });
-    this.reference = gltf.scene;
-    this.scene.add(gltf.scene);
+    this.reference = root;
+    this.scene.add(root);
     this.fit();
     return new Float32Array(segments);
   }

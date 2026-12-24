@@ -29,6 +29,8 @@ pub fn new_project(level_id: &str) -> Project {
         footings: vec![],
         extrusions: vec![],
         sections: vec![],
+        shafts: vec![],
+        opening_types: crate::library::default_opening_types(),
         phases: crate::model::default_phases(),
         phasing: Default::default(),
         materials: default_materials(),
@@ -75,6 +77,7 @@ pub fn parse_project(json: &str) -> Result<Project, String> {
         && p.members.iter().all(|x| on_level(&x.level_id) && ["beam", "duct", "pipe"].contains(&x.role.as_str()))
         && p.footings.iter().all(|x| on_level(&x.level_id))
         && p.extrusions.iter().all(|x| on_level(&x.level_id) && x.points.len() >= 3)
+        && p.shafts.iter().all(|x| on_level(&x.level_id) && x.points.len() >= 3)
         && p.dimensions.iter().all(|x| on_level(&x.level_id))
         && p.texts.iter().all(|x| on_level(&x.level_id))
         && p.tags.iter().all(|x| on_level(&x.level_id));
@@ -84,6 +87,9 @@ pub fn parse_project(json: &str) -> Result<Project, String> {
 
     // Projects saved before materials and types existed get the library's.
     p.sync_wall_heights();
+    if p.opening_types.is_empty() {
+        p.opening_types = crate::library::default_opening_types();
+    }
     if p.phases.is_empty() {
         p.phases = crate::model::default_phases();
     }
@@ -115,7 +121,7 @@ mod tests {
         let mut p = new_project("level-1");
         p.walls.push(crate::model::Wall {
             id: "w".into(), level_id: "level-1".into(), ax: 0.0, ay: 0.0, bx: 4.0, by: 0.0, thickness: 0.23, height: 3.0,
-            type_id: Some("brick230".into()), material_id: None, location: Some(1), base_offset: Some(0.5), structural: None, top_level: None, top_offset: None, slant: None, curtain: None,
+            type_id: Some("brick230".into()), material_id: None, location: Some(1), base_offset: Some(0.5), structural: None, top_level: None, top_offset: None, slant: None, attach: None, curtain: None,
         });
         let json = serde_json::to_string(&p).unwrap();
         assert!(json.contains(r#""levelId":"level-1""#) && json.contains(r#""type":"brick230""#));

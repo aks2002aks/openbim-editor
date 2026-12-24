@@ -53,6 +53,8 @@ export interface Wall {
   topOffset?: number;
   /** Degrees from vertical: a slanted wall leans toward its interior side when positive. */
   slant?: number;
+  /** Its top follows the underside of the pitched roof over it. */
+  attach?: boolean;
   /** Set on a curtain wall: the spacing of its vertical (u) and horizontal (v) mullions, and their width. */
   curtain?: { u: number; v: number; mullion: number };
 }
@@ -76,7 +78,7 @@ export interface Opening {
   height: number;
   /** Height of its bottom edge above the floor. */
   sill: number;
-  /** The id of one of OPENING_TYPES. */
+  /** The id of one of the project's door or window types. */
   type?: string;
   /** Doors: which jamb the hinge is on. Left unless 'right'. */
   hinge?: 'left' | 'right';
@@ -98,6 +100,8 @@ export interface Slab {
   thickness: number;
   /** Roofs only: slope in degrees; 0 is a flat roof. */
   pitch: number;
+  /** Pitched roofs: 'gable' for two slopes and upright ends; otherwise every edge slopes (hip). */
+  shape?: 'gable' | 'hip';
   /** Ceilings only: height of the underside above the level. */
   height?: number;
   /** Floors only: the id of a floor type in the project. */
@@ -206,6 +210,28 @@ export interface Footing {
   materialId?: string;
 }
 
+/** A shaft: a boundary that cuts an opening through the floors, ceilings and flat roofs it passes. */
+export interface Shaft {
+  id: string;
+  levelId: string;
+  points: Point[];
+  /** Also cuts the levels above its own. */
+  through: boolean;
+}
+
+/** A door or window type: its size and how it opens. */
+export interface OpeningType {
+  id: string;
+  kind: OpeningKind;
+  name: string;
+  width: number;
+  height: number;
+  sill: number;
+  /** One leaf or two. */
+  leaves: number;
+  style: 'swing' | 'sliding' | 'fixed';
+}
+
 /** An in-place extrusion: a boundary pushed up from `start` to `end` above its level. */
 export interface Extrusion {
   id: string;
@@ -299,6 +325,9 @@ export interface Project {
   footings: Footing[];
   extrusions: Extrusion[];
   sections: Section[];
+  shafts: Shaft[];
+  /** The project's own door and window types. The first of each kind is what a new one is unless another is chosen. */
+  openingTypes: OpeningType[];
   /** The project's phases, earliest first. */
   phases: Phase[];
   /** Phasing by element id, for the elements that are not simply "first phase, never demolished". */
@@ -311,7 +340,7 @@ export interface Project {
 export type SelectionKind =
   | 'wall' | 'opening' | 'slab' | 'column' | 'stair' | 'room' | 'grid'
   | 'dimension' | 'text' | 'tag' | 'railing' | 'ramp' | 'component'
-  | 'member' | 'footing' | 'extrusion' | 'section';
+  | 'member' | 'footing' | 'extrusion' | 'section' | 'shaft';
 export type Selection = { kind: SelectionKind; id: string } | null;
 type Picked = NonNullable<Selection>;
 
@@ -334,6 +363,7 @@ const LISTS = {
   footing: 'footings',
   extrusion: 'extrusions',
   section: 'sections',
+  shaft: 'shafts',
 } as const satisfies Record<SelectionKind, keyof Project>;
 type ElementOf<K extends SelectionKind> = Project[(typeof LISTS)[K]][number];
 
@@ -804,6 +834,24 @@ export class Store {
 
   addExtrusion(points: Point[]): void {
     this.editor.addExtrusion(this.activeLevelId, Float64Array.from(points.flatMap((p) => [p.x, p.y])));
+    this.changed();
+  }
+
+  /** Add a shaft: an opening through the floors it passes. */
+  addShaft(points: Point[]): void {
+    this.editor.addShaft(this.activeLevelId, Float64Array.from(points.flatMap((p) => [p.x, p.y])));
+    this.changed();
+  }
+
+  /** Add a door or window type, or replace the one with its id. Throws with the reason if it is not valid. */
+  putOpeningType(type: OpeningType): void {
+    this.editor.putOpeningType(JSON.stringify(type));
+    this.changed();
+  }
+
+  /** Remove a door or window type. Throws with the reason if it is in use or the last of its kind. */
+  deleteOpeningType(id: string): void {
+    this.editor.deleteOpeningType(id);
     this.changed();
   }
 

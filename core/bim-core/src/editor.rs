@@ -2,7 +2,7 @@
 //! progress. Every change to a project goes through a command here, and each
 //! command is one step of undo.
 
-use crate::library::{family, opening_type};
+use crate::library::family;
 use crate::model::*;
 use crate::parse::new_project;
 
@@ -149,6 +149,7 @@ impl Project {
             Kind::Slab => self.slabs.iter().find(|x| x.id == sel.id).map(|x| &x.points),
             Kind::Room => self.rooms.iter().find(|x| x.id == sel.id).map(|x| &x.points),
             Kind::Extrusion => self.extrusions.iter().find(|x| x.id == sel.id).map(|x| &x.points),
+            Kind::Shaft => self.shafts.iter().find(|x| x.id == sel.id).map(|x| &x.points),
             _ => None,
         }
     }
@@ -158,6 +159,7 @@ impl Project {
             Kind::Slab => self.slabs.iter_mut().find(|x| x.id == sel.id).map(|x| &mut x.points),
             Kind::Room => self.rooms.iter_mut().find(|x| x.id == sel.id).map(|x| &mut x.points),
             Kind::Extrusion => self.extrusions.iter_mut().find(|x| x.id == sel.id).map(|x| &mut x.points),
+            Kind::Shaft => self.shafts.iter_mut().find(|x| x.id == sel.id).map(|x| &mut x.points),
             _ => None,
         }
     }
@@ -327,6 +329,7 @@ impl Editor {
             top_level: None,
             top_offset: None,
             slant: None,
+            attach: None,
             curtain: None,
         });
         id
@@ -335,7 +338,7 @@ impl Editor {
     /// Place a door or window in a wall, centred `offset` metres from its start.
     pub fn add_opening(&mut self, wall_id: &str, kind: &str, offset: f64, type_id: Option<&str>) -> Option<String> {
         let wall = self.project.wall(wall_id)?.clone();
-        let ty = opening_type(kind, type_id);
+        let ty = self.project.opening_type(kind, type_id)?.clone();
         let id = self.new_id(kind);
         self.checkpoint();
         self.project.openings.push(Opening {
@@ -346,7 +349,7 @@ impl Editor {
             width: ty.width,
             height: f64::min(ty.height, (wall.height - ty.sill).max(0.1)),
             sill: ty.sill,
-            type_id: Some(ty.id.into()),
+            type_id: Some(ty.id),
             hinge: None,
             flipped: None,
         });
@@ -371,6 +374,7 @@ impl Editor {
                 _ => 0.02,
             },
             pitch: 0.0,
+            shape: None,
             height,
             type_id: ty.map(|t| t.id),
             material_id: None,
@@ -561,6 +565,56 @@ impl Editor {
         self.checkpoint();
         self.project.extrusions.push(Extrusion { id: id.clone(), level_id: level.into(), points, start: 0.0, end: 1.0, void: false, material_id: None });
         id
+    }
+
+    /// Add a shaft: an opening cut through the slabs it passes.
+    pub fn add_shaft(&mut self, level: &str, points: Vec<Point>) -> String {
+        let id = self.new_id("shaft");
+        self.checkpoint();
+        self.project.shafts.push(Shaft { id: id.clone(), level_id: level.into(), points, through: true });
+        id
+    }
+
+    /// Add a door or window type, or replace the one with its id. Doors and windows of the type take its size.
+    pub fn put_opening_type(&mut self, json: &str) -> Result<(), String> {
+        let t: OpeningType = serde_json::from_str(json).map_err(|e| format!("That type is not valid: {e}"))?;
+        if t.name.trim().is_empty() {
+            return Err("A type needs a name.".into());
+        }
+        if !(t.width > 0.05 && t.height > 0.05 && t.sill >= 0.0) {
+            return Err("A type needs a width and height of at least 50 mm, and a sill that is not below the floor.".into());
+        }
+        self.checkpoint();
+        let walls: Vec<String> = self
+            .project
+            .openings
+            .iter_mut()
+            .filter(|o| o.kind == t.kind && o.type_id.as_deref() == Some(t.id.as_str()))
+            .map(|o| {
+                (o.width, o.height, o.sill) = (t.width, t.height, t.sill);
+                o.wall_id.clone()
+            })
+            .collect();
+        match self.project.opening_types.iter_mut().find(|x| x.id == t.id) {
+            Some(slot) => *slot = t,
+            None => self.project.opening_types.push(t),
+        }
+        walls.iter().for_each(|id| self.project.clamp_openings_of(id));
+        Ok(())
+    }
+
+    pub fn delete_opening_type(&mut self, id: &str) -> Result<(), String> {
+        let ty = self.project.opening_types.iter().find(|t| t.id == id).ok_or("That type is no longer in the project.")?.clone();
+        let uses = self.project.openings.iter().filter(|o| o.type_id.as_deref() == Some(id)).count();
+        if uses > 0 {
+            return Err(format!("{} is used by {uses} {}{}. Change their type first.", ty.name, ty.kind, if uses == 1 { "" } else { "s" }));
+        }
+        if self.project.opening_types.iter().filter(|t| t.kind == ty.kind).count() == 1 {
+            return Err(format!("A project needs at least one {} type.", ty.kind));
+        }
+        self.checkpoint();
+        self.project.opening_types.retain(|t| t.id != id);
+        Ok(())
     }
 
     pub fn add_section(&mut self, a: Point, b: Point) -> String {
@@ -1087,7 +1141,7 @@ impl Editor {
                     self.project.list_mut(sel.kind).transform(&sel.id, &|q| Point::new(q.x + fx, q.y + fy), false);
                 }
             }
-            Kind::Slab | Kind::Room | Kind::Extrusion => {
+            Kind::Slab | Kind::Room | Kind::Extrusion | Kind::Shaft => {
                 if !self.restore(base, sel) {
                     return;
                 }
@@ -1442,5 +1496,40 @@ mod tests {
         e.add_grid(p(2.0, 0.0), p(2.0, 5.0));
         let labels: Vec<&str> = e.project.grids.iter().map(|g| g.label.as_str()).collect();
         assert_eq!(labels, ["1", "A", "2"]);
+    }
+
+    #[test]
+    fn a_projects_door_types_can_be_changed_added_and_removed() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let wall = e.add_wall(&level, Point::new(0.0, 0.0), Point::new(6.0, 0.0), None);
+        let door = e.add_opening(&wall, "door", 3.0, Some("door-800")).unwrap();
+        // Changing a type resizes the doors of that type.
+        e.put_opening_type(r#"{"id":"door-800","kind":"door","name":"Narrow","width":0.7,"height":2.0,"sill":0,"leaves":1,"style":"swing"}"#).unwrap();
+        assert_eq!(e.project.openings[0].width, 0.7);
+        assert_eq!(e.project.opening_type("door", Some("door-800")).unwrap().name, "Narrow");
+        // A type in use stays; a new one can come and go; a nameless one is refused.
+        assert!(e.delete_opening_type("door-800").unwrap_err().contains("used by 1 door"));
+        let before = e.project.opening_types.len();
+        e.put_opening_type(r#"{"id":"mine","kind":"door","name":"Mine","width":1.1,"height":2.2,"sill":0,"leaves":1,"style":"swing"}"#).unwrap();
+        assert_eq!(e.project.opening_types.len(), before + 1);
+        e.delete_opening_type("mine").unwrap();
+        assert!(e.put_opening_type(r#"{"id":"x","kind":"door","name":" ","width":1,"height":2,"sill":0,"leaves":1,"style":"swing"}"#).is_err());
+        e.undo();
+        e.undo();
+        e.undo();
+        assert_eq!(e.project.openings.iter().find(|o| o.id == door).unwrap().width, 0.8);
+    }
+
+    #[test]
+    fn a_shaft_is_an_element_like_any_other() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let id = e.add_shaft(&level, vec![Point::new(1.0, 1.0), Point::new(2.0, 1.0), Point::new(2.0, 2.0), Point::new(1.0, 2.0)]);
+        let sel = Sel::new(Kind::Shaft, &id);
+        assert_eq!(e.project.label(&sel).as_deref(), Some("Shaft 1"));
+        assert_eq!(e.project.hit(&level, Point::new(1.5, 1.5), 0.1, 50.0, None, false), Some(sel.clone()));
+        e.delete(&[sel]);
+        assert!(e.project.shafts.is_empty());
     }
 }

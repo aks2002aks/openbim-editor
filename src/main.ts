@@ -2,6 +2,7 @@ import {
   Column,
   Dimension,
   Extrusion,
+  Shaft,
   Footing,
   Member,
   Section,
@@ -30,8 +31,9 @@ import {
   wallLength,
   wallType,
 } from './model';
-import { openAssemblyEditor, openMaterialBrowser, openPhases, openVisibility } from './dialogs';
-import { FAMILIES, LOCATION_LINES, OPENING_TYPES, STRUCTURAL_USAGES, typeThickness } from './library';
+import { openAssemblyEditor, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
+import { FAMILIES, LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
+import { readIfc } from './ifc-link';
 import { ViewSettings } from './visibility';
 import { PlanView, Tool } from './plan';
 import { buildSchedule, coreVersion, scheduleCsv, SCHEDULES, toIfc } from './core';
@@ -72,6 +74,7 @@ const HINTS: Record<Tool, string> = {
   duct: 'Duct: click its two ends. It runs below the top of the level; set its size and height in Properties.',
   pipe: 'Pipe: click its two ends. Give it a rise in Properties to slope it.',
   footing: 'Isolated footing: click to place a pad under the level.',
+  shaft: 'Shaft: sketch the opening’s boundary inside a floor. It cuts the floors, ceilings and flat roofs it passes. Enter or double-click finishes.',
   extrusion: 'Extrusion: sketch its boundary, then set where it starts and ends, and solid or void, in Properties.',
   section: 'Section: click the two ends of the cut line. The view looks to the left of the way you draw it; open it from the 3D view list.',
   paint: 'Paint: choose a material in Properties, then click elements to paint them.',
@@ -246,6 +249,7 @@ sidesInput.addEventListener('change', () => {
 });
 $('open-materials').addEventListener('click', () => openMaterialBrowser(store, status));
 $('open-phases').addEventListener('click', () => openPhases(store, status));
+$('open-opening-types').addEventListener('click', () => openOpeningTypes(store, status));
 $('open-visibility').addEventListener('click', () => openVisibility(view));
 $('hide-selected').addEventListener('click', () => {
   const all = store.allSelected;
@@ -644,6 +648,29 @@ function openRvt(bytes: Uint8Array, fileName: string): Promise<string> {
   });
 }
 
+const ifcInput = $<HTMLInputElement>('ifc-file');
+$('open-ifc').addEventListener('click', () => ifcInput.click());
+ifcInput.addEventListener('change', async () => {
+  const file = ifcInput.files?.[0];
+  ifcInput.value = '';
+  if (!file) return;
+  try {
+    status(`Reading ${file.name}…`);
+    status(await openIfc(new Uint8Array(await file.arrayBuffer()), file.name));
+  } catch (err) {
+    status(`Could not open ${file.name}. ${(err as Error).message}`, true);
+  }
+});
+
+/** Read an IFC file and show it as the reference model. Resolves with a line about it. */
+async function openIfc(bytes: Uint8Array, fileName: string): Promise<string> {
+  const { root, elements } = await readIfc(bytes);
+  if (!root.children.length) throw new Error('It opened, but it holds no geometry to show.');
+  plan.setUnderlay(view3d.setReferenceObject(root));
+  $<HTMLButtonElement>('clear-rvt').disabled = false;
+  return `${fileName} is shown as a reference: ${elements} elements with geometry. It is not editable and is not saved with the project.`;
+}
+
 const rvtInput = $<HTMLInputElement>('rvt-file');
 $('open-rvt').addEventListener('click', () => rvtInput.click());
 rvtInput.addEventListener('change', async () => {
@@ -851,6 +878,10 @@ function renderBrowser(): void {
     onLevel(project.footings).map((t, i) => [`Footing ${i + 1}`, `${mm(t.width)} × ${mm(t.depth)}`, selection?.id === t.id, () => store.select({ kind: 'footing', id: t.id })]),
   );
   group(
+    [branch('Shaft openings', true)],
+    onLevel(project.shafts).map((x, i) => [`Shaft ${i + 1}`, `${polygonArea(x.points).toFixed(2)} m²`, selection?.id === x.id, () => store.select({ kind: 'shaft', id: x.id })]),
+  );
+  group(
     [branch('Extrusions', true)],
     onLevel(project.extrusions).map((x, i) => [`Extrusion ${i + 1}${x.void ? ' (void)' : ''}`, `${mm(Math.abs(x.end - x.start))}`, selection?.id === x.id, () => store.select({ kind: 'extrusion', id: x.id })]),
   );
@@ -996,6 +1027,12 @@ function wallProps(wall: Wall): HTMLElement[] {
     wall.topLevel
       ? mmField('Top offset', wall.topOffset ?? 0, -20000, (v) => edit((w) => (w.topOffset = v)))
       : mmField('Unconnected height', wall.height, 100, (v) => edit((w) => (w.height = v))),
+    checkField('Attach top to roof', wall.attach ?? false, (v) =>
+      edit((w) => {
+        if (v) w.attach = true;
+        else delete w.attach;
+      }),
+    ),
     numField('Slant from vertical (°)', wall.slant ?? 0, -80, 80, (v) =>
       edit((w) => {
         if (v) w.slant = v;
@@ -1013,7 +1050,7 @@ function openingProps(opening: Opening): HTMLElement[] {
   const id = opening.id;
   // The core keeps it inside its wall.
   const edit = (change: (o: Opening) => void) => store.change({ kind: 'opening', id }, change);
-  const types = OPENING_TYPES.filter((t) => t.kind === opening.kind);
+  const types = store.project.openingTypes.filter((t) => t.kind === opening.kind);
   const rows: HTMLElement[] = [
     selectField('Type', types.map((t) => [t.id, t.name]), opening.type ?? types[0].id, (v) =>
       edit((o) => {
@@ -1089,6 +1126,16 @@ function slabProps(slab: Slab): HTMLElement[] {
   else rows.push(mmField('Thickness', slab.thickness, 10, (v) => edit((s) => (s.thickness = v))));
   if (slab.kind === 'roof') {
     rows.push(numField('Pitch (degrees)', slab.pitch, 0, 70, (v) => edit((s) => (s.pitch = v))));
+    if (slab.pitch > 0) {
+      rows.push(
+        selectField('Shape', [['hip', 'Hip: every edge slopes'], ['gable', 'Gable: two slopes, upright ends']], slab.shape ?? 'hip', (v) =>
+          edit((s) => {
+            if (v === 'gable') s.shape = 'gable';
+            else delete s.shape;
+          }),
+        ),
+      );
+    }
   }
   if (slab.kind === 'ceiling') {
     const height = slab.height ?? store.activeLevel.height - 0.3;
@@ -1096,7 +1143,7 @@ function slabProps(slab: Slab): HTMLElement[] {
   }
   const where = {
     floor: " Its top is at the level's elevation.",
-    roof: " A pitch of 0 is a flat roof; a rectangle gets a ridge, other shapes a single peak. It sits on top of this level's wall height.",
+    roof: " A pitch of 0 is a flat roof; a rectangle gets a ridge (hip or gable), other shapes a single peak. It sits on top of this level's wall height.",
     ceiling: ' Its underside is at the height above the level.',
   }[slab.kind];
   rows.push(note(`Area ${polygonArea(slab.points).toFixed(2)} m² in plan.${where}`), deleteButton(`Delete ${slab.kind}`));
@@ -1185,6 +1232,7 @@ const KIND_ICONS = {
   member: 'M3 8h18v2H3zM3 14h18v2H3zM11 10h2v4h-2z',
   footing: 'M10 3h4v10h-4zM4 13h16v6H4z',
   extrusion: 'M4 9l8-4 8 4-8 4zM4 9v7l8 4 8-4V9M12 13v7',
+  shaft: 'M4 8l8-4 8 4-8 4zM9 7.5l3-1.5 3 1.5-3 1.5zM4 8v8l8 4 8-4V8',
   section: 'M3 12h18M5 12V6l-2 2M19 12V6l2 2',
   level: 'M3 17l9 4 9-4M3 12l9 4 9-4M12 3l9 4-9 4-9-4z',
 };
@@ -1267,6 +1315,7 @@ function renderProps(): void {
   const footing = store.selected('footing');
   const extrusion = store.selected('extrusion');
   const section = store.selected('section');
+  const shaft = store.selected('shaft');
   const kind = opening?.kind ?? slab?.kind ?? store.selection?.kind ?? 'level';
   const iconKind = kind === 'opening' || kind === 'slab' ? 'level' : kind;
   $('props-icon').replaceChildren(icon(KIND_ICONS[iconKind]));
@@ -1284,6 +1333,8 @@ function renderProps(): void {
     ? memberProps(member)
     : footing
       ? footingProps(footing)
+      : shaft
+        ? shaftProps(shaft)
       : extrusion
         ? extrusionProps(extrusion)
         : section
@@ -1389,7 +1440,7 @@ function toolProps(): { title: string; icon: keyof typeof KIND_ICONS; rows: HTML
   }
   if (plan.tool === 'door' || plan.tool === 'window') {
     const kind = plan.tool;
-    const types = OPENING_TYPES.filter((t) => t.kind === kind);
+    const types = store.project.openingTypes.filter((t) => t.kind === kind);
     const chosen = types.find((t) => t.id === (kind === 'door' ? store.doorTypeId : store.windowTypeId)) ?? types[0];
     return {
       title: kind === 'door' ? 'New doors' : 'New windows',
@@ -1496,6 +1547,27 @@ function footingProps(t: Footing): HTMLElement[] {
   ];
 }
 
+/** A labelled tick box. */
+function checkField(label: string, value: boolean, apply: (value: boolean) => void): HTMLElement {
+  const row = document.createElement('label');
+  row.className = 'field';
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.checked = value;
+  box.addEventListener('change', () => apply(box.checked));
+  row.append(label, box);
+  return row;
+}
+
+function shaftProps(x: Shaft): HTMLElement[] {
+  const edit = editor('shaft', x.id);
+  return [
+    checkField('Through the levels above', x.through, (v) => edit((s) => (s.through = v))),
+    note(`Opening of ${polygonArea(x.points).toFixed(2)} m². It cuts every floor, ceiling and flat roof it lies wholly inside, on this level${x.through ? ' and those above' : ''}. Drag its corners to reshape it.`),
+    deleteButton('Delete shaft'),
+  ];
+}
+
 function extrusionProps(x: Extrusion): HTMLElement[] {
   const edit = editor('extrusion', x.id);
   const row = document.createElement('label');
@@ -1567,6 +1639,7 @@ function renderCounts(): void {
     [p.members.filter((m) => m.role !== 'beam').length, 'ducts and pipes'],
     [p.footings.length, 'footings'],
     [p.extrusions.length, 'extrusions'],
+    [p.shafts.length, 'shaft openings'],
     [p.sections.length, 'sections'],
     [p.railings.length, 'railings'],
     [p.ramps.length, 'ramps'],
@@ -1599,5 +1672,5 @@ view3d.fit();
 
 // For debugging from the browser console in development.
 if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
-  Object.assign(window, { bim: { store, plan, view3d, view, openRvt, toIfc, parseProject } });
+  Object.assign(window, { bim: { store, plan, view3d, view, openRvt, openIfc, toIfc, parseProject } });
 }

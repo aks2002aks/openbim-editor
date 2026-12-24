@@ -9,7 +9,7 @@ import {
   typeThickness,
   WALL_FUNCTIONS,
 } from './library';
-import { newId, Phase, Store } from './model';
+import { newId, OpeningKind, OpeningType, Phase, Store } from './model';
 import { CATEGORIES, CATEGORIES_3D, ViewSettings } from './visibility';
 
 type Say = (message: string, isError?: boolean) => void;
@@ -441,5 +441,99 @@ export function openPhases(store: Store, say: Say): void {
     const phased = Object.keys(store.project.phasing ?? {}).length;
     foot.textContent = `${phased} element${phased === 1 ? ' has' : 's have'} phasing other than "created in the first phase".`;
   }
+  render();
+}
+
+/** Door and window types: the sizes and ways of opening the project offers. */
+export function openOpeningTypes(store: Store, say: Say, kind: OpeningKind = 'door'): void {
+  const { body, foot } = dialog('Door and window types', true);
+  body.classList.add('stack');
+  let showing: OpeningKind = kind;
+  const attempt = (change: () => void) => {
+    try {
+      change();
+    } catch (err) {
+      say((err as Error).message, true);
+      foot.textContent = (err as Error).message;
+    }
+    render();
+  };
+  const STYLES: [string, string][] = [['swing', 'Swing'], ['sliding', 'Sliding'], ['fixed', 'Fixed']];
+  function render(): void {
+    const types = store.project.openingTypes.filter((t) => t.kind === showing);
+    const uses = (id: string) => store.project.openings.filter((o) => o.kind === showing && (o.type ?? types[0]?.id) === id).length;
+    const tabs = el('div', { class: 'row' });
+    for (const [value, text] of [['door', 'Doors'], ['window', 'Windows']] as [OpeningKind, string][]) {
+      const b = el('button', { textContent: text, class: value === showing ? 'on' : '' });
+      b.setAttribute('aria-pressed', String(value === showing));
+      b.addEventListener('click', () => {
+        showing = value;
+        render();
+      });
+      tabs.append(b);
+    }
+    const table = el('table');
+    table.createTHead().append(el('tr', {}, ...['Name', 'Width', 'Height', 'Sill', 'Leaves', 'Opens', 'Used', ''].map((h) => el('th', { textContent: h }))));
+    const rows = table.createTBody();
+    for (const type of types) {
+      const put = (change: Partial<OpeningType>) => attempt(() => store.putOpeningType({ ...type, ...change }));
+      const name = el('input', { value: type.name });
+      name.setAttribute('aria-label', 'Name');
+      name.addEventListener('change', () => put({ name: name.value.trim() }));
+      const size = (label: string, key: 'width' | 'height' | 'sill') => {
+        const input = el('input', { type: 'number', value: String(Math.round(type[key] * 1000)), step: '50', min: '0' });
+        input.setAttribute('aria-label', `${label} of ${type.name} in millimetres`);
+        input.style.width = '5.5em';
+        input.addEventListener('change', () => put({ [key]: Number(input.value) / 1000 }));
+        return input;
+      };
+      const select = (label: string, options: [string, string][], value: string, apply: (v: string) => void) => {
+        const s = el('select');
+        s.setAttribute('aria-label', `${label} of ${type.name}`);
+        s.append(...options.map(([v, t]) => new Option(t, v)));
+        s.value = value;
+        s.addEventListener('change', () => apply(s.value));
+        return s;
+      };
+      const used = uses(type.id);
+      const del = el('button', { textContent: '✕', title: used ? 'In use: change those first' : 'Delete this type', disabled: used > 0 || types.length === 1 });
+      del.addEventListener('click', () => attempt(() => store.deleteOpeningType(type.id)));
+      const copy = el('button', { textContent: 'Duplicate', title: 'Make a copy to change' });
+      copy.addEventListener('click', () => attempt(() => store.putOpeningType({ ...type, id: newId(showing), name: `${type.name} copy` })));
+      rows.append(
+        el(
+          'tr',
+          {},
+          el('td', {}, name),
+          el('td', {}, size('Width', 'width')),
+          el('td', {}, size('Height', 'height')),
+          el('td', {}, size('Sill', 'sill')),
+          el('td', {}, select('Leaves', [['1', 'One'], ['2', 'Two']], String(type.leaves), (v) => put({ leaves: Number(v) }))),
+          el('td', {}, select('How it opens', STYLES, type.style, (v) => put({ style: v as OpeningType['style'] }))),
+          el('td', { textContent: String(used) }),
+          el('td', { class: 'row' }, copy, del),
+        ),
+      );
+    }
+    const add = el('button', { textContent: showing === 'door' ? 'New door type' : 'New window type' });
+    add.addEventListener('click', () =>
+      attempt(() =>
+        store.putOpeningType(
+          showing === 'door'
+            ? { id: newId('door'), kind: 'door', name: 'New door', width: 0.9, height: 2.1, sill: 0, leaves: 1, style: 'swing' }
+            : { id: newId('window'), kind: 'window', name: 'New window', width: 1.2, height: 1.2, sill: 0.9, leaves: 1, style: 'fixed' },
+        ),
+      ),
+    );
+    body.replaceChildren(
+      tabs,
+      el('p', { class: 'note', textContent: 'Sizes are in millimetres. Changing a type resizes every door or window of that type. The first type in the list is what the tool places unless another is chosen.' }),
+      el('div', { class: 'table' }, table),
+      el('div', { class: 'row' }, add),
+    );
+    if (!foot.textContent) foot.textContent = `${types.length} ${showing} types in this project.`;
+  }
+  render();
+  foot.textContent = '';
   render();
 }

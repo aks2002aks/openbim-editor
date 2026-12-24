@@ -40,6 +40,7 @@ pub enum Kind {
     Footing,
     Extrusion,
     Section,
+    Shaft,
 }
 
 impl Kind {
@@ -62,6 +63,7 @@ impl Kind {
             Kind::Footing => "footing",
             Kind::Extrusion => "extrusion",
             Kind::Section => "section",
+            Kind::Shaft => "shaft",
         }
     }
 }
@@ -123,6 +125,9 @@ pub struct Wall {
     /// Degrees from vertical: a slanted wall leans toward its interior side when positive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slant: Option<f64>,
+    /// Its top follows the underside of the roof over it, instead of stopping level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attach: Option<bool>,
     /// Set on a curtain wall: glass in a grid of mullions instead of a solid body.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub curtain: Option<Curtain>,
@@ -200,6 +205,9 @@ pub struct Slab {
     /// Ceilings only: height of the underside above the level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<f64>,
+    /// Pitched roofs: "gable" for two slopes and open ends; otherwise every edge slopes (hip).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<String>,
     /// Floors only: the id of a floor type in the project.
     #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
     pub type_id: Option<String>,
@@ -417,6 +425,34 @@ pub struct Extrusion {
     pub material_id: Option<String>,
 }
 
+/// A shaft: a boundary that cuts an opening through the floors, ceilings and flat roofs it passes.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Shaft {
+    pub id: String,
+    pub level_id: String,
+    pub points: Vec<Point>,
+    /// Also cuts the levels above its own.
+    #[serde(default)]
+    pub through: bool,
+}
+
+/// A door or window type: its size and how it opens.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct OpeningType {
+    pub id: String,
+    /// "door" or "window".
+    pub kind: String,
+    pub name: String,
+    pub width: f64,
+    pub height: f64,
+    pub sill: f64,
+    /// One leaf or two.
+    pub leaves: u8,
+    /// "swing", "sliding" or "fixed".
+    pub style: String,
+}
+
 /// A section line: the model is cut along it and seen from one side. On every level.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Section {
@@ -569,6 +605,11 @@ pub struct Project {
     pub extrusions: Vec<Extrusion>,
     #[serde(default)]
     pub sections: Vec<Section>,
+    #[serde(default)]
+    pub shafts: Vec<Shaft>,
+    /// The project's own door and window types, seeded from the library.
+    #[serde(default = "crate::library::default_opening_types", rename = "openingTypes")]
+    pub opening_types: Vec<OpeningType>,
     /// The project's phases, earliest first.
     #[serde(default = "default_phases")]
     pub phases: Vec<Phase>,
@@ -695,6 +736,15 @@ impl Element for Footing {
 impl Element for Extrusion {
     on_level!();
     paintable!();
+    fn transform(&mut self, f: &dyn Fn(Point) -> Point, _quarter_turn: bool) {
+        self.points.iter_mut().for_each(|p| *p = f(*p));
+    }
+    fn anchor(&self) -> Option<Point> {
+        middle(&self.points)
+    }
+}
+impl Element for Shaft {
+    on_level!();
     fn transform(&mut self, f: &dyn Fn(Point) -> Point, _quarter_turn: bool) {
         self.points.iter_mut().for_each(|p| *p = f(*p));
     }
@@ -892,6 +942,7 @@ impl Project {
             Kind::Footing => &self.footings,
             Kind::Extrusion => &self.extrusions,
             Kind::Section => &self.sections,
+            Kind::Shaft => &self.shafts,
         }
     }
 
@@ -914,6 +965,7 @@ impl Project {
             Kind::Footing => &mut self.footings,
             Kind::Extrusion => &mut self.extrusions,
             Kind::Section => &mut self.sections,
+            Kind::Shaft => &mut self.shafts,
         }
     }
 
@@ -937,6 +989,60 @@ impl Project {
     pub fn assembly(&self, kind: &str, id: Option<&str>) -> Option<&AssemblyType> {
         let mut of_kind = self.types.iter().filter(|t| t.kind == kind);
         id.and_then(|id| self.types.iter().find(|t| t.kind == kind && t.id == id)).or_else(|| of_kind.next())
+    }
+
+    /// A door or window type by id, or the first of that kind.
+    pub fn opening_type(&self, kind: &str, id: Option<&str>) -> Option<&OpeningType> {
+        let mut of_kind = self.opening_types.iter().filter(|t| t.kind == kind);
+        id.and_then(|id| self.opening_types.iter().find(|t| t.kind == kind && t.id == id)).or_else(|| of_kind.next())
+    }
+
+    /// The openings shafts cut in a slab: each shaft that passes it and lies wholly inside it.
+    /// Pitched roofs are not cut.
+    pub fn slab_holes(&self, slab: &Slab) -> Vec<Vec<Point>> {
+        if slab.kind == "roof" && slab.pitch > 0.0 {
+            return vec![];
+        }
+        let elevation = |id: &str| self.level(id).map_or(0.0, |l| l.elevation);
+        self.shafts
+            .iter()
+            .filter(|s| s.points.len() >= 3)
+            .filter(|s| s.level_id == slab.level_id || (s.through && elevation(&slab.level_id) > elevation(&s.level_id)))
+            .filter(|s| s.points.iter().all(|p| crate::geometry::in_polygon(*p, &slab.points)))
+            .map(|s| s.points.clone())
+            .collect()
+    }
+
+    /// The top of a wall along its length, as runs of (from, to, top at from, top at to),
+    /// measured along its centre line from `from` to `to` and up from its base.
+    /// A plain wall is one level run; one attached to a roof follows the roof's underside
+    /// wherever a pitched roof of its level is over it.
+    pub fn wall_tops(&self, wall: &Wall, from: f64, to: f64) -> Vec<(f64, f64, f64, f64)> {
+        let plain = vec![(from, to, wall.height, wall.height)];
+        let (true, Some(level)) = (wall.attach == Some(true), self.level(&wall.level_id)) else { return plain };
+        let roofs: Vec<Vec<f64>> = self
+            .slabs
+            .iter()
+            .filter(|s| s.kind == "roof" && s.pitch > 0.0 && s.level_id == wall.level_id && s.points.len() >= 3)
+            .map(|s| crate::geometry::roof_triangles(&s.points, s.pitch, s.shape.as_deref() == Some("gable")))
+            .collect();
+        let length = wall.length();
+        if roofs.is_empty() || length < 0.001 {
+            return plain;
+        }
+        let (ax, ay, bx, by) = crate::geometry::wall_centre(wall);
+        let (ux, uy) = ((bx - ax) / length, (by - ay) / length);
+        let at = |x: f64| Point::new(ax + ux * x, ay + uy * x);
+        let eaves = level.height - wall.base_offset.unwrap_or(0.0);
+        let top = |x: f64| roofs.iter().find_map(|t| crate::geometry::roof_height(t, at(x))).map_or(wall.height, |h| (eaves + h).max(0.0));
+        let mut cuts = vec![from, to];
+        for t in &roofs {
+            cuts.extend(crate::geometry::roof_breaks(t, at(from), at(to)).into_iter().map(|d| from + d));
+        }
+        cuts.sort_by(f64::total_cmp);
+        cuts.dedup_by(|x, y| (*x - *y).abs() < 1e-6);
+        // Just inside each run's ends, so that a run beside the roof's edge takes its own side's height.
+        cuts.windows(2).map(|w| (w[0], w[1], top(w[0] + 1e-6), top(w[1] - 1e-6))).collect()
     }
 
     /// A wall's type, or the project's first wall type when it names none.

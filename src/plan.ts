@@ -5,7 +5,7 @@
  */
 
 import { type Host, type PlanItem, regularPolygon } from './core';
-import { FAMILIES, OPENING_TYPES } from './library';
+import { FAMILIES } from './library';
 import { OpeningKind, Part, Point, Selection, SlabKind, Store } from './model';
 import { planCategory, selectionCategory, ViewSettings } from './visibility';
 
@@ -14,7 +14,7 @@ type LineTool = 'wall' | 'curtain' | 'stair' | 'grid' | 'dimension' | 'railing' 
 /** Tools that act on walls already drawn. */
 type WallTool = 'split' | 'trim' | 'align';
 /** Tools that draw a closed boundary. */
-type AreaTool = SlabKind | 'room' | 'extrusion';
+type AreaTool = SlabKind | 'room' | 'extrusion' | 'shaft';
 export type Tool =
   | 'select' | LineTool | OpeningKind | AreaTool | WallTool
   | 'column' | 'footing' | 'text' | 'tag' | 'component' | 'paint';
@@ -24,7 +24,7 @@ const isLine = (tool: Tool): tool is LineTool =>
 const isWallTool = (tool: Tool): tool is WallTool => tool === 'split' || tool === 'trim' || tool === 'align';
 const isOpening = (tool: Tool): tool is OpeningKind => tool === 'door' || tool === 'window';
 const isArea = (tool: Tool): tool is AreaTool =>
-  tool === 'floor' || tool === 'roof' || tool === 'ceiling' || tool === 'room' || tool === 'extrusion';
+  tool === 'floor' || tool === 'roof' || tool === 'ceiling' || tool === 'room' || tool === 'extrusion' || tool === 'shaft';
 
 /** How near, in pixels, the pointer must be to a wall end or a handle to catch it. */
 const SNAP_PX = 10;
@@ -271,7 +271,7 @@ export class PlanView {
   /** The door or window type the tool is placing. */
   private openingType(kind: OpeningKind) {
     const wanted = kind === 'door' ? this.store.doorTypeId : this.store.windowTypeId;
-    const ofKind = OPENING_TYPES.filter((t) => t.kind === kind);
+    const ofKind = this.store.project.openingTypes.filter((t) => t.kind === kind);
     return ofKind.find((t) => t.id === wanted) ?? ofKind[0];
   }
 
@@ -308,6 +308,7 @@ export class PlanView {
     if (points.length < 3 || !isArea(tool)) return;
     if (tool === 'room') this.store.addRoom(points);
     else if (tool === 'extrusion') this.store.addExtrusion(points);
+    else if (tool === 'shaft') this.store.addShaft(points);
     else this.store.addSlab(tool, points);
   }
 
@@ -781,6 +782,20 @@ export class PlanView {
     ctx.setLineDash(kind === 'roof' ? [8, 5] : kind === 'ceiling' ? [2, 4] : kind === 'void' ? [4, 3] : []);
     ctx.stroke();
     ctx.setLineDash([]);
+    if (kind === 'shaft' && closed && points.length >= 3) {
+      // An opening is shown the drafting way: crossed from its first corner and the one after to the corners opposite.
+      const half = Math.floor(points.length / 2);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (const i of [0, 1]) {
+        const [x0, y0] = this.toScreen(points[i].x, points[i].y);
+        const far = points[(i + half) % points.length];
+        const [x1, y1] = this.toScreen(far.x, far.y);
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+      }
+      ctx.stroke();
+    }
   }
 
   /** A room's name and area at its middle. */

@@ -74,7 +74,7 @@ pub fn stair_steps(length: f64, rise: f64) -> Vec<f64> {
 #[wasm_bindgen(js_name = roofTriangles)]
 pub fn roof_triangles(boundary: &[f64], pitch_degrees: f64) -> Vec<f64> {
     let points: Vec<Point> = boundary.chunks_exact(2).map(|c| Point { x: c[0], y: c[1] }).collect();
-    geometry::roof_triangles(&points, pitch_degrees)
+    geometry::roof_triangles(&points, pitch_degrees, false)
 }
 
 /// A regular polygon as `[x, y, …]`: `sides` corners on a circle about the centre through the corner given.
@@ -236,6 +236,10 @@ impl Editor {
     pub fn add_extrusion(&mut self, level: &str, boundary: &[f64]) -> String {
         self.inner.add_extrusion(level, points(boundary))
     }
+    #[wasm_bindgen(js_name = addShaft)]
+    pub fn add_shaft(&mut self, level: &str, boundary: &[f64]) -> String {
+        self.inner.add_shaft(level, points(boundary))
+    }
     #[wasm_bindgen(js_name = addSection)]
     pub fn add_section(&mut self, ax: f64, ay: f64, bx: f64, by: f64) -> String {
         self.inner.add_section(Point::new(ax, ay), Point::new(bx, by))
@@ -258,6 +262,14 @@ impl Editor {
     #[wasm_bindgen(js_name = setName)]
     pub fn set_name(&mut self, name: &str) {
         self.inner.set_name(name);
+    }
+    #[wasm_bindgen(js_name = putOpeningType)]
+    pub fn put_opening_type(&mut self, json: &str) -> Result<(), JsError> {
+        self.inner.put_opening_type(json).map_err(refused)
+    }
+    #[wasm_bindgen(js_name = deleteOpeningType)]
+    pub fn delete_opening_type(&mut self, id: &str) -> Result<(), JsError> {
+        self.inner.delete_opening_type(id).map_err(refused)
     }
     #[wasm_bindgen(js_name = putMaterial)]
     pub fn put_material(&mut self, json: &str) -> Result<(), JsError> {
