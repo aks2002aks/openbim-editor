@@ -88,6 +88,10 @@ const HINTS: Record<Tool, string> = {
   topo: 'Toposurface: click points on the ground. Each takes the height set in Properties, so change it as you go. Enter or double-click finishes.',
   pad: 'Building pad: sketch its boundary. Set its offset from the level and its thickness in Properties.',
   property: 'Property line: sketch the boundary of the plot; Enter or double-click finishes.',
+  dimlinear: 'Linear dimension: click two points. It measures across or down the plan, whichever is longer.',
+  dimangular: 'Angular dimension: click the corner, then a point on each arm, then press Enter.',
+  dimradial: 'Radial dimension: click the centre, then a point on the circle.',
+  spot: 'Spot elevation: click a point. It reads the level\'s height, plus the ground\'s where a toposurface is under it.',
   callout: 'Callout: sketch a frame around part of the plan. Add it to a sheet to show it enlarged. Name it in Properties.',
   detail: 'Detail line: click along a run of lines; Enter or double-click finishes. It is drafting, not part of the building.',
   region: 'Filled region: sketch its boundary; Enter or double-click finishes. Set its pattern in Properties.',
@@ -1747,9 +1751,31 @@ const KIND_ICONS = {
 
 function dimensionProps(d: Dimension): HTMLElement[] {
   const edit = editor('dimension', d.id);
+  if (d.kind === 'angular') {
+    return [
+      numField('Angle (degrees)', d.sweep ?? 0, -180, 180, (v) => edit((x) => (x.sweep = v))),
+      mmField('Arc radius', d.offset, 100, (v) => edit((x) => (x.offset = v))),
+      note('An angle from its first arm, which runs from the corner to its other handle. Drag that handle to turn it.'),
+      deleteButton('Delete dimension'),
+    ];
+  }
+  if (d.kind === 'radial' || d.kind === 'spot') {
+    return [
+      note(
+        d.kind === 'radial'
+          ? `A radius of ${mm(Math.hypot(d.bx - d.ax, d.by - d.ay))} mm, from the centre to the point on the circle. Drag either end.`
+          : "A spot elevation: the level's height at its point, plus the ground's where a toposurface is under it. Drag its ends to move the point or the label.",
+      ),
+      deleteButton('Delete dimension'),
+    ];
+  }
+  const measured = d.kind === 'linear-h' ? Math.abs(d.bx - d.ax) : d.kind === 'linear-v' ? Math.abs(d.by - d.ay) : Math.hypot(d.bx - d.ax, d.by - d.ay);
   return [
+    ...(d.kind
+      ? [selectField('Measures', [['linear-h', 'Across the plan'], ['linear-v', 'Down the plan']], d.kind, (v) => edit((x) => (x.kind = v as Dimension['kind'])))]
+      : []),
     mmField('Offset', d.offset, -20000, (v) => edit((x) => (x.offset = v))),
-    note(`Measures ${mm(Math.hypot(d.bx - d.ax, d.by - d.ay))} mm between its two points. It does not follow the walls: drag its ends to remeasure. A negative offset puts the line on the other side.`),
+    note(`Measures ${mm(measured)} mm between its two points. It does not follow the walls: drag its ends to remeasure. A negative offset puts the line on the other side.`),
     deleteButton('Delete dimension'),
   ];
 }
@@ -1759,6 +1785,19 @@ function textProps(t: TextNote): HTMLElement[] {
   return [
     textField('Text', t.text, (v) => edit((x) => (x.text = v))),
     mmField('Letter height', t.size, 20, (v) => edit((x) => (x.size = v))),
+    checkField('Leader', !!t.leader, (v) =>
+      edit((x) => {
+        // A new leader points down and to the left of the text.
+        if (v) x.leader = { x: x.x - 1, y: x.y + 1 };
+        else delete x.leader;
+      }),
+    ),
+    ...(t.leader
+      ? [
+          mmField('Arrow across from text', t.leader.x - t.x, -100000, (v) => edit((x) => (x.leader = { x: x.x + v, y: x.leader?.y ?? x.y }))),
+          mmField('Arrow down from text', t.leader.y - t.y, -100000, (v) => edit((x) => (x.leader = { x: x.leader?.x ?? x.x, y: x.y + v }))),
+        ]
+      : []),
     deleteButton('Delete text'),
   ];
 }

@@ -295,11 +295,33 @@ pub struct Dimension {
     pub bx: f64,
     pub by: f64,
     pub offset: f64,
+    /// What it measures: "linear-h" or "linear-v" (across or down the plan only), "radial" (a is the
+    /// centre, b a point on the circle), "angular" (a is the corner, b the end of one arm, `sweep` the
+    /// angle to the other) or "spot" (the height at a; b is where the label sits). Otherwise the straight
+    /// distance from a to b.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// Angular: the angle from the first arm to the second, in degrees, clockwise on the plan when positive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sweep: Option<f64>,
 }
 
 impl Dimension {
     /// The two ends of the dimension's own line: its points moved `offset` to one side.
     pub fn line(&self) -> (Point, Point) {
+        match self.kind.as_deref() {
+            // Level, above the higher point on the plan (or below, with a negative offset).
+            Some("linear-h") => {
+                let y = self.ay.min(self.by) - self.offset;
+                return (Point::new(self.ax, y), Point::new(self.bx, y));
+            }
+            Some("linear-v") => {
+                let x = self.ax.min(self.bx) - self.offset;
+                return (Point::new(x, self.ay), Point::new(x, self.by));
+            }
+            Some("radial") | Some("spot") | Some("angular") => return (Point::new(self.ax, self.ay), Point::new(self.bx, self.by)),
+            _ => {}
+        }
         let len = match (self.bx - self.ax).hypot(self.by - self.ay) {
             l if l > 0.0 => l,
             _ => 1.0,
@@ -320,6 +342,9 @@ pub struct TextNote {
     pub y: f64,
     pub text: String,
     pub size: f64,
+    /// Where its leader's arrow points, if it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leader: Option<Point>,
 }
 
 /// A label that names another element and points at it.
@@ -964,6 +989,7 @@ impl Element for TextNote {
     fn transform(&mut self, f: &dyn Fn(Point) -> Point, _quarter_turn: bool) {
         let p = f(Point::new(self.x, self.y));
         (self.x, self.y) = (p.x, p.y);
+        self.leader = self.leader.map(f);
     }
     fn anchor(&self) -> Option<Point> {
         Some(Point::new(self.x, self.y))

@@ -203,6 +203,13 @@ impl Editor {
     pub fn add_dimension(&mut self, level: &str, ax: f64, ay: f64, bx: f64, by: f64) -> String {
         self.inner.add_dimension(level, Point::new(ax, ay), Point::new(bx, by))
     }
+    /// `kind` is "linear", "radial", "spot" or "angular" (which also needs the end of its second arm).
+    #[wasm_bindgen(js_name = addDimensionOf)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_dimension_of(&mut self, level: &str, kind: &str, ax: f64, ay: f64, bx: f64, by: f64, cx: Option<f64>, cy: Option<f64>) -> Result<String, JsError> {
+        let c = cx.zip(cy).map(|(x, y)| Point::new(x, y));
+        self.inner.add_dimension_of(level, kind, Point::new(ax, ay), Point::new(bx, by), c).map_err(refused)
+    }
     #[wasm_bindgen(js_name = addText)]
     pub fn add_text(&mut self, level: &str, x: f64, y: f64) -> String {
         self.inner.add_text(level, Point::new(x, y))

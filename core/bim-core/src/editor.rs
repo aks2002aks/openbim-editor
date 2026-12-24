@@ -441,14 +441,35 @@ impl Editor {
     pub fn add_dimension(&mut self, level: &str, a: Point, b: Point) -> String {
         let id = self.new_id("dimension");
         self.checkpoint();
-        self.project.dimensions.push(Dimension { id: id.clone(), level_id: level.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, offset: 0.6 });
+        self.project.dimensions.push(Dimension { id: id.clone(), level_id: level.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, offset: 0.6, kind: None, sweep: None });
         id
+    }
+
+    /// Add a dimension of a kind: "linear" (across or down, whichever is longer), "radial", "spot", or
+    /// "angular" with the end of its second arm as `c`.
+    pub fn add_dimension_of(&mut self, level: &str, kind: &str, a: Point, b: Point, c: Option<Point>) -> Result<String, String> {
+        let (kind, sweep, offset) = match (kind, c) {
+            ("linear", _) => (if (b.x - a.x).abs() >= (b.y - a.y).abs() { "linear-h" } else { "linear-v" }, None, 0.6),
+            ("radial", _) => ("radial", None, 0.0),
+            ("spot", _) => ("spot", None, 0.0),
+            ("angular", Some(c)) => {
+                let turn = ((c.y - a.y).atan2(c.x - a.x) - (b.y - a.y).atan2(b.x - a.x)).to_degrees();
+                // The smaller way round.
+                let turn = if turn > 180.0 { turn - 360.0 } else if turn < -180.0 { turn + 360.0 } else { turn };
+                ("angular", Some(turn), (a.distance(b).min(a.distance(c)) * 0.5).clamp(0.3, 1.5))
+            }
+            _ => return Err("That kind of dimension is not known.".into()),
+        };
+        let id = self.new_id("dimension");
+        self.checkpoint();
+        self.project.dimensions.push(Dimension { id: id.clone(), level_id: level.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, offset, kind: Some(kind.into()), sweep });
+        Ok(id)
     }
 
     pub fn add_text(&mut self, level: &str, at: Point) -> String {
         let id = self.new_id("text");
         self.checkpoint();
-        self.project.texts.push(TextNote { id: id.clone(), level_id: level.into(), x: at.x, y: at.y, text: "Text".into(), size: 0.25 });
+        self.project.texts.push(TextNote { id: id.clone(), level_id: level.into(), x: at.x, y: at.y, text: "Text".into(), size: 0.25, leader: None });
         id
     }
 

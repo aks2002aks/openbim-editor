@@ -42,8 +42,11 @@ pub enum Draw {
     RoomLabel { id: String, name: String, area: f64, x: f64, y: f64 },
     Grid { id: String, ax: f64, ay: f64, bx: f64, by: f64, label: String },
     /// A dimension: the two points measured, the two ends of its own line, and its length in millimetres.
-    Dimension { id: String, ax: f64, ay: f64, bx: f64, by: f64, px: f64, py: f64, qx: f64, qy: f64, millimetres: f64 },
-    Text { id: String, x: f64, y: f64, text: String, size: f64 },
+    /// `kind` is "aligned", "linear", "radial", "angular" or "spot"; `text` is what it reads.
+    /// An angular one has its corner at a, its arc `radius` out, from `start` through `sweep` radians.
+    #[serde(rename_all = "camelCase")]
+    Dimension { id: String, ax: f64, ay: f64, bx: f64, by: f64, px: f64, py: f64, qx: f64, qy: f64, millimetres: f64, kind: String, text: String, radius: f64, start: f64, sweep: f64 },
+    Text { id: String, x: f64, y: f64, text: String, size: f64, leader: Option<Point> },
     /// A tag: where it is, what it says, and the point its leader goes to.
     Tag { id: String, x: f64, y: f64, label: String, tx: f64, ty: f64 },
 }
@@ -66,6 +69,21 @@ fn to_segment(p: Point, a: Point, b: Point) -> f64 {
     let len2 = dx * dx + dy * dy;
     let t = if len2 > 0.0 { (((p.x - a.x) * dx + (p.y - a.y) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
     p.distance(Point::new(a.x + t * dx, a.y + t * dy))
+}
+
+/// The ground's height above its level at a plan point, if the point is over the toposurface.
+fn topo_height(t: &crate::model::Topo, p: Point) -> Option<f64> {
+    crate::geometry::delaunay(&t.points).iter().find_map(|k| {
+        let (a, b, c) = (t.points[k[0]], t.points[k[1]], t.points[k[2]]);
+        let d = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
+        if d.abs() < 1e-12 {
+            return None;
+        }
+        let u = ((b.y - c.y) * (p.x - c.x) + (c.x - b.x) * (p.y - c.y)) / d;
+        let v = ((c.y - a.y) * (p.x - c.x) + (a.x - c.x) * (p.y - c.y)) / d;
+        let w = 1.0 - u - v;
+        (u >= -1e-9 && v >= -1e-9 && w >= -1e-9).then(|| u * t.heights[k[0]] + v * t.heights[k[1]] + w * t.heights[k[2]])
+    })
 }
 
 /// Whether a plan point is over a toposurface.
@@ -198,11 +216,34 @@ impl Project {
         }
         for d in self.dimensions.iter().filter(|d| here(&d.level_id)) {
             let (p, q) = d.line();
-            let millimetres = ((d.bx - d.ax).hypot(d.by - d.ay) * 1000.0).round();
-            out.push(Draw::Dimension { id: d.id.clone(), ax: d.ax, ay: d.ay, bx: d.bx, by: d.by, px: p.x, py: p.y, qx: q.x, qy: q.y, millimetres });
+            let kind = d.kind.as_deref().unwrap_or("aligned");
+            let metres = match kind {
+                "linear-h" => (d.bx - d.ax).abs(),
+                "linear-v" => (d.by - d.ay).abs(),
+                _ => (d.bx - d.ax).hypot(d.by - d.ay),
+            };
+            let millimetres = (metres * 1000.0).round();
+            let sweep = d.sweep.unwrap_or(0.0);
+            let text = match kind {
+                "radial" => format!("R {millimetres}"),
+                "angular" => format!("{}°", (sweep.abs() * 10.0).round() / 10.0),
+                // The height at the point: the level's, plus the ground's if a toposurface is under it.
+                "spot" => {
+                    let at = Point::new(d.ax, d.ay);
+                    let ground = self.topos.iter().filter(|t| here(&t.level_id)).find_map(|t| topo_height(t, at)).unwrap_or(0.0);
+                    let mm = ((level.elevation + ground) * 1000.0).round();
+                    format!("{}{mm}", if mm >= 0.0 { "+" } else { "" })
+                }
+                _ => millimetres.to_string(),
+            };
+            out.push(Draw::Dimension {
+                id: d.id.clone(), ax: d.ax, ay: d.ay, bx: d.bx, by: d.by, px: p.x, py: p.y, qx: q.x, qy: q.y, millimetres,
+                kind: kind.trim_end_matches("-h").trim_end_matches("-v").into(), text,
+                radius: d.offset, start: (d.by - d.ay).atan2(d.bx - d.ax), sweep: sweep.to_radians(),
+            });
         }
         for t in self.texts.iter().filter(|t| here(&t.level_id)) {
-            out.push(Draw::Text { id: t.id.clone(), x: t.x, y: t.y, text: t.text.clone(), size: t.size });
+            out.push(Draw::Text { id: t.id.clone(), x: t.x, y: t.y, text: t.text.clone(), size: t.size, leader: t.leader });
         }
         for tag in self.tags.iter().filter(|t| here(&t.level_id)) {
             if let (Some(label), Some(at)) = (self.label(&tag.target), self.anchor(&tag.target)) {
@@ -287,7 +328,9 @@ impl Project {
         }
         for d in self.dimensions.iter().filter(|d| here(&d.level_id)) {
             let (a, b) = d.line();
-            if to_segment(p, a, b) <= near * 1.5 {
+            // An angle is picked by its arc; everything else by its line.
+            let on_arc = d.kind.as_deref() == Some("angular") && (p.distance(Point::new(d.ax, d.ay)) - d.offset).abs() <= near * 1.5;
+            if on_arc || (d.kind.as_deref() != Some("angular") && to_segment(p, a, b) <= near * 1.5) {
                 return Some(Sel::new(Kind::Dimension, &d.id));
             }
         }
@@ -548,5 +591,21 @@ mod tests {
         assert_eq!(p.handle_at(&Sel::new(Kind::Wall, "n"), pt(3.95, 0.02), 0.1), Some(Part::B));
         assert_eq!(p.handle_at(&Sel::new(Kind::Slab, "fl"), pt(4.0, 3.0), 0.1), Some(Part::Corner(2)));
         assert_eq!(p.handle_at(&Sel::new(Kind::Column, "c"), pt(2.0, 1.5), 0.1), None);
+    }
+
+    #[test]
+    fn dimensions_read_what_their_kind_measures() {
+        let mut e = crate::Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let (a, b) = (Point::new(0.0, 0.0), Point::new(3.0, 4.0));
+        e.add_dimension(&level, a, b);
+        e.add_dimension_of(&level, "linear", a, b, None).unwrap();
+        e.add_dimension_of(&level, "radial", a, b, None).unwrap();
+        e.add_dimension_of(&level, "angular", a, Point::new(2.0, 0.0), Some(Point::new(0.0, 2.0))).unwrap();
+        e.add_dimension_of(&level, "spot", Point::new(1.0, 1.0), Point::new(1.5, 0.5), None).unwrap();
+        e.add_topo(&level, vec![Point::new(0.0, 0.0), Point::new(4.0, 0.0), Point::new(0.0, 4.0)], vec![0.5, 0.5, 0.5]).unwrap();
+        let texts: Vec<String> = e.project.plan(&level).into_iter().filter_map(|d| if let Draw::Dimension { text, .. } = d { Some(text) } else { None }).collect();
+        // Straight, the longer of across and down, the radius, the angle, and the ground's height.
+        assert_eq!(texts, ["5000", "4000", "R 5000", "90°", "+500"]);
     }
 }

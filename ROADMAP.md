@@ -136,9 +136,9 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Aligned dimension | partial | between two points; not tied to elements |
-| Linear, angular, radial, diameter, arc-length dimensions | todo | |
-| Spot elevation, spot coordinate, spot slope | todo | |
-| Text | partial | single line; no leaders or formatting |
+| Linear, angular, radial, diameter, arc-length dimensions | partial | linear (across or down), angular and radial, between picked points; no diameter or arc length; not tied to elements |
+| Spot elevation, spot coordinate, spot slope | partial | spot elevation: the level's height, plus the ground's over a toposurface; no coordinates or slopes |
+| Text | partial | single line, with an optional leader arrow; no formatting |
 | Tag by category | partial | names the element; no tag families or parameters |
 | Tag all, room tag, area tag, material tag, keynotes | partial | Tag all not tagged (doors, windows, rooms, columns, components); no material tags or keynotes |
 | Detail line, region (filled, masking), detail component, insulation | partial | detail lines (solid, dashed, centre), filled regions (hatch, crosshatch, solid) and masking regions on plans; no detail components or insulation |

@@ -12,6 +12,7 @@ export const editor_addComponent: (a: number, b: number, c: number, d: number, e
 export const editor_addCurtainWall: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
 export const editor_addDetail: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
 export const editor_addDimension: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+export const editor_addDimensionOf: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => void;
 export const editor_addExtrusion: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_addFooting: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_addGrid: (a: number, b: number, c: number, d: number, e: number, f: number) => void;

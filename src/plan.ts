@@ -10,11 +10,11 @@ import { OpeningKind, Part, Point, Selection, SlabKind, Store } from './model';
 import { fillLegend, fillValue, planCategory, selectionCategory, ViewSettings } from './visibility';
 
 /** Tools that draw from one point to another. */
-type LineTool = 'measure' | 'wall' | 'curtain' | 'stair' | 'grid' | 'dimension' | 'railing' | 'ramp' | 'beam' | 'duct' | 'pipe' | 'tray' | 'conduit' | 'section';
+type LineTool = 'dimlinear' | 'dimradial' | 'measure' | 'wall' | 'curtain' | 'stair' | 'grid' | 'dimension' | 'railing' | 'ramp' | 'beam' | 'duct' | 'pipe' | 'tray' | 'conduit' | 'section';
 /** Tools that act on walls already drawn. */
 type WallTool = 'split' | 'trim' | 'align';
 /** Tools that draw a closed boundary. */
-type AreaTool = SlabKind | 'room' | 'extrusion' | 'shaft' | 'beamsystem' | 'topo' | DetailTool;
+type AreaTool = SlabKind | 'room' | 'extrusion' | 'shaft' | 'beamsystem' | 'topo' | 'dimangular' | DetailTool;
 /** Tools that draft on the plan: a detail line, a filled region, a masking region, a revision cloud. */
 type DetailTool = 'detail' | 'region' | 'mask' | 'cloud' | 'property' | 'separator' | 'callout';
 /** The height the Toposurface tool gives the next point, in metres above the level. */
@@ -24,14 +24,14 @@ export const beamSystem = { spacing: 0.6 };
 const isDetail = (tool: Tool): tool is DetailTool => tool === 'detail' || tool === 'region' || tool === 'mask' || tool === 'cloud' || tool === 'property' || tool === 'separator' || tool === 'callout';
 export type Tool =
   | 'select' | LineTool | OpeningKind | AreaTool | WallTool
-  | 'column' | 'footing' | 'roomauto' | 'text' | 'tag' | 'component' | 'paint';
+  | 'column' | 'footing' | 'roomauto' | 'spot' | 'text' | 'tag' | 'component' | 'paint';
 
 const isLine = (tool: Tool): tool is LineTool =>
-  ['measure', 'wall', 'curtain', 'stair', 'grid', 'dimension', 'railing', 'ramp', 'beam', 'duct', 'pipe', 'tray', 'conduit', 'section'].includes(tool);
+  ['dimlinear', 'dimradial', 'measure', 'wall', 'curtain', 'stair', 'grid', 'dimension', 'railing', 'ramp', 'beam', 'duct', 'pipe', 'tray', 'conduit', 'section'].includes(tool);
 const isWallTool = (tool: Tool): tool is WallTool => tool === 'split' || tool === 'trim' || tool === 'align';
 const isOpening = (tool: Tool): tool is OpeningKind => tool === 'door' || tool === 'window';
 const isArea = (tool: Tool): tool is AreaTool =>
-  tool === 'floor' || tool === 'roof' || tool === 'ceiling' || tool === 'pad' || tool === 'topo' || tool === 'room' || tool === 'extrusion' || tool === 'shaft' || tool === 'beamsystem' || isDetail(tool);
+  tool === 'floor' || tool === 'roof' || tool === 'ceiling' || tool === 'pad' || tool === 'topo' || tool === 'dimangular' || tool === 'room' || tool === 'extrusion' || tool === 'shaft' || tool === 'beamsystem' || isDetail(tool);
 
 /** How near, in pixels, the pointer must be to a wall end or a handle to catch it. */
 const SNAP_PX = 10;
@@ -316,6 +316,8 @@ export class PlanView {
     else if (tool === 'stair') this.store.addStair(s.x, s.y, end.x, end.y);
     else if (tool === 'grid') this.store.addGrid(s.x, s.y, end.x, end.y);
     else if (tool === 'dimension') this.store.addDimension(s.x, s.y, end.x, end.y);
+    else if (tool === 'dimlinear') this.store.addDimensionOf('linear', s, end);
+    else if (tool === 'dimradial') this.store.addDimensionOf('radial', s, end);
     else if (tool === 'beam' || tool === 'duct' || tool === 'pipe' || tool === 'tray' || tool === 'conduit') this.store.addMember(tool, s.x, s.y, end.x, end.y);
     else if (tool === 'section') this.store.addSection(s.x, s.y, end.x, end.y);
   }
@@ -334,7 +336,10 @@ export class PlanView {
     this.polyHeights = [];
     // A detail line is an open run and needs only two points; everything else is a boundary.
     if (!isArea(tool) || points.length < (tool === 'detail' || tool === 'separator' ? 2 : 3)) return;
-    if (tool === 'topo') {
+    if (tool === 'dimangular') {
+      // The corner, then a point on each arm.
+      this.store.addDimensionOf('angular', points[0], points[1], points[2]);
+    } else if (tool === 'topo') {
       // A sketched shape (rectangle, polygon) has no clicked heights: it is level at the current one.
       this.store.addTopo(points, heights.length === points.length ? heights : points.map(() => topoTool.elevation));
     } else if (isDetail(tool)) this.store.addDetail(tool === 'detail' ? 'line' : tool, points);
@@ -374,6 +379,10 @@ export class PlanView {
     } else if (isOpening(tool)) {
       this.ghost = this.store.host(world, tool, Math.max(0.4, 24 / this.scale));
       if (this.ghost) this.store.addOpening(this.ghost.wallId, tool, this.ghost.offset);
+    } else if (tool === 'spot') {
+      // The height at the point, with its label up and to the right.
+      const p = this.snap(world, true, null);
+      this.store.addDimensionOf('spot', p, { x: p.x + 0.5, y: p.y - 0.5 });
     } else if (tool === 'roomauto') {
       try {
         this.store.addRoomAt(world.x, world.y);
@@ -463,7 +472,7 @@ export class PlanView {
       this.ghost = this.store.host(world, tool, Math.max(0.4, 24 / this.scale));
       this.cursor = world;
     } else if (isLine(tool)) this.cursor = this.snap(world, e.altKey);
-    else if (tool === 'roomauto') this.cursor = world;
+    else if (tool === 'roomauto' || tool === 'spot') this.cursor = world;
     else if (tool === 'column' || tool === 'footing' || tool === 'component') this.cursor = this.snap(world, true, null);
     else if (isArea(tool) && this.areaShape !== 'line') this.cursor = this.snap(world, true, null);
     else if (tool === 'text' || tool === 'tag' || tool === 'paint' || isWallTool(tool)) this.cursor = world;
@@ -709,6 +718,7 @@ export class PlanView {
       case 'dimension':
         return this.dimension(item, lit);
       case 'text':
+        if (item.leader) this.leader(item.x, item.y, item.leader, lit);
         ctx.font = `${Math.max(6, item.size * this.scale)}px system-ui, sans-serif`;
         ctx.fillStyle = css(lit ? '--accent' : '--annotation');
         ctx.fillText(item.text, ...this.toScreen(item.x, item.y));
@@ -1294,12 +1304,71 @@ export class PlanView {
 
   /** A dimension: witness lines out from the two points, a ticked line between them, the length above it. */
   private dimension(
-    d: { ax: number; ay: number; bx: number; by: number; px: number; py: number; qx: number; qy: number; millimetres: number },
+    d: { ax: number; ay: number; bx: number; by: number; px: number; py: number; qx: number; qy: number; millimetres: number; kind?: string; text?: string; radius?: number; start?: number; sweep?: number },
     lit: boolean,
   ): void {
     const { ctx } = this;
     const [ax, ay] = this.toScreen(d.ax, d.ay);
     const [bx, by] = this.toScreen(d.bx, d.by);
+    if (d.kind === 'angular' || d.kind === 'spot' || d.kind === 'radial') {
+      const colour = css(lit ? '--accent' : '--annotation');
+      ctx.strokeStyle = ctx.fillStyle = colour;
+      ctx.lineWidth = lit ? 1.5 : 1;
+      ctx.setLineDash([]);
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.beginPath();
+      if (d.kind === 'angular') {
+        // The two arms, lightly, and the arc between them with its angle.
+        const r = (d.radius ?? 0.8) * this.scale;
+        const [start, sweep] = [d.start ?? 0, d.sweep ?? 0];
+        const arm = Math.max(r + 8, Math.hypot(bx - ax, by - ay));
+        for (const a of [start, start + sweep]) {
+          ctx.moveTo(ax, ay);
+          ctx.lineTo(ax + Math.cos(a) * arm, ay + Math.sin(a) * arm);
+        }
+        ctx.moveTo(ax + Math.cos(start) * r, ay + Math.sin(start) * r);
+        ctx.arc(ax, ay, r, start, start + sweep, sweep < 0);
+        ctx.stroke();
+        const mid = start + sweep / 2;
+        ctx.textAlign = 'center';
+        ctx.fillText(d.text ?? '', ax + Math.cos(mid) * (r + 14), ay + Math.sin(mid) * (r + 14) + 4);
+      } else if (d.kind === 'radial') {
+        // From the centre to the circle, with an arrow at the circle.
+        const len = Math.hypot(bx - ax, by - ay) || 1;
+        const [ux, uy] = [(bx - ax) / len, (by - ay) / len];
+        ctx.moveTo(ax - 4, ay);
+        ctx.lineTo(ax + 4, ay);
+        ctx.moveTo(ax, ay - 4);
+        ctx.lineTo(ax, ay + 4);
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx - ux * 9 - uy * 3.5, by - uy * 9 + ux * 3.5);
+        ctx.lineTo(bx - ux * 9 + uy * 3.5, by - uy * 9 - ux * 3.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.textAlign = 'center';
+        ctx.fillText(d.text ?? '', (ax + bx) / 2 - uy * 10, (ay + by) / 2 + ux * 10 + 4);
+      } else {
+        // A spot elevation: a target at the point, a leader, and the height on a shelf.
+        ctx.arc(ax, ay, 4, 0, Math.PI * 2);
+        ctx.moveTo(ax - 6, ay);
+        ctx.lineTo(ax + 6, ay);
+        ctx.moveTo(ax, ay - 6);
+        ctx.lineTo(ax, ay + 6);
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+        const width = ctx.measureText(d.text ?? '').width + 6;
+        ctx.lineTo(bx + width, by);
+        ctx.stroke();
+        ctx.textAlign = 'left';
+        ctx.fillText(d.text ?? '', bx + 3, by - 4);
+      }
+      ctx.textAlign = 'left';
+      return;
+    }
     const [px, py] = this.toScreen(d.px, d.py);
     const [qx, qy] = this.toScreen(d.qx, d.qy);
     const colour = css(lit ? '--accent' : '--annotation');
@@ -1336,6 +1405,28 @@ export class PlanView {
     ctx.fillText(String(d.millimetres), 0, -4);
     ctx.restore();
     ctx.textAlign = 'left';
+  }
+
+  /** A text note's leader: a line from the text to an arrow at the point it is about. */
+  private leader(x: number, y: number, to: Point, lit: boolean): void {
+    const { ctx } = this;
+    const [fx, fy] = this.toScreen(x, y);
+    const [tx, ty] = this.toScreen(to.x, to.y);
+    const len = Math.hypot(tx - fx, ty - fy) || 1;
+    const [ux, uy] = [(tx - fx) / len, (ty - fy) / len];
+    ctx.strokeStyle = ctx.fillStyle = css(lit ? '--accent' : '--annotation');
+    ctx.lineWidth = 1;
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(fx - 3, fy + 3);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(tx - ux * 9 - uy * 3.5, ty - uy * 9 + ux * 3.5);
+    ctx.lineTo(tx - ux * 9 + uy * 3.5, ty - uy * 9 - ux * 3.5);
+    ctx.closePath();
+    ctx.fill();
   }
 
   /** A tag: a boxed name with a leader to the element it names. Sized by the rule the core picks it by. */

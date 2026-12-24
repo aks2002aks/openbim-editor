@@ -320,6 +320,10 @@ export interface Dimension {
   bx: number;
   by: number;
   offset: number;
+  /** What it measures; a straight distance from a to b unless set. */
+  kind?: 'linear-h' | 'linear-v' | 'radial' | 'angular' | 'spot';
+  /** Angular: the angle from the first arm to the second, in degrees. */
+  sweep?: number;
 }
 
 /** A line of text in plan. `size` is the letter height in metres. */
@@ -330,6 +334,8 @@ export interface TextNote {
   y: number;
   text: string;
   size: number;
+  /** Where its leader's arrow points, if it has one. */
+  leader?: Point;
 }
 
 /** A label that names another element and points at it. */
@@ -850,6 +856,12 @@ export class Store {
   /** Add a grid line. Lines running up the plan are numbered; lines running across are lettered. */
   addGrid(ax: number, ay: number, bx: number, by: number): void {
     this.editor.addGrid(ax, ay, bx, by);
+    this.changed();
+  }
+
+  /** Add a linear, radial, spot or angular dimension. An angular one also needs the end of its second arm. */
+  addDimensionOf(kind: 'linear' | 'radial' | 'spot' | 'angular', a: Point, b: Point, c?: Point): void {
+    this.editor.addDimensionOf(this.activeLevelId, kind, a.x, a.y, b.x, b.y, c?.x, c?.y);
     this.changed();
   }
 
