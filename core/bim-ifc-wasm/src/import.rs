@@ -124,6 +124,11 @@ fn join_walls(walls: &mut [WallFit]) {
 /// triangle only, joined up. Where one triangle's corner lies part-way along another's edge, the edge is cut
 /// there first, so that the two halves still pair off. The largest closed run is the outline; holes are left out.
 fn plan_outline(triangles: &[[P3; 3]]) -> Option<Vec<(f64, f64)>> {
+    plan_loops(triangles).map(|(outline, _)| outline)
+}
+
+/// The same, with the holes: every other closed run inside the outline.
+fn plan_loops(triangles: &[[P3; 3]]) -> Option<(Vec<(f64, f64)>, Vec<Vec<(f64, f64)>>)> {
     type K = (i64, i64);
     let key = |p: &P3| -> K { ((p[0] * 1000.0).round() as i64, (p[1] * 1000.0).round() as i64) };
     let corners: std::collections::BTreeSet<K> = triangles.iter().flatten().map(key).collect();
@@ -168,6 +173,7 @@ fn plan_outline(triangles: &[[P3; 3]]) -> Option<Vec<(f64, f64)>> {
     let mut seen: std::collections::BTreeSet<K> = Default::default();
     let mut outline: Vec<(f64, f64)> = vec![];
     let mut largest = 0.0;
+    let mut runs: Vec<(f64, Vec<(f64, f64)>)> = vec![];
     let starts: Vec<K> = next.keys().copied().collect();
     for start in starts {
         if seen.contains(&start) {
@@ -186,31 +192,37 @@ fn plan_outline(triangles: &[[P3; 3]]) -> Option<Vec<(f64, f64)>> {
         }
         let pts: Vec<(f64, f64)> = run.iter().map(|k| (k.0 as f64 / 1000.0, k.1 as f64 / 1000.0)).collect();
         let area = (0..pts.len()).map(|i| pts[i].0 * pts[(i + 1) % pts.len()].1 - pts[(i + 1) % pts.len()].0 * pts[i].1).sum::<f64>().abs() / 2.0;
-        if area > largest {
-            (largest, outline) = (area, pts);
-        }
+        runs.push((area, pts));
     }
     // Points along a straight side add nothing.
-    let n = outline.len();
-    let kept: Vec<(f64, f64)> = (0..n)
-        .filter(|&i| {
-            let (p, c, q) = (outline[(i + n - 1) % n], outline[i], outline[(i + 1) % n]);
-            ((c.0 - p.0) * (q.1 - c.1) - (c.1 - p.1) * (q.0 - c.0)).abs() > 1e-6
-        })
-        .map(|i| outline[i])
-        .collect();
-    (kept.len() >= 3 && largest > 0.01).then_some(kept)
+    let tidy = |run: &[(f64, f64)]| -> Vec<(f64, f64)> {
+        let n = run.len();
+        (0..n)
+            .filter(|&i| {
+                let (p, c, q) = (run[(i + n - 1) % n], run[i], run[(i + 1) % n]);
+                ((c.0 - p.0) * (q.1 - c.1) - (c.1 - p.1) * (q.0 - c.0)).abs() > 1e-6
+            })
+            .map(|i| run[i])
+            .collect()
+    };
+    runs.sort_by(|a, b| b.0.total_cmp(&a.0));
+    if let Some((area, run)) = runs.first() {
+        (largest, outline) = (*area, tidy(run));
+    }
+    let holes: Vec<Vec<(f64, f64)>> = runs.iter().skip(1).filter(|(area, _)| *area > 0.02).map(|(_, run)| tidy(run)).filter(|h| h.len() >= 3).collect();
+    (outline.len() >= 3 && largest > 0.01).then_some((outline, holes))
 }
 
 /// A flat slab from its shape: the outline of its top, its top's height and its thickness.
-fn fit_slab(points: &[P3]) -> Option<(Vec<(f64, f64)>, f64, f64)> {
+fn fit_slab(points: &[P3]) -> Option<(Vec<(f64, f64)>, f64, f64, Vec<Vec<(f64, f64)>>)> {
     let (z0, z1) = range(points.iter().map(|p| p[2]));
     let thickness = z1 - z0;
     if !(0.01..=1.5).contains(&thickness) {
         return None;
     }
     let top: Vec<[P3; 3]> = points.chunks_exact(3).filter(|t| t.iter().all(|p| p[2] > z1 - 1e-3)).map(|t| [t[0], t[1], t[2]]).collect();
-    Some((plan_outline(&top)?, z1, thickness))
+    let (outline, holes) = plan_loops(&top)?;
+    Some((outline, z1, thickness, holes))
 }
 
 /// A triangle's normal and its area.
@@ -350,7 +362,7 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
         }
     };
     join_walls(&mut walls);
-    let mut slabs: Vec<(Vec<(f64, f64)>, f64, f64)> = vec![];
+    let mut slabs: Vec<(Vec<(f64, f64)>, f64, f64, Vec<Vec<(f64, f64)>>)> = vec![];
     let mut slab_source: Vec<&Element> = vec![];
     for e in elements.iter().filter(|e| e.kind == "IFCSLAB") {
         match fit_slab(&e.points) {
@@ -480,7 +492,7 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
     let mut slab_json: Vec<serde_json::Value> = slabs
         .iter()
         .enumerate()
-        .map(|(i, (outline, top, thickness))| {
+        .map(|(i, (outline, top, thickness, _))| {
             name(&format!("ifc-slab-{}", i + 1), slab_source[i]);
             // A floor's top is at its level. One sitting on the top of the highest walls is that level's flat roof.
             let level = level_of(*top);
@@ -493,6 +505,16 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
         })
         .collect();
 
+    // A hole through a floor becomes a shaft opening on that floor's level.
+    let mut shafts: Vec<serde_json::Value> = vec![];
+    for (_, top, _, holes) in &slabs {
+        for hole in holes {
+            shafts.push(serde_json::json!({
+                "id": format!("ifc-shaft-{}", shafts.len() + 1), "levelId": level_id(level_of(*top)),
+                "points": hole.iter().map(|p| point(*p)).collect::<Vec<_>>(),
+            }));
+        }
+    }
     // Roofs sit on the walls of the level whose top their eaves are nearest.
     let top_level = |z: f64| (0..levels.len()).min_by(|a, b| (levels[*a] + level_height(*a) - z).abs().total_cmp(&(levels[*b] + level_height(*b) - z).abs())).unwrap_or(0);
     let mut roofs = 0;
@@ -569,7 +591,7 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
         .collect();
     let mut project = serde_json::json!({
         "version": 1, "name": project_name, "levels": level_json, "walls": wall_json, "openings": openings, "slabs": slab_json,
-        "columns": columns, "stairs": stairs, "members": members, "types": types,
+        "columns": columns, "stairs": stairs, "members": members, "shafts": shafts, "types": types,
     });
     if !names.is_empty() {
         project["parameters"] = serde_json::json!([{ "id": "ifc-name", "name": "IFC name", "category": "all", "kind": "text" }]);
@@ -577,7 +599,7 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
     }
     serde_json::json!({
         "project": project,
-        "made": { "levels": levels.len(), "walls": walls.len(), "doors": doors, "windows": windows, "slabs": slabs.len(), "roofs": roofs, "stairs": stairs.len(), "beams": members.len(), "columns": columns.len(), "wallTypes": types.len(), "names": names.len() },
+        "made": { "levels": levels.len(), "walls": walls.len(), "doors": doors, "windows": windows, "slabs": slabs.len(), "shafts": shafts.len(), "roofs": roofs, "stairs": stairs.len(), "beams": members.len(), "columns": columns.len(), "wallTypes": types.len(), "names": names.len() },
         "left": left,
     })
     .to_string()

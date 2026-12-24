@@ -231,7 +231,7 @@ mod tests {
     #[test]
     fn an_export_comes_back_as_the_elements_it_was_made_from() {
         let made: serde_json::Value = serde_json::from_str(&import_ifc(&sample(), "Back").unwrap()).unwrap();
-        assert_eq!(made["made"], serde_json::json!({ "levels": 1, "walls": 4, "doors": 1, "windows": 0, "slabs": 1, "roofs": 0, "stairs": 0, "beams": 0, "columns": 0, "wallTypes": 1, "names": 6 }));
+        assert_eq!(made["made"], serde_json::json!({ "levels": 1, "walls": 4, "doors": 1, "windows": 0, "slabs": 1, "shafts": 0, "roofs": 0, "stairs": 0, "beams": 0, "columns": 0, "wallTypes": 1, "names": 6 }));
         // It is a sound project, and the editor reads it.
         let project = bim_core::parse::parse_project(&made["project"].to_string()).unwrap();
         assert_eq!((project.walls.len(), project.openings.len(), project.slabs.len()), (4, 1, 1));
@@ -324,6 +324,34 @@ mod tests {
         assert_eq!(back.values.get("ifc-wall-1").and_then(|v| v.get("ifc-name")).and_then(|v| v.as_str()), Some("Wall 1"));
         // Floor types from the library are still there for new floors.
         assert!(back.types.iter().any(|t| t.kind == "floor"));
+    }
+
+    #[test]
+    fn a_hole_in_a_floor_comes_back_as_a_shaft_and_plates_are_exported() {
+        let source = bim_core::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"g","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"a","levelId":"g","ax":0,"ay":0,"bx":8,"by":0,"thickness":0.2,"height":3}],
+            "slabs":[{"id":"f","levelId":"g","kind":"floor","thickness":0.2,"pitch":0,"points":[{"x":0,"y":0},{"x":8,"y":0},{"x":8,"y":6},{"x":0,"y":6}]}],
+            "shafts":[{"id":"s","levelId":"g","points":[{"x":3,"y":2},{"x":5,"y":2},{"x":5,"y":4},{"x":3,"y":4}]}],
+            "columns":[{"id":"c","levelId":"g","x":1,"y":5,"width":0.3,"depth":0.3,"height":3}],
+            "members":[{"id":"m","levelId":"g","role":"beam","ax":1,"ay":5,"bx":7,"by":5,"width":0.2,"depth":0.4,"offset":2.8}],
+            "data":{"m":{"connectionA":"endplate","connectionB":"fin"},"c":{"baseplate":true}}}"#,
+        )
+        .unwrap();
+        let ifc = bim_core::ifc::to_ifc(&source, "2026-01-01T00:00:00", 1);
+        // The three plates are in the file, each a solid of its size.
+        assert_eq!(ifc.matches("IFCPLATE(").count(), 3);
+        let plates: Vec<_> = read_elements(&ifc).unwrap().into_iter().filter(|e| e.kind == "IFCPLATE").collect();
+        assert_eq!(plates.len(), 3);
+        let size = |e: &import::Element, k: usize| e.points.iter().map(|p| p[k]).fold(f64::MIN, f64::max) - e.points.iter().map(|p| p[k]).fold(f64::MAX, f64::min);
+        let end = plates.iter().find(|e| e.name.starts_with("End plate")).unwrap();
+        assert!((size(end, 0) - 0.02).abs() < 1e-3 && (size(end, 1) - 0.3).abs() < 1e-3 && (size(end, 2) - 0.5).abs() < 1e-3, "{} {} {}", size(end, 0), size(end, 1), size(end, 2));
+        // Read back, the floor has its hole again as a shaft, 2 by 2 metres.
+        let made: serde_json::Value = serde_json::from_str(&import_ifc(&ifc, "Back").unwrap()).unwrap();
+        let back = bim_core::parse::parse_project(&made["project"].to_string()).unwrap();
+        assert_eq!(back.shafts.len(), 1);
+        assert!((bim_core::geometry::polygon_area(&back.shafts[0].points) - 4.0).abs() < 1e-3);
+        assert!((bim_core::geometry::polygon_area(&back.slabs[0].points) - 48.0).abs() < 1e-3);
     }
 
     #[test]

@@ -539,6 +539,36 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             contained.push(w.add(format!("{entity}('{id}',$,{name},$,$,{member_placement},{member_shape},$,{kind})")));
         }
 
+        // Steel connections: each plate as a plate of its own, named with its bolts.
+        for (id, end, kind, width, height, thick, bolts) in project.connections() {
+            let (placement, shape, name) = if let Some(c) = project.columns.iter().find(|c| c.id == id && c.level_id == level.id) {
+                let turn = c.rotation.to_radians();
+                let frame = w.axis(c.x, -c.y, -thick, turn.cos(), -turn.sin());
+                let profile = w.rectangle(0.0, 0.0, width, height);
+                let solid = w.extrude(&profile, thick, None);
+                (w.placement(Some(&storey_placement), &frame), w.shape(&[solid], "SweptSolid"), format!("Base plate, {bolts} anchors"))
+            } else if let Some(m) = project.members.iter().find(|m| m.id == id && m.level_id == level.id) {
+                let length = (m.bx - m.ax).hypot(m.by - m.ay);
+                if length < 0.01 {
+                    continue;
+                }
+                let (rx, ry) = ((m.bx - m.ax) / length, -(m.by - m.ay) / length);
+                // Along the member from its start, and across it to the side the fin plate is on.
+                let (along, across, long, deep) = match (kind.as_str(), end) {
+                    ("fin", "start") => (0.0, -(m.width / 2.0 + thick / 2.0), width, thick),
+                    ("fin", _) => (length - width, -(m.width / 2.0 + thick / 2.0), width, thick),
+                    (_, "start") => (-thick, 0.0, thick, width),
+                    _ => (length, 0.0, thick, width),
+                };
+                let frame = w.axis(m.ax + rx * along - ry * across, -m.ay + ry * along + rx * across, m.offset - height / 2.0, rx, ry);
+                (w.placement(Some(&storey_placement), &frame), w.box_shape(long, deep, height), format!("{}, {bolts} bolts", if kind == "fin" { "Fin plate" } else { "End plate" }))
+            } else {
+                continue;
+            };
+            let guid = w.guid();
+            contained.push(w.add(format!("IFCPLATE('{guid}',$,{},$,$,{placement},{shape},$,.NOTDEFINED.)", text(&name))));
+        }
+
         for (i, t) in project.footings.iter().filter(|t| t.level_id == level.id).enumerate() {
             let frame = w.axis(t.x, -t.y, -t.thickness, 1.0, 0.0);
             let footing_placement = w.placement(Some(&storey_placement), &frame);

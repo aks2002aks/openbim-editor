@@ -79,7 +79,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Floor | done | boundary by corners or rectangle, layered types; no slope or openings |
 | Sketch aids: rectangle, polygon, circle | partial | for floors, roofs, ceilings, rooms and extrusions; no arcs or splines |
 | Curtain wall, curtain grid, mullion | partial | glass with an even grid of mullions; doors and windows stand in it, framed by mullions; no panel types, no per-line grid editing |
-| Stair | partial | straight, straight with a landing, L (quarter turn) and U (half turn), turning left or right; no winders, spirals or sketched stairs |
+| Stair | partial | straight, straight with a landing, L (quarter turn), U (half turn) and spiral round a post, turning left or right; no winders or sketched stairs, and no handrail on a spiral |
 | Railing | partial | straight runs with posts, mid and top rail; handrails on a stair's flights and round its landings; not sketched along a path of their own on stairs |
 | Ramp | partial | straight, solid; no landings |
 | Model text, model line, model group | partial | model lines in plan and 3D; no model text or groups |
@@ -104,7 +104,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 
 | Feature | Status | Notes |
 |---|---|---|
-| Steel connections, plates, bolts, welds, cuts | partial | an end plate or a fin plate with its bolts at either end of a beam or brace, and a base plate with anchors under a column, built in 3D and listed in a Steel connections schedule; sizes follow the member; no welds, cuts or copes, and not in the IFC export |
+| Steel connections, plates, bolts, welds, cuts | partial | an end plate or a fin plate with its bolts at either end of a beam or brace, and a base plate with anchors under a column, built in 3D, listed in a Steel connections schedule and exported to IFC as plates; sizes follow the member; no welds, cuts or copes |
 | Precast segmentation and shop drawings | partial | a wall can be cast in panels no wider than a width given: joints show in 3D and a Precast panels schedule lists each panel's size and weight; no shop drawings, lifting inserts or panel-by-panel editing |
 
 ## Systems tab (MEP)
@@ -125,7 +125,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Export IFC | done | IFC4; validated by parsing with web-ifc |
 | Export glTF | done | |
 | Export `.rvt` | blocked | no open tool writes a file Revit opens; Autodesk's cloud Revit engine is the one real route |
-| Link or import IFC | partial | an `.ifc` shown as a read-only reference (read in Rust by the `ifc-lite` crates), or imported as an editable project: straight walls with a wall type for each kind, flat slabs, hip and gable roofs, doors, windows, columns, straight stairs and beams are measured from their shapes, with levels from where the walls stand and each element's IFC name kept as a parameter; curved walls, turning stairs and everything else are counted and left out; materials and layers are not carried over |
+| Link or import IFC | partial | an `.ifc` shown as a read-only reference (read in Rust by the `ifc-lite` crates), or imported as an editable project: straight walls with a wall type for each kind, flat slabs with their holes as shafts, hip and gable roofs, doors, windows, columns, straight stairs and beams are measured from their shapes, with levels from where the walls stand and each element's IFC name kept as a parameter; curved walls, turning stairs and everything else are counted and left out; materials and layers are not carried over |
 | Link or import CAD (DWG, DXF, DGN), SKP, 3DM, OBJ, STEP | partial | text DXF line work (lines, polylines, circles, arcs) as a plan underlay; no blocks, text or hatches; DWG and DGN are proprietary formats |
 | Import PDF and images as underlays | done | a picture (PNG, JPEG, SVG) or a page of a PDF under the plan at a set width; PDF pages are drawn by the Rust `hayro` crate in its own WebAssembly module, fetched when first used; not saved with the project |
 | Point clouds | partial | a scan as a text file of points (.xyz, .pts, .txt, .csv or text .ply, read in Rust) is shown in 3D in its own colours or by height, with a slice a metre up under the plan; thinned evenly above 1.5 million points; no binary formats (.e57, .las, .rcp), no snapping to points, not saved with the project |

@@ -2421,7 +2421,7 @@ function stairProps(stair: Stair): HTMLElement[] {
         t.by = t.ay + (t.by - t.ay) * k;
       }),
     ),
-    selectField('Shape', [['', 'Straight'], ['landing', 'Straight with a landing'], ['l', 'L: quarter turn'], ['u', 'U: half turn']], stair.shape ?? '', (v) =>
+    selectField('Shape', [['', 'Straight'], ['landing', 'Straight with a landing'], ['l', 'L: quarter turn'], ['u', 'U: half turn'], ['spiral', 'Spiral: once round a post, the line its radius']], stair.shape ?? '', (v) =>
       edit((t) => {
         if (v) t.shape = v as Stair['shape'];
         else delete t.shape;

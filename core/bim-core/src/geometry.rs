@@ -425,6 +425,18 @@ pub fn stair_shape(stair: &crate::model::Stair, rise: f64) -> (Vec<StairBlock>, 
             flights.push((a, angle, 0.0, before, 0.0, at as f64 * r));
             flights.push((a, angle, before + deep, length, (at + 1) as f64 * r, rise));
         }
+        "spiral" if n >= 4 => {
+            // Round a post at a: the line to b is its radius and where it starts. One full turn, each tread a
+            // slab from the post out to the edge, as wide there as a step's share of the circle.
+            let inner = (length - w).clamp(0.08, length * 0.6);
+            let turn = std::f64::consts::TAU / n as f64;
+            let chord = length * (turn / 2.0).tan();
+            for k in 0..n {
+                let facing = angle + sign * (k as f64 + 0.5) * turn;
+                blocks.push(StairBlock { origin: a, angle: facing, x0: inner, x1: length, z0: -chord, z1: chord, top: (k + 1) as f64 * r });
+            }
+            blocks.push(StairBlock { origin: a, angle, x0: -inner, x1: inner, z0: -inner, z1: inner, top: rise + 0.9 });
+        }
         "l" | "u" if n >= 4 => {
             // The first flight runs from a to b; the landing is past b; the second flight leaves it turned.
             let first = n / 2 - 1; // steps before the landing
@@ -949,5 +961,22 @@ fn hip_roofs_on_any_outline() {
     fn a_table_is_a_top_and_four_legs() {
         assert_eq!(component_parts("table", 1.6, 0.9, 0.75).len(), 5);
         assert_eq!(component_parts("unknown", 1.0, 1.0, 1.0).len(), 1);
+    }
+
+    #[test]
+    fn a_spiral_stair_turns_once_round_its_post() {
+        let stair = crate::model::Stair { id: "s".into(), level_id: "l".into(), ax: 0.0, ay: 0.0, bx: 1.5, by: 0.0, width: 1.1, shape: Some("spiral".into()), turn: None, railings: None, material_id: None };
+        let (blocks, rails) = stair_shape(&stair, 3.06);
+        // Eighteen risers of 170 mm, and the post.
+        assert_eq!((blocks.len(), rails.len()), (19, 0));
+        let treads = &blocks[..18];
+        assert!((treads[17].top - 3.06).abs() < 1e-9 && (treads[0].top - 0.17).abs() < 1e-9);
+        // Each tread reaches from 0.4 out to the radius, and they go once round.
+        assert!(treads.iter().all(|t| (t.x0 - 0.4).abs() < 1e-9 && (t.x1 - 1.5).abs() < 1e-9));
+        let swept = treads[17].angle - treads[0].angle;
+        assert!((swept - std::f64::consts::TAU * 17.0 / 18.0).abs() < 1e-9, "{swept}");
+        // Turning left, it goes the other way.
+        let left = crate::model::Stair { turn: Some("left".into()), ..stair };
+        assert!(stair_shape(&left, 3.06).0[1].angle < 0.0);
     }
 }
