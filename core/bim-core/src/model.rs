@@ -630,7 +630,13 @@ pub struct Extrusion {
 impl Extrusion {
     /// Its outline at the top: the base's own, or for a blend the base made smaller or larger about its middle.
     pub fn top_points(&self) -> Vec<Point> {
-        let Some(k) = self.taper.filter(|k| (k - 1.0).abs() > 1e-6 && !self.points.is_empty()).map(|k| k.clamp(0.02, 5.0)) else { return self.points.clone() };
+        self.points_at(1.0)
+    }
+
+    /// Its outline part of the way up, from 0 at its base to 1 at its top: for a blend, the base made smaller
+    /// or larger about its middle by as much as it has changed by that height.
+    pub fn points_at(&self, up: f64) -> Vec<Point> {
+        let Some(k) = self.taper.filter(|k| (k - 1.0).abs() > 1e-6 && !self.points.is_empty()).map(|k| 1.0 + (k.clamp(0.02, 5.0) - 1.0) * up.clamp(0.0, 1.0)) else { return self.points.clone() };
         let n = self.points.len() as f64;
         let (cx, cy) = (self.points.iter().map(|p| p.x).sum::<f64>() / n, self.points.iter().map(|p| p.y).sum::<f64>() / n);
         self.points.iter().map(|p| Point::new(cx + (p.x - cx) * k, cy + (p.y - cy) * k)).collect()

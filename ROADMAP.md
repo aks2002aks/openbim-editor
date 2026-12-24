@@ -104,7 +104,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 
 | Feature | Status | Notes |
 |---|---|---|
-| Steel connections, plates, bolts, welds, cuts | partial | an end plate (bolted, or welded all round) or a fin plate with its bolts at either end of a beam or brace, and a base plate with anchors under a column, built in 3D, listed in a Steel connections schedule and exported to IFC as plates; no cuts or copes |
+| Steel connections, plates, bolts, welds, cuts | done | an end plate (bolted, or welded all round) or a fin plate with its bolts at either end of a beam or brace, and a base plate with anchors under a column, built in 3D, listed in a Steel connections schedule and exported to IFC as plates; a cope (the top cut away for a length and depth) at either end of a beam, in 3D |
 | Precast segmentation and shop drawings | done | a wall can be cast in panels no wider than a width given: joints and lifting inserts show in 3D, a Precast panels schedule lists each panel's size, weight and inserts, and a shop drawing of each panel (its size, the openings cast into it, its inserts and its weight) can be looked over and saved as SVG; panels are of equal width, and reinforcement is not drawn on them |
 
 ## Systems tab (MEP)
@@ -187,7 +187,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 
 | Feature | Status | Notes |
 |---|---|---|
-| Conceptual mass, mass floors, model by face | partial | an extrusion as a mass, with its mass floors and gross floor area; floors, walls, a curtain system and a flat roof made from the mass on the levels it passes; no free-form masses |
+| Conceptual mass, mass floors, model by face | partial | an extrusion as a mass, with its mass floors and gross floor area; floors, walls, a curtain system and a flat roof made from the mass on the levels it passes; a mass may narrow or widen toward its top, each level taking the outline and area it has at that height; no masses with curved or freely shaped faces |
 | Toposolid / toposurface, building pad, property line | done | toposurface from points with heights (plan with contour lines, 3D, IFC), building pad that cuts the ground in 3D and in the IFC export, subregions of the ground with their own surface (a road or paving) in plan and 3D, grading the ground inside a subregion to a height, property line |
 | Site and parking components | done | tree, car, parking space, bench, lamp post, bollard and cycle stand families, beside the toposurface, building pad and property line tools |
 

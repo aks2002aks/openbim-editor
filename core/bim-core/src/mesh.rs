@@ -912,22 +912,45 @@ pub fn scene(project: &Project) -> Scene {
                     b.boxed(&f, (x - 0.01).max(0.0), (x + 0.01).min(length), -r - 0.012, r + 0.012, -r - 0.012, r + 0.012);
                 }
             }
-        } else if let Some(section) = p.data.get(&m.id).and_then(|d| d.get("section")).and_then(|v| v.as_str()).filter(|k| ["i", "channel", "tube"].contains(k)) {
-            // A rolled section: two flanges, and a web between them (an I), at one side (a channel) or at both (a tube).
-            let (flange, web) = ((m.depth / 12.0).max(0.008), (m.width / 14.0).max(0.006));
-            let (hw, hd) = (m.width / 2.0, m.depth / 2.0);
-            b.boxed(&f, 0.0, length, hd - flange, hd, -hw, hw);
-            b.boxed(&f, 0.0, length, -hd, -hd + flange, -hw, hw);
-            match section {
-                "i" => b.boxed(&f, 0.0, length, -hd + flange, hd - flange, -web / 2.0, web / 2.0),
-                "channel" => b.boxed(&f, 0.0, length, -hd + flange, hd - flange, -hw, -hw + web),
-                _ => {
-                    b.boxed(&f, 0.0, length, -hd + flange, hd - flange, -hw, -hw + web);
-                    b.boxed(&f, 0.0, length, -hd + flange, hd - flange, hw - web, hw);
-                }
-            }
         } else {
-            b.boxed(&f, 0.0, length, -m.depth / 2.0, m.depth / 2.0, -m.width / 2.0, m.width / 2.0);
+            // A cope: the top of the beam cut away at an end, for a length and a depth, so that it can pass
+            // under the flange of the beam it meets. Each piece of the body is built whole between the copes,
+            // and only below the cut within them.
+            let cope = |key: &str| {
+                p.data.get(&m.id).and_then(|d| d.get(key)).map_or((0.0, 0.0), |c| {
+                    let get = |k: &str| c.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    (get("length").clamp(0.0, length * 0.45), get("depth").clamp(0.0, m.depth * 0.9))
+                })
+            };
+            let (at_start, at_end) = (cope("copeA"), cope("copeB"));
+            let top = m.depth / 2.0;
+            let piece = |b: &mut Builder, y0: f64, y1: f64, z0: f64, z1: f64| {
+                b.boxed(&f, at_start.0, length - at_end.0, y0, y1, z0, z1);
+                if at_start.0 > 0.0 && y1.min(top - at_start.1) > y0 + 1e-6 {
+                    b.boxed(&f, 0.0, at_start.0, y0, y1.min(top - at_start.1), z0, z1);
+                }
+                if at_end.0 > 0.0 && y1.min(top - at_end.1) > y0 + 1e-6 {
+                    b.boxed(&f, length - at_end.0, length, y0, y1.min(top - at_end.1), z0, z1);
+                }
+            };
+            let (hw, hd) = (m.width / 2.0, m.depth / 2.0);
+            match p.data.get(&m.id).and_then(|d| d.get("section")).and_then(|v| v.as_str()).filter(|k| ["i", "channel", "tube"].contains(k)) {
+                // A rolled section: two flanges, and a web between them (an I), at one side (a channel) or at both (a tube).
+                Some(section) => {
+                    let (flange, web) = ((m.depth / 12.0).max(0.008), (m.width / 14.0).max(0.006));
+                    piece(&mut b, hd - flange, hd, -hw, hw);
+                    piece(&mut b, -hd, -hd + flange, -hw, hw);
+                    match section {
+                        "i" => piece(&mut b, -hd + flange, hd - flange, -web / 2.0, web / 2.0),
+                        "channel" => piece(&mut b, -hd + flange, hd - flange, -hw, -hw + web),
+                        _ => {
+                            piece(&mut b, -hd + flange, hd - flange, -hw, -hw + web);
+                            piece(&mut b, -hd + flange, hd - flange, hw - web, hw);
+                        }
+                    }
+                }
+                None => piece(&mut b, -hd, hd, -hw, hw),
+            }
         }
         b.item(start, Kind::Member, &m.id, &m.level_id, if matches!(m.role.as_str(), "beam" | "strip" | "brace") { "structure" } else { "service" }, true);
     }
@@ -1385,6 +1408,17 @@ mod tests {
         assert!((span(&of("r")[0], 1).1 - (1.0 + 1.0 + 1.5)).abs() < 0.02, "{:?}", span(&of("r")[0], 1));
         // A channel is three plates, a tube four.
         assert_eq!((of("c")[0].len() / 108, of("t")[0].len() / 108), (3, 4));
+    }
+
+    #[test]
+    fn a_cope_cuts_the_top_of_a_beam_away_at_its_end() {
+        let beam = |more: &str| build(&format!(r#"{{{LEVEL},"members":[{{"id":"m","levelId":"l","role":"beam","ax":0,"ay":0,"bx":4,"by":0,"width":0.2,"depth":0.4,"offset":2.5}}]{more}}}"#));
+        let volume = |s: &Scene| {
+            s.positions.chunks_exact(9).map(|t| f64::from(t[0] * (t[4] * t[8] - t[5] * t[7]) - t[1] * (t[3] * t[8] - t[5] * t[6]) + t[2] * (t[3] * t[7] - t[4] * t[6])) / 6.0).sum::<f64>().abs()
+        };
+        let (plain, coped) = (beam(""), beam(r#","data":{"m":{"copeA":{"length":0.15,"depth":0.05},"copeB":{"length":0.2,"depth":0.1}}}"#));
+        // Less the two notches: 150 by 50 and 200 by 100, across its 200 width.
+        assert!((volume(&plain) - volume(&coped) - 0.2 * (0.15 * 0.05 + 0.2 * 0.1)).abs() < 1e-5, "{} {}", volume(&plain), volume(&coped));
     }
 
     #[test]

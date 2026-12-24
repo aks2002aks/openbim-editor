@@ -534,7 +534,7 @@ export interface Project {
   sheets: Sheet[];
   systems?: System[];
   /** Engineering data by element id: 'system', 'load', 'watts' and 'rebar'. */
-  data?: Record<string, { system?: string; load?: number; watts?: number; rebar?: { bars: number; diameter: number; links: number }; connectionA?: string; connectionB?: string; baseplate?: boolean; precast?: number; butt?: string; section?: string; rise?: number; sweep?: { height: number; size: number; depth: number }; attachTo?: string; flex?: boolean; gridLines?: number[]; supports?: string; pathRebar?: { diameter: number; spacing: number; length: number }; params?: Record<string, number>; paintExterior?: string; paintInterior?: string; pathSweep?: { width: number; height: number; lift: number }; reveal?: { height: number; size: number; depth: number } }>;
+  data?: Record<string, { system?: string; load?: number; watts?: number; rebar?: { bars: number; diameter: number; links: number }; connectionA?: string; connectionB?: string; baseplate?: boolean; precast?: number; butt?: string; section?: string; rise?: number; sweep?: { height: number; size: number; depth: number }; attachTo?: string; flex?: boolean; gridLines?: number[]; supports?: string; pathRebar?: { diameter: number; spacing: number; length: number }; params?: Record<string, number>; paintExterior?: string; paintInterior?: string; pathSweep?: { width: number; height: number; lift: number }; reveal?: { height: number; size: number; depth: number }; copeA?: { length: number; depth: number }; copeB?: { length: number; depth: number } }>;
   /** The project's own component families, beside the built-in ones. */
   families?: FamilyDef[];
   /** Design options, and the option each element is in, by element id. */
@@ -1161,7 +1161,7 @@ export class Store {
   }
 
   /** Set a piece of engineering data on everything selected; null clears it. Throws if it does not fit. */
-  setData(key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params' | 'paintExterior' | 'paintInterior' | 'pathSweep' | 'reveal', value: unknown): void {
+  setData(key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params' | 'paintExterior' | 'paintInterior' | 'pathSweep' | 'reveal' | 'copeA' | 'copeB', value: unknown): void {
     if (!this.selection) return;
     this.editor.setData(this.picked, key, JSON.stringify(value));
     this.changed();

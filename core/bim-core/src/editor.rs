@@ -987,6 +987,8 @@ impl Editor {
         let fits = match key {
             "system" => value.as_str().is_some_and(|id| self.project.systems.iter().any(|s| s.id == id)),
             "load" | "watts" => value.as_f64().is_some_and(|n| n >= 0.0),
+            // A cope at a beam's start or end: the top cut away for a length and a depth (metres).
+            "copeA" | "copeB" => ["length", "depth"].iter().all(|k| value.get(k).and_then(|n| n.as_f64()).is_some_and(|n| n > 0.0)),
             // A reveal: a groove along a wall's exterior face, at a height, of a size and a depth (metres).
             "reveal" => ["size", "depth"].iter().all(|k| value.get(k).and_then(|n| n.as_f64()).is_some_and(|n| n > 0.0)) && value.get("height").and_then(|n| n.as_f64()).is_some_and(|n| n >= 0.0),
             // Paint on one face of a wall: a material of the project.
@@ -1333,7 +1335,7 @@ impl Editor {
         if what == "roof" {
             // Over the highest level the mass passes: a flat roof to its outline.
             if let Some((level, _, _)) = levels.iter().max_by(|a, b| a.1.total_cmp(&b.1)) {
-                let id = self.add_slab(level, "roof", mass.points.clone(), None);
+                let id = self.add_slab(level, "roof", mass.points_at(1.0), None);
                 if let Some(roof) = self.project.slabs.iter_mut().find(|s| s.id == id) {
                     roof.pitch = 0.0;
                 }
@@ -1341,13 +1343,15 @@ impl Editor {
             }
         }
         for (level, elevation, height) in levels.iter().filter(|_| what != "roof") {
+            // A mass that narrows or widens gives each level the outline it has at that height.
+            let outline = mass.points_at((elevation - bottom) / (top - bottom).max(1e-9));
             if what == "floors" {
-                self.add_slab(level, "floor", mass.points.clone(), None);
+                self.add_slab(level, "floor", outline.clone(), None);
                 made += 1;
             } else {
-                let n = mass.points.len();
+                let n = outline.len();
                 for i in 0..n {
-                    let id = self.add_wall(level, mass.points[i], mass.points[(i + 1) % n], None);
+                    let id = self.add_wall(level, outline[i], outline[(i + 1) % n], None);
                     // No taller than the mass above this level.
                     if let Some(w) = self.project.walls.iter_mut().find(|w| w.id == id) {
                         w.height = height.min(top - elevation);
@@ -3001,6 +3005,15 @@ mod tests {
         e.undo();
         e.undo();
         assert_eq!((e.project.slabs.len(), e.project.walls.len()), (3, 0), "and so are the curtain system and the roof");
+        // A mass that narrows to half its size at the top gives each level a smaller floor.
+        e.undo();
+        e.project.extrusions.iter_mut().find(|x| x.id == id).unwrap().taper = Some(0.5);
+        assert_eq!(e.build_from_mass(&sel, "floors"), 3);
+        let area = |p: &[Point]| (0..p.len()).map(|i| p[i].x * p[(i + 1) % p.len()].y - p[(i + 1) % p.len()].x * p[i].y).sum::<f64>().abs() / 2.0;
+        let areas: Vec<f64> = e.project.slabs.iter().map(|s| area(&s.points)).collect();
+        assert!((areas[0] - 48.0).abs() < 1e-9 && areas[1] < areas[0] && areas[2] < areas[1], "{areas:?}");
+        // A third of the way up it is five sixths the size each way.
+        assert!((areas[1] - 48.0 * (5.0_f64 / 6.0).powi(2)).abs() < 1e-6, "{areas:?}");
         // A void through the ground floor makes a hole in it.
         let void = e.add_extrusion(&ground, vec![Point::new(1.0, 1.0), Point::new(2.0, 1.0), Point::new(2.0, 2.0), Point::new(1.0, 2.0)]);
         let x = e.project.extrusions.iter_mut().find(|x| x.id == void).unwrap();

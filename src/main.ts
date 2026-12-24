@@ -3490,7 +3490,7 @@ function renderProps(): void {
     const sel = store.selection;
     const data = store.project.data?.[sel.id] ?? {};
     const item = findElement(store.project, sel) as { role?: string; family?: string } | undefined;
-    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params' | 'paintExterior' | 'paintInterior' | 'pathSweep' | 'reveal', value: unknown) => {
+    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params' | 'paintExterior' | 'paintInterior' | 'pathSweep' | 'reveal' | 'copeA' | 'copeB', value: unknown) => {
       try {
         store.setData(key, value);
       } catch (err) {
@@ -3558,6 +3558,12 @@ function renderProps(): void {
         selectField('Connection at start', kinds, data.connectionA ?? '', (v) => set('connectionA', v || null)),
         selectField('Connection at end', kinds, data.connectionB ?? '', (v) => set('connectionB', v || null)),
       );
+      // A cope: the top cut away at an end, to pass under the flange of the beam it meets.
+      for (const [key, where] of [['copeA', 'start'], ['copeB', 'end']] as const) {
+        const cope = data[key];
+        extra.push(checkField(`Cope at its ${where}`, !!cope, (v) => set(key, v ? { length: 0.15, depth: 0.05 } : null)));
+        if (cope) extra.push(mmField(`Cope at its ${where}: length`, cope.length, 10, (v) => set(key, { ...cope, length: v })), mmField(`Cope at its ${where}: depth`, cope.depth, 5, (v) => set(key, { ...cope, depth: v })));
+      }
     }
     if (sel.kind === 'member' && ['beam', 'brace'].includes(item?.role ?? '')) {
       extra.push(selectField('Section', [['', 'Rectangular'], ['i', 'Rolled I section'], ['channel', 'Channel'], ['tube', 'Rectangular tube']], data.section ?? '', (v) => set('section', v || null)));
@@ -4034,15 +4040,21 @@ function massRows(x: Extrusion): HTMLElement[] {
   const p = store.project;
   const base = (p.levels.find((l) => l.id === x.levelId)?.elevation ?? 0) + Math.min(x.start, x.end);
   const top = base + Math.abs(x.end - x.start);
-  const floors = p.levels.filter((l) => l.elevation >= base - 1e-6 && l.elevation < top - 0.1).length;
+  const passed = p.levels.filter((l) => l.elevation >= base - 1e-6 && l.elevation < top - 0.1);
+  const floors = passed.length;
   const area = polygonArea(x.points);
+  // A mass that narrows or widens: each level's floor is the outline at its height, and the volume a frustum's.
+  const k = x.taper ?? 1;
+  const sizeAt = (elevation: number) => 1 + ((k - 1) * (elevation - base)) / Math.max(1e-9, top - base);
+  const gross = passed.reduce((t, l) => t + area * sizeAt(l.elevation) ** 2, 0);
+  const volume = ((top - base) / 3) * area * (1 + k * k + k);
   const make = (what: 'floors' | 'walls' | 'curtain' | 'roof') => () => {
     const made = store.buildFromMass(x.id, what);
     if (what === 'roof') return status(made ? 'Made a flat roof over the top level the mass passes. One undo takes it back.' : 'The mass passes no level: raise its end, or add levels.', !made);
     status(made ? `Made ${made} ${what === 'curtain' ? 'curtain walls' : what} from the mass, on the ${floors} level${floors === 1 ? '' : 's'} it passes. One undo takes them back.` : 'The mass passes no level: raise its end, or add levels.', !made);
   };
   return [
-    note(`Mass floors: ${floors} level${floors === 1 ? '' : 's'}, ${(area * floors).toFixed(1)} m² gross floor area, ${(area * (top - base)).toFixed(0)} m³.`),
+    note(`Mass floors: ${floors} level${floors === 1 ? '' : 's'}, ${gross.toFixed(1)} m² gross floor area, ${volume.toFixed(0)} m³.`),
     linkButton('Floors from mass', make('floors')),
     linkButton('Walls from mass', make('walls')),
     linkButton('Curtain system from mass', make('curtain')),
