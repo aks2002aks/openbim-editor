@@ -848,12 +848,24 @@ export function openDesignOptions(store: Store, view: ViewSettings, say: Say): v
       del.addEventListener('click', () => put(options.filter((o) => o.id !== option.id)));
       rows.append(el('tr', {}, el('td', {}, radio), el('td', {}, name), el('td', { textContent: String(count) }), el('td', {}, del)));
     }
+    // Accept the option shown: its elements join the main model, the other options' elements go, and the options end.
+    const accept = el('button', { textContent: 'Accept the option shown', disabled: !options.length, title: 'Make the option shown the design: delete the other options\' elements and end the options' });
+    accept.addEventListener('click', () => {
+      const others = Object.entries(store.project.optionOf ?? {}).filter(([, id]) => id !== shown).map(([element]) => store.find(element)).filter((s): s is NonNullable<typeof s> => !!s);
+      const kept = options.find((o) => o.id === shown)?.name;
+      if (others.length) {
+        store.selectMany(others);
+        store.deleteSelection();
+      }
+      put([]);
+      say(`${kept} is now the design: ${others.length} element${others.length === 1 ? '' : 's'} of the other options deleted. Undo twice brings them back.`);
+    });
     const add = el('button', { textContent: 'Add option' });
     add.addEventListener('click', () => put([...options, { id: newId('option'), name: `Option ${options.length + 1}` }]));
     body.replaceChildren(
       el('p', { class: 'note', textContent: 'Put elements in an option from Properties. The views show everything that is in no option, plus the elements of the option marked Shown. Schedules and exports include every option.' }),
       el('div', { class: 'table' }, options.length ? table : el('div', { class: 'empty', textContent: 'No design options yet: there is one design.' })),
-      el('div', { class: 'row' }, add),
+      el('div', { class: 'row' }, add, accept),
     );
     foot.textContent = options.length ? `Showing ${options.find((o) => o.id === shown)?.name}.` : '';
   }
@@ -1061,7 +1073,7 @@ export function openViewTemplates(view: ViewSettings, say: Say): void {
 export function openEnergy(store: Store): void {
   const { body, foot } = dialog('Energy analysis', true);
   body.classList.add('stack');
-  const inputs = { difference: 15, degreeDays: 1000, window: 2.8, door: 2.0 };
+  const inputs = { difference: 15, degreeDays: 1000, window: 2.8, door: 2.0, airChanges: 0.5 };
   const results = el('div', { class: 'table' });
   const number = (label: string, key: keyof typeof inputs, step: string) => {
     const input = el('input', { type: 'number', value: String(inputs[key]), step, min: '0' });
@@ -1073,8 +1085,8 @@ export function openEnergy(store: Store): void {
     return el('label', { class: 'field' }, label, input);
   };
   body.append(
-    el('p', { class: 'note', textContent: 'A fabric heat-loss estimate: area × U-value for the exterior walls, the windows and doors in them, the roofs, and the lowest floors. U-values come from each type\'s layers and the materials\' thermal conductivity. Ventilation, solar gain and equipment are not counted.' }),
-    el('div', { class: 'row' }, number('Inside to outside (K)', 'difference', '1'), number('Degree days a year', 'degreeDays', '100'), number('Window U (W/m²K)', 'window', '0.1'), number('Door U (W/m²K)', 'door', '0.1')),
+    el('p', { class: 'note', textContent: 'A fabric heat-loss estimate: area × U-value for the exterior walls, the windows and doors in them, the roofs, and the lowest floors. U-values come from each type\'s layers and the materials\' thermal conductivity. Ventilation is added from the rooms\' volume and the air changes an hour. Embodied carbon uses a typical figure for each kind of material. Solar gain and equipment are not counted.' }),
+    el('div', { class: 'row' }, number('Inside to outside (K)', 'difference', '1'), number('Degree days a year', 'degreeDays', '100'), number('Window U (W/m²K)', 'window', '0.1'), number('Door U (W/m²K)', 'door', '0.1'), number('Air changes an hour', 'airChanges', '0.1')),
     results,
   );
 
@@ -1121,8 +1133,33 @@ export function openEnergy(store: Store): void {
     }
     table.createTFoot().append(el('tr', {}, el('td', { class: 'text', textContent: 'Whole fabric' }), el('td', {}), el('td', {}), el('td', { textContent: total.toFixed(1) }), el('td', { textContent: '100%' })));
     results.replaceChildren(groups.size ? table : el('div', { class: 'empty', textContent: 'There are no walls, roofs or floors to analyse yet.' }));
+    // Ventilation: the air in the rooms, changed so many times an hour. A cubic metre of air takes a third of a watt-hour to warm one kelvin.
+    const volume = p.rooms.reduce((s, r) => s + area(r.points) * (p.levels.find((l) => l.id === r.levelId)?.height ?? 3), 0);
+    const ventilation = 0.33 * inputs.airChanges * volume;
+    // Embodied carbon: the volume of each material in the walls and slabs, by a typical figure for its kind (kgCO2e a cubic metre).
+    const factor = (m: { category: string; density: number }) =>
+      /concrete|screed/i.test(m.category) ? 320 : /masonry|brick|block/i.test(m.category) ? 240 : /metal|steel/i.test(m.category) ? 12000 : /wood|timber/i.test(m.category) ? 110 : /glass/i.test(m.category) ? 3600 : /insul/i.test(m.category) ? 60 : m.density * 0.12;
+    let carbon = 0;
+    const embodied = (materialId: string | undefined, cubicMetres: number) => {
+      const m = p.materials.find((x) => x.id === materialId);
+      if (m) carbon += factor(m) * cubicMetres;
+    };
+    for (const wall of p.walls.filter((w) => !w.curtain)) {
+      const type = p.types.find((t) => t.kind === 'wall' && t.id === wall.type) ?? p.types.find((t) => t.kind === 'wall');
+      const face = Math.hypot(wall.bx - wall.ax, wall.by - wall.ay) * wall.height;
+      for (const layer of type?.layers ?? []) embodied(layer.materialId, face * layer.thickness);
+    }
+    for (const slab of p.slabs) {
+      const type = p.types.find((t) => t.kind === 'floor' && t.id === slab.type);
+      if (type) for (const layer of type.layers) embodied(layer.materialId, area(slab.points) * layer.thickness);
+      else embodied(slab.materialId ?? 'concrete', area(slab.points) * slab.thickness);
+    }
+    if (groups.size && volume > 0) {
+      table.tFoot!.before(el('tbody', {}, el('tr', {}, el('td', { class: 'text', textContent: `Ventilation: ${volume.toFixed(0)} m³ of rooms at ${inputs.airChanges} air changes an hour` }), el('td', {}), el('td', {}), el('td', { textContent: ventilation.toFixed(1) }), el('td', {}))));
+    }
+    const all = total + ventilation;
     foot.textContent = groups.size
-      ? `Peak fabric loss ${(total * inputs.difference / 1000).toFixed(2)} kW at ${inputs.difference} K; about ${Math.round((total * inputs.degreeDays * 24) / 1000).toLocaleString()} kWh a year at ${inputs.degreeDays} degree days.`
+      ? `Peak loss ${((all * inputs.difference) / 1000).toFixed(2)} kW at ${inputs.difference} K (fabric ${total.toFixed(0)} W/K, ventilation ${ventilation.toFixed(0)} W/K); about ${Math.round((all * inputs.degreeDays * 24) / 1000).toLocaleString()} kWh a year. Embodied carbon of the walls and slabs: about ${(carbon / 1000).toFixed(1)} tCO2e.`
       : '';
   }
   run();
@@ -1145,6 +1182,45 @@ export function openScriptConsole(store: Store, say: Say): void {
   code.style.cssText = 'width:100%;font:12px ui-monospace,Menlo,monospace;';
   const output = el('pre');
   output.style.cssText = 'margin:0;max-height:160px;overflow:auto;font:12px ui-monospace,Menlo,monospace;white-space:pre-wrap;';
+  // Scripts kept under a name, in this browser: tools of your own.
+  const SAVED = 'web-bim-editor.scripts';
+  const saved = (): Record<string, string> => {
+    try {
+      return JSON.parse(localStorage.getItem(SAVED) ?? '{}');
+    } catch {
+      return {};
+    }
+  };
+  const own = el('select');
+  own.setAttribute('aria-label', 'Saved scripts');
+  const listOwn = () => own.replaceChildren(new Option('Saved scripts…', ''), ...Object.keys(saved()).map((n) => new Option(n, n)));
+  listOwn();
+  own.addEventListener('change', () => {
+    if (own.value) code.value = saved()[own.value];
+  });
+  const name = el('input', { placeholder: 'Name to save as' });
+  name.setAttribute('aria-label', 'Name to save the script as');
+  const keep = el('button', { textContent: 'Save' });
+  keep.addEventListener('click', () => {
+    const wanted = name.value.trim();
+    if (!wanted) return void (foot.textContent = 'Give the script a name to save it under.');
+    try {
+      localStorage.setItem(SAVED, JSON.stringify({ ...saved(), [wanted]: code.value }));
+      foot.textContent = `Saved as ${wanted}.`;
+    } catch {
+      foot.textContent = 'The script could not be saved in this browser.';
+    }
+    listOwn();
+    own.value = wanted;
+  });
+  const drop = el('button', { textContent: 'Delete', title: 'Delete the saved script chosen' });
+  drop.addEventListener('click', () => {
+    if (!own.value) return;
+    const rest = saved();
+    delete rest[own.value];
+    localStorage.setItem(SAVED, JSON.stringify(rest));
+    listOwn();
+  });
   const examples = el('select');
   examples.setAttribute('aria-label', 'Example scripts');
   examples.append(...SCRIPT_EXAMPLES.map(([name], i) => new Option(name, String(i))));
@@ -1174,6 +1250,7 @@ export function openScriptConsole(store: Store, say: Say): void {
   body.append(
     el('p', { class: 'note', textContent: 'JavaScript, with bim.project (the model, read-only), bim.store (the editor\'s commands: addWall, addColumn, addRoomAt, select, change, deleteSelection and the rest) and bim.log(). Lengths are in metres; y runs down the plan.' }),
     el('div', { class: 'row' }, examples, run),
+    el('div', { class: 'row' }, own, name, keep, drop),
     code,
     output,
   );
@@ -1184,13 +1261,13 @@ export function openWorksharing(actions: { create: () => Promise<string>; open: 
   const { body, foot } = dialog('Worksharing', false);
   body.classList.add('stack');
   const link = readLink();
-  const text = (label: string, key: 'server' | 'name' | 'user', placeholder: string) => {
-    const input = el('input', { value: link[key], placeholder });
+  const text = (label: string, key: 'server' | 'name' | 'user' | 'password', placeholder: string) => {
+    const input = el('input', { value: link[key] ?? '', placeholder, type: key === 'password' ? 'password' : 'text' });
     input.addEventListener('change', () => {
       const next = readLink();
       next[key] = input.value.trim();
       // A different server or project is a different central copy: what was known of the old one no longer applies.
-      if (key !== 'user') Object.assign(next, { revision: 0, base: null });
+      if (key === 'server' || key === 'name') Object.assign(next, { revision: 0, base: null });
       writeLink(next);
       state();
     });
@@ -1224,6 +1301,7 @@ export function openWorksharing(actions: { create: () => Promise<string>; open: 
     text('Server', 'server', 'http://localhost:5185'),
     text('Project name', 'name', 'letters, digits and dashes'),
     text('Your name', 'user', 'shown to the others'),
+    text('Server password', 'password', 'only if the server asks for one'),
     where,
     el(
       'div',

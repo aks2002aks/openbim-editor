@@ -92,7 +92,7 @@ export interface SceneItem {
 export type PlanItem =
   | { t: 'fitting'; id: string; role: string; kind: 'elbow' | 'coupling' | 'tee' | 'cross'; x: number; y: number; size: number }
   | { t: 'topo'; id: string; points: Point[]; heights: number[]; triangles: [number, number, number][] }
-  | { t: 'detail'; id: string; shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator' | 'model' | 'refplane' | 'north'; points: Point[]; style: string }
+  | { t: 'detail'; id: string; shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator' | 'model' | 'refplane' | 'north' | 'insulation'; points: Point[]; style: string }
   | { t: 'area'; id: string; kind: 'floor' | 'room' | 'roof' | 'ceiling' | 'pad' | 'extrusion' | 'void' | 'shaft'; points: Point[] }
   | { t: 'wallBelow'; ax: number; ay: number; bx: number; by: number; thickness: number }
   | { t: 'wall'; id: string; ax: number; ay: number; bx: number; by: number; thickness: number; pattern: string; curtain: boolean; ticks: number[]; arc: Point[] }

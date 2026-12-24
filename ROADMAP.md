@@ -48,8 +48,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Parametric constraints (locks, equal spacing, aligned-to) | todo | |
 | Bidirectional associativity across views | partial | plan, 3D, schedules, sheets and properties share one model; dimensions follow the wall ends they are drawn on |
 | Phasing | partial | named phases, created and demolished per element, a phase to view by (existing greyed, demolition red, future hidden); schedules and exports ignore it |
-| Design options | partial | named options; elements assigned in Properties; the views show the main model plus one option; no option sets or accept-primary |
-| Worksets / multi-user worksharing | partial | a central project on the worksharing server (`npm run share`, this machine only by default); no worksets, borrowing or element locks |
+| Design options | partial | named options; elements assigned in Properties; the views show the main model plus one option; accept an option as the design; no option sets |
+| Worksets / multi-user worksharing | partial | a central project on the worksharing server (`npm run share`, this machine only by default, with an optional password); no worksets, borrowing or element locks |
 | Units and project settings | partial | Properties lengths in mm, cm, m, inches or feet (per browser); lists and ribbon fields stay in mm; no feet-and-inches entry |
 | Selection: multi-select, window select | done | shift-click and a selection box; group move, copy, rotate, mirror, delete |
 | Selection filters, select all instances | done | Select all instances on the level by kind and type; a filter that keeps chosen kinds in the selection |
@@ -141,7 +141,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Text | partial | several lines, bold and italic, with an optional leader arrow; one font |
 | Tag by category | partial | reads the element's name, type or family, material or area; no tag families |
 | Tag all, room tag, area tag, material tag, keynotes | partial | Tag all not tagged (doors, windows, rooms, columns, components); material and area tags; no keynotes |
-| Detail line, region (filled, masking), detail component, insulation | partial | detail lines (solid, dashed, centre), filled regions (hatch, crosshatch, solid) and masking regions on plans; no detail components or insulation |
+| Detail line, region (filled, masking), detail component, insulation | partial | detail lines, filled and masking regions, and batt insulation on plans; no detail components |
 | Symbols, revision cloud | partial | revision clouds and a revision table on sheets; a north arrow; no other symbols |
 
 ## View tab
@@ -195,16 +195,16 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 
 | Feature | Status | Notes |
 |---|---|---|
-| Worksharing, sync with central, coordination review | partial | create, open and synchronise with central; element-by-element merge, first to synchronise wins a conflict; a notice when someone else synchronises; no passwords, no review of what changed |
+| Worksharing, sync with central, coordination review | partial | create, open and synchronise with central; element-by-element merge, first to synchronise wins a conflict; what came in from others is named and selected; a notice when someone else synchronises; an optional server password |
 | Clash detection | partial | Interference check between two groups by bounding boxes; click a result to select the pair |
-| Energy, daylight, heating and cooling loads, carbon | partial | a steady-state fabric heat-loss estimate from areas, type layers and material conductivity; no ventilation, solar, daylight or carbon |
+| Energy, daylight, heating and cooling loads, carbon | partial | a steady-state heat-loss estimate: fabric from areas, type layers and material conductivity, plus ventilation from room volume and air changes; embodied carbon of walls and slabs from typical figures; no solar gain, daylight or cooling |
 | Material Browser | partial | project materials with Identity, Graphics, Physical and Thermal properties; search, categories, new, duplicate, delete; no appearance assets or external libraries |
 | Paint | partial | paints whole elements, not single faces |
 | Material take-off | partial | Materials schedule: volume, mass and cost of wall and floor layers |
 | Project parameters, shared parameters, project units | partial | project parameters (text, number, yes/no) by category, edited in Properties and listed in a schedule; no shared parameter files |
 | Purge, transfer project standards, warnings review | done | Purge unused materials and types; transfer materials, types and families from another project file; a warnings review |
 | Visual programming (Dynamo-style) | todo | |
-| Scripting API and plug-ins | partial | a script console running JavaScript against the editor's own commands; no plug-in packaging |
+| Scripting API and plug-ins | partial | a script console running JavaScript against the editor's own commands; scripts saved under a name in the browser; no plug-in packaging |
 | Issue tracking, mobile and offline field sync | partial | issues with status and note, tied to elements and saved in the project; no mobile or field sync |
 
 ## Sources

@@ -4,13 +4,15 @@
 //
 // It uses only what comes with Node. By default it listens on this machine
 // alone (127.0.0.1). To let other machines on the network reach it, start it
-// with HOST=0.0.0.0, and know that it has no passwords: anyone who can reach
-// the port can read and replace the shared projects.
+// with HOST=0.0.0.0 and a PASSWORD: without one, anyone who can reach the
+// port can read and replace the shared projects. The password travels
+// unencrypted unless the server is put behind HTTPS.
 //
 //   node server/share.mjs            (or: npm run share)
-//   PORT=5185 HOST=127.0.0.1 DATA=server/data node server/share.mjs
+//   PORT=5185 HOST=127.0.0.1 DATA=server/data PASSWORD=... node server/share.mjs
 
 import { createServer } from 'node:http';
+import { timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +21,16 @@ const HOST = process.env.HOST ?? '127.0.0.1';
 const PORT = Number(process.env.PORT ?? 5185);
 const DATA = resolve(process.env.DATA ?? join(dirname(fileURLToPath(import.meta.url)), 'data'));
 const MAX_BYTES = 50 * 1024 * 1024;
+// With PASSWORD set, reading and writing projects needs it. The stream that only says "someone synchronised" does not.
+const PASSWORD = process.env.PASSWORD ?? '';
+
+/** Whether a request carries the password, compared without leaking where it differs. */
+function allowed(req) {
+  if (!PASSWORD) return true;
+  const given = Buffer.from((req.headers.authorization ?? '').replace(/^Bearer /, ''));
+  const wanted = Buffer.from(PASSWORD);
+  return given.length === wanted.length && timingSafeEqual(given, wanted);
+}
 /** A project's name on the server: letters, digits, dashes and underscores, so that it is a safe file name. */
 const NAME = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -79,7 +91,7 @@ async function body(req) {
 
 const server = createServer(async (req, res) => {
   const origin = allowedOrigin(req.headers.origin);
-  const cors = origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin', 'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' } : {};
+  const cors = origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin', 'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization' } : {};
   if (req.headers.origin && !origin) return send(res, 403, { error: 'This page may not use the worksharing server.' });
   if (req.method === 'OPTIONS') {
     res.writeHead(204, cors);
@@ -102,6 +114,8 @@ const server = createServer(async (req, res) => {
       });
       return;
     }
+
+    if (kind === 'project' && !allowed(req)) return send(res, 401, { error: 'This server needs its password. Give it in the Worksharing dialog.' }, cors);
 
     if (kind === 'project' && req.method === 'GET') {
       const central = await read(name);
@@ -130,5 +144,5 @@ const server = createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`Worksharing server on http://${HOST}:${PORT}, projects kept in ${DATA}`);
-  if (HOST !== '127.0.0.1' && HOST !== 'localhost') console.log('It is reachable from other machines and has no passwords.');
+  if (HOST !== '127.0.0.1' && HOST !== 'localhost') console.log(PASSWORD ? 'It is reachable from other machines; projects need the password.' : 'It is reachable from other machines and has no password: set PASSWORD to require one.');
 });

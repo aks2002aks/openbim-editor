@@ -11,6 +11,8 @@ export interface Link {
   server: string;
   name: string;
   user: string;
+  /** The server's password, if it asks for one. Kept in this browser. */
+  password?: string;
   revision: number;
   /** The central project as of `revision`: what this copy's changes are measured against. */
   base: Project | null;
@@ -42,11 +44,13 @@ const hasId = (list: unknown): list is { id: string }[] => Array.isArray(list) &
  * a change made only here is kept; a change made only centrally is taken; if
  * both changed it, the central one wins and it is counted as a conflict.
  */
-export function merge(base: Project, mine: Project, central: Project): { project: Project; taken: number; sent: number; conflicts: string[] } {
+export function merge(base: Project, mine: Project, central: Project): { project: Project; taken: number; sent: number; conflicts: string[]; changed: string[] } {
   const out = structuredClone(central) as unknown as Record<string, unknown>;
   const [b, m, c] = [base, mine, central] as unknown as Record<string, unknown>[];
   let [taken, sent] = [0, 0];
   const conflicts: string[] = [];
+  /** The ids of the elements others added or changed, for a review of what came in. */
+  const changed: string[] = [];
   for (const key of new Set([...Object.keys(m), ...Object.keys(c)])) {
     // Lists of elements are merged element by element; everything else as a whole.
     if (Array.isArray(m[key] ?? c[key]) && hasId(m[key] ?? []) && hasId(c[key] ?? [])) {
@@ -55,7 +59,10 @@ export function merge(base: Project, mine: Project, central: Project): { project
       const result = [...cl];
       for (const item of cl) {
         const [was, here] = [find(bl, item.id), find(ml, item.id)];
-        if (!same(was, item)) taken++;
+        if (!same(was, item)) {
+          taken++;
+          changed.push(item.id);
+        }
         if (was && !here) {
           // Deleted here: it goes, unless someone changed it centrally.
           if (same(was, item)) {
@@ -95,7 +102,7 @@ export function merge(base: Project, mine: Project, central: Project): { project
       } else if (!same(c[key], m[key])) conflicts.push(key);
     }
   }
-  return { project: out as unknown as Project, taken, sent, conflicts };
+  return { project: out as unknown as Project, taken, sent, conflicts, changed };
 }
 
 async function call(url: string, init?: RequestInit): Promise<{ status: number; body: { revision?: number; project?: Project | null; user?: string; error?: string } }> {
@@ -108,11 +115,13 @@ async function call(url: string, init?: RequestInit): Promise<{ status: number; 
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
+/** The header that carries the server's password, when there is one. */
+const key = (link: Link): Record<string, string> => (link.password ? { Authorization: `Bearer ${link.password}` } : {});
 const address = (link: Link, kind: string): string => `${link.server.replace(/\/+$/, '')}/api/${kind}/${encodeURIComponent(link.name)}`;
 
 /** Fetch the central copy. */
 export async function fetchCentral(link: Link): Promise<{ revision: number; project: Project; user?: string }> {
-  const { status, body } = await call(address(link, 'project'));
+  const { status, body } = await call(address(link, 'project'), { headers: key(link) });
   if (status !== 200 || !body.project) throw new Error(body.error ?? 'The central project could not be read.');
   return { revision: body.revision ?? 0, project: body.project, user: body.user };
 }
@@ -121,7 +130,7 @@ export async function fetchCentral(link: Link): Promise<{ revision: number; proj
 export async function sendCentral(link: Link, project: Project, base: number): Promise<{ ok: boolean; revision: number }> {
   const { status, body } = await call(address(link, 'project'), {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...key(link) },
     body: JSON.stringify({ base, project, user: link.user || 'someone' }),
   });
   if (status === 409) return { ok: false, revision: body.revision ?? 0 };

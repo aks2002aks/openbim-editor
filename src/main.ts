@@ -100,6 +100,7 @@ const HINTS: Record<Tool, string> = {
   refplane: 'Reference plane: click its two ends, then Enter. Name it in Properties.',
   dimdiameter: 'Diameter dimension: click the centre, then a point on the circle.',
   coord: 'Spot coordinate: click a point. It reads how far east and north of the origin the point is.',
+  insulation: 'Insulation: click along its run; Enter or double-click finishes.',
   north: 'North arrow: click its foot, then a point the way north, then press Enter.',
   mirroraxis: 'Mirror: with elements selected, click two points of the line to mirror them across.',
   radial: 'Radial array: with elements selected, click the centre to copy them round.',
@@ -364,8 +365,13 @@ const workshare = {
       link = { ...link, revision: sent.revision, base: structuredClone(project) };
       writeLink(link);
       watchLink();
+      // What came in, by name, and selected so that it can be seen.
+      const arrived = merged.changed.map((id) => store.find(id)).filter((s): s is NonNullable<typeof s> => !!s);
+      if (arrived.length) store.selectMany(arrived);
+      const names = arrived.slice(0, 5).map((s) => store.label(s) ?? s.kind);
+      const reviewed = names.length ? ` (${names.join(', ')}${arrived.length > 5 ? ` and ${arrived.length - 5} more` : ''}, now selected)` : '';
       const parts = [
-        merged.taken ? `took in ${merged.taken} change${merged.taken === 1 ? '' : 's'} from others` : '',
+        merged.taken ? `took in ${merged.taken} change${merged.taken === 1 ? '' : 's'} from others${reviewed}` : '',
         nothingToSend ? '' : `sent ${merged.sent} of yours`,
         merged.conflicts.length ? `${merged.conflicts.length} of your changes gave way to someone else's on the same element` : '',
       ].filter(Boolean);
@@ -1725,7 +1731,7 @@ function renderBrowser(): void {
     [branch('Footings', true)],
     onLevel(project.footings).map((t, i) => [`Footing ${i + 1}`, `${mm(t.width)} × ${mm(t.depth)}`, selection?.id === t.id, () => store.select({ kind: 'footing', id: t.id })]),
   );
-  const DETAIL_NAMES = { north: 'North arrow', model: 'Model line', refplane: 'Reference plane', separator: 'Room separator', line: 'Detail line', region: 'Filled region', mask: 'Masking region', cloud: 'Revision cloud', property: 'Property line', callout: 'Callout' };
+  const DETAIL_NAMES = { insulation: 'Insulation', north: 'North arrow', model: 'Model line', refplane: 'Reference plane', separator: 'Room separator', line: 'Detail line', region: 'Filled region', mask: 'Masking region', cloud: 'Revision cloud', property: 'Property line', callout: 'Callout' };
   group(
     [branch('Toposurfaces', true)],
     onLevel(project.topos).map((x, i) => [`Toposurface ${i + 1}`, `${x.points.length} points`, selection?.id === x.id, () => store.select({ kind: 'topo', id: x.id })]),
@@ -2220,6 +2226,7 @@ const KIND_ICONS = {
   shaft: 'M4 8l8-4 8 4-8 4zM9 7.5l3-1.5 3 1.5-3 1.5zM4 8v8l8 4 8-4V8',
   detail: 'M4 19l6-9 5 5 5-10',
   north: 'M12 20V3M9 6l3-3 3 3',
+  insulation: 'M2 12c2-8 4-8 5 0s3 8 5 0 3-8 5 0 3 8 5 0',
   dimdiameter: 'M6.4 17.6L17.6 6.4',
   coord: 'M4 20V5M4 20h15',
   model: 'M4 18L20 6',
@@ -2824,7 +2831,7 @@ function detailProps(x: Detail): HTMLElement[] {
   } else if (x.shape === 'region') {
     rows.push(selectField('Fill pattern', [['hatch', 'Diagonal hatch'], ['cross', 'Crosshatch'], ['solid', 'Solid fill']], x.pattern ?? 'hatch', (v) => edit((d) => (d.pattern = v))));
   }
-  const what = { north: 'A north arrow', model: 'A model line', refplane: 'A reference plane', separator: 'A room separation line', line: 'A detail line', region: 'A filled region', mask: 'A masking region', cloud: 'A revision cloud', property: 'A property line around a plot', callout: 'A callout' }[x.shape];
+  const what = { insulation: 'Batt insulation', north: 'A north arrow', model: 'A model line', refplane: 'A reference plane', separator: 'A room separation line', line: 'A detail line', region: 'A filled region', mask: 'A masking region', cloud: 'A revision cloud', property: 'A property line around a plot', callout: 'A callout' }[x.shape];
   const size = x.shape === 'line' ? '' : ` of ${polygonArea(x.points).toFixed(2)} m²`;
   rows.push(note(`${what}${size}. It is drafting on this level's plan: it is not in the 3D view, the schedules or the IFC export. Drag its corners to reshape it.`), deleteButton('Delete'));
   return rows;

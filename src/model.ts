@@ -321,7 +321,7 @@ export interface Topo {
 export interface Detail {
   id: string;
   levelId: string;
-  shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator' | 'model' | 'refplane' | 'north';
+  shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator' | 'model' | 'refplane' | 'north' | 'insulation';
   /** Callouts: the name of the view. */
   name?: string;
   points: Point[];

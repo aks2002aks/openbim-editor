@@ -16,16 +16,16 @@ type WallTool = 'split' | 'trim' | 'align';
 /** Tools that draw a closed boundary. */
 type AreaTool = SlabKind | 'room' | 'extrusion' | 'shaft' | 'beamsystem' | 'topo' | 'dimangular' | DetailTool;
 /** Tools that draft on the plan: a detail line, a filled region, a masking region, a revision cloud. */
-type DetailTool = 'detail' | 'region' | 'mask' | 'cloud' | 'property' | 'separator' | 'callout' | 'model' | 'refplane' | 'north';
+type DetailTool = 'detail' | 'region' | 'mask' | 'cloud' | 'property' | 'separator' | 'callout' | 'model' | 'refplane' | 'north' | 'insulation';
 /** Detail tools that draw an open run of lines, not a boundary. */
-const isOpenDetail = (tool: Tool): boolean => tool === 'detail' || tool === 'separator' || tool === 'model' || tool === 'refplane' || tool === 'north';
+const isOpenDetail = (tool: Tool): boolean => tool === 'detail' || tool === 'separator' || tool === 'model' || tool === 'refplane' || tool === 'north' || tool === 'insulation';
 /** The height the Toposurface tool gives the next point, in metres above the level. */
 export const topoTool = { elevation: 0 };
 /** How the Mirror and Radial array tools act: keep the originals when mirroring; how many round the centre, over what angle. */
 export const modifyTool = { copy: true, count: 6, degrees: 360 };
 /** Spacing of the beams the Beam system tool lays, in metres. */
 export const beamSystem = { spacing: 0.6, trussDepth: 1 };
-const isDetail = (tool: Tool): tool is DetailTool => tool === 'detail' || tool === 'region' || tool === 'mask' || tool === 'cloud' || tool === 'property' || tool === 'separator' || tool === 'callout' || tool === 'model' || tool === 'refplane' || tool === 'north';
+const isDetail = (tool: Tool): tool is DetailTool => tool === 'detail' || tool === 'region' || tool === 'mask' || tool === 'cloud' || tool === 'property' || tool === 'separator' || tool === 'callout' || tool === 'model' || tool === 'refplane' || tool === 'north' || tool === 'insulation';
 export type Tool =
   | 'select' | LineTool | OpeningKind | AreaTool | WallTool
   | 'column' | 'footing' | 'roomauto' | 'spot' | 'coord' | 'radial' | 'text' | 'tag' | 'component' | 'paint';
@@ -1081,7 +1081,7 @@ export class PlanView {
     });
   }
 
-  private detail(shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator' | 'model' | 'refplane' | 'north', points: Point[], style: string, lit: boolean): void {
+  private detail(shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator' | 'model' | 'refplane' | 'north' | 'insulation', points: Point[], style: string, lit: boolean): void {
     const { ctx } = this;
     const screen = points.map((p) => this.toScreen(p.x, p.y));
     const trace = (closed: boolean) => {
@@ -1090,6 +1090,30 @@ export class PlanView {
       if (closed) ctx.closePath();
     };
     ctx.lineWidth = lit ? 2 : 1.25;
+    if (shape === 'insulation') {
+      // Batt insulation: a band of loops along the line, 100 mm wide.
+      ctx.strokeStyle = css(lit ? '--accent' : '--detail');
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1;
+      const half = Math.max(3, 0.05 * this.scale);
+      ctx.beginPath();
+      for (let i = 0; i + 1 < screen.length; i++) {
+        const [[x0, y0], [x1, y1]] = [screen[i], screen[i + 1]];
+        const len = Math.hypot(x1 - x0, y1 - y0) || 1;
+        const [ux, uy] = [(x1 - x0) / len, (y1 - y0) / len];
+        const loops = Math.max(1, Math.round(len / (half * 2)));
+        ctx.moveTo(x0 - uy * half, y0 + ux * half);
+        for (let k = 0; k < loops; k++) {
+          // Each loop swings across the band and back.
+          const side = k % 2 ? 1 : -1;
+          const [mx, my] = [x0 + ux * (len * (k + 0.5)) / loops, y0 + uy * (len * (k + 0.5)) / loops];
+          const [ex, ey] = [x0 + ux * (len * (k + 1)) / loops, y0 + uy * (len * (k + 1)) / loops];
+          ctx.quadraticCurveTo(mx + uy * half * 3 * side, my - ux * half * 3 * side, ex + uy * half * side, ey - ux * half * side);
+        }
+      }
+      ctx.stroke();
+      return;
+    }
     if (shape === 'north') {
       // A north arrow: a circle at its foot, an arrow to its tip, and an N beyond.
       const [[x0, y0], [x1, y1]] = [screen[0], screen[screen.length - 1]];

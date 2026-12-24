@@ -1039,7 +1039,7 @@ impl Element for Shaft {
 impl Detail {
     /// Whether it is an open run of lines, not a closed boundary.
     pub fn open(&self) -> bool {
-        matches!(self.shape.as_str(), "line" | "separator" | "model" | "refplane" | "north")
+        matches!(self.shape.as_str(), "line" | "separator" | "model" | "refplane" | "north" | "insulation")
     }
 }
 impl Element for Detail {
