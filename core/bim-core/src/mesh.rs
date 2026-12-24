@@ -24,6 +24,9 @@ pub struct Item {
     pub color: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transparency: Option<f64>,
+    /// Its material's id, where that material has a picture of its surface.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub material: Option<String>,
     /// Its material's appearance in the realistic style, where it has one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub roughness: Option<f64>,
@@ -274,6 +277,7 @@ impl Builder<'_> {
             role,
             color: material.map(|m| m.color),
             transparency: material.map(|m| m.transparency),
+            material: material.filter(|m| m.texture.is_some()).map(|m| m.id.clone()),
             roughness: material.and_then(|m| m.roughness),
             metalness: material.and_then(|m| m.metalness),
             start,
@@ -483,7 +487,7 @@ pub fn scene(project: &Project) -> Scene {
                 Some(m) => {
                     let count = b.mark() - start;
                     if count > 0 {
-                        b.scene.items.push(Item { kind: Kind::Wall, id: wall.id.clone(), level_id: wall.level_id.clone(), role: "wall", color: Some(m.color), transparency: Some(m.transparency), roughness: None, metalness: None, start, count });
+                        b.scene.items.push(Item { kind: Kind::Wall, id: wall.id.clone(), level_id: wall.level_id.clone(), role: "wall", color: Some(m.color), transparency: Some(m.transparency), material: None, roughness: None, metalness: None, start, count });
                     }
                 }
                 None => b.item(start, Kind::Wall, &wall.id, &wall.level_id, "wall", true),

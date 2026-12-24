@@ -36,6 +36,7 @@ fn material(id: &str, name: &str, category: &str, color: u32, cut: &str, density
         // Metals shine; everything else is matt unless it is told otherwise.
         roughness: if category == "Metal" { Some(0.35) } else if category == "Glass" || category == "Stone" || category == "Ceramic" { Some(0.25) } else { None },
         metalness: if category == "Metal" { Some(0.9) } else { None },
+        texture: None,
     }
 }
 
@@ -141,6 +142,10 @@ pub const FAMILIES: &[Family] = &[
     fam("damper", "Damper", "Duct accessories", 0.4, 0.2, 2.5, "aluminium"),
     fam("fan", "Extract fan", "Mechanical equipment", 0.5, 0.5, 2.6, "steel"),
     // Site.
+    fam("site-bench", "Bench", "Site", 1.8, 0.5, 0.45, "hardwood"),
+    fam("lamp", "Lamp post", "Site", 0.15, 0.15, 4.0, "steel"),
+    fam("bollard", "Bollard", "Site", 0.15, 0.15, 0.9, "steel"),
+    fam("bikes", "Cycle stand", "Site", 0.8, 0.05, 0.8, "steel"),
     fam("tree", "Tree", "Planting", 3.0, 3.0, 5.0, "softwood"),
     fam("car", "Car", "Site", 1.8, 4.4, 1.5, "steel"),
     fam("parking", "Parking space", "Parking", 2.5, 5.0, 0.02, "screed"),

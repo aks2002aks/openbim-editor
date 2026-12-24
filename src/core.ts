@@ -87,6 +87,8 @@ export interface SceneItem {
   transparency?: number;
   roughness?: number;
   metalness?: number;
+  /** Its material's id, where that material has a picture of its surface. */
+  material?: string;
   /** Its first vertex in `positions`, and how many it has. */
   start: number;
   count: number;

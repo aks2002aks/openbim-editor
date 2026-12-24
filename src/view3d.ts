@@ -32,8 +32,10 @@ export class View3D {
   private wallMaterial = new THREE.MeshStandardMaterial({ color: 0xd9d4cb, roughness: 0.9 });
   /** One drawing material per colour and transparency a project material uses. */
   private shades = new Map<string, THREE.Material>();
-  private shade(m: { color: number; transparency: number; roughness?: number; metalness?: number }): THREE.Material {
-    const key = `${m.color}:${m.transparency}:${m.roughness ?? ''}:${m.metalness ?? ''}`;
+  private shade(m: { color: number; transparency: number; roughness?: number; metalness?: number; texture?: string }): THREE.Material {
+    // A material with a picture of its surface is known by its id and the picture, so that a new picture makes a new shade.
+    const picture = m.texture ? this.store.project.materials.find((x) => x.id === m.texture)?.texture : undefined;
+    const key = `${m.color}:${m.transparency}:${m.roughness ?? ''}:${m.metalness ?? ''}:${picture ? `${m.texture}:${picture.length}:${picture.slice(-24)}` : ''}`;
     let made = this.shades.get(key);
     if (!made) {
       made = new THREE.MeshStandardMaterial({
@@ -44,6 +46,14 @@ export class View3D {
         opacity: 1 - Math.min(m.transparency, 95) / 100,
         side: THREE.DoubleSide,
       });
+      if (picture) {
+        // Laid a metre of picture to a metre of surface, repeating.
+        const map = new THREE.TextureLoader().load(picture, () => (this.dirty = true));
+        map.wrapS = map.wrapT = THREE.RepeatWrapping;
+        map.colorSpace = THREE.SRGBColorSpace;
+        (made as THREE.MeshStandardMaterial).map = map;
+        (made as THREE.MeshStandardMaterial).color.setHex(0xffffff);
+      }
       this.shades.set(key, made);
     }
     return made;
@@ -121,26 +131,41 @@ export class View3D {
   private fillCut(plane: THREE.Plane | null): void {
     for (const child of [...this.caps.children]) {
       this.caps.remove(child);
-      if (child.userData.own) (child as THREE.Mesh).geometry.dispose();
+      if (child.userData.own) {
+        (child as THREE.Mesh).geometry.dispose();
+        ((child as THREE.Mesh).material as THREE.Material).dispose();
+      }
     }
     if (!plane) return;
+    const solids: THREE.Mesh[] = [];
     this.group.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       // Only a closed solid has an inside to fill; an open surface, such as a pitched roof, has none.
-      if (!mesh.isMesh || !mesh.userData.closed) return;
+      if (mesh.isMesh && mesh.userData.closed) solids.push(mesh);
+    });
+    // Each solid is counted and filled by itself, in a darker shade of its own material, so that a wall, a
+    // floor and a column read apart where they are cut. A very large model is filled in one shade instead.
+    const each = solids.length <= 600;
+    const sheetOn = (order: number, colour: number) => {
+      const material = this.capMaterial.clone();
+      material.color.setHex(colour).multiplyScalar(0.55);
+      const sheet = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), material);
+      sheet.userData.own = true;
+      // Just beyond the cut, so that the cut does not take the sheet with it.
+      sheet.position.copy(plane.normal).multiplyScalar(-plane.constant + 0.002);
+      sheet.lookAt(sheet.position.clone().add(plane.normal));
+      sheet.renderOrder = order;
+      sheet.onAfterRender = (renderer) => renderer.clearStencil();
+      this.caps.add(sheet);
+    };
+    solids.forEach((mesh, i) => {
       const back = new THREE.Mesh(mesh.geometry, this.stencilBack);
       const front = new THREE.Mesh(mesh.geometry, this.stencilFront);
-      back.renderOrder = front.renderOrder = 1;
+      back.renderOrder = front.renderOrder = each ? 1 + i * 2 : 1;
       this.caps.add(back, front);
+      if (each) sheetOn(2 + i * 2, (mesh.userData.colour as number | undefined) ?? 0x6b7480);
     });
-    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), this.capMaterial);
-    sheet.userData.own = true;
-    // Just beyond the cut, so that the cut does not take the sheet with it.
-    sheet.position.copy(plane.normal).multiplyScalar(-plane.constant + 0.002);
-    sheet.lookAt(sheet.position.clone().add(plane.normal));
-    sheet.renderOrder = 2;
-    sheet.onAfterRender = (renderer) => renderer.clearStencil();
-    this.caps.add(sheet);
+    if (!each) sheetOn(2, 0x6b7480);
   }
 
   private stencilBack = stencilMaterial(THREE.BackSide, THREE.IncrementWrapStencilOp);
@@ -340,11 +365,23 @@ export class View3D {
           : this.view.colourOf(item.id) && !this.exporting
             ? this.shade({ color: parseInt(this.view.colourOf(item.id)!.slice(1), 16), transparency: 0 })
           : item.color !== undefined
-            ? this.shade({ color: item.color, transparency: item.transparency ?? 0, roughness: item.roughness, metalness: item.metalness })
+            ? this.shade({ color: item.color, transparency: item.transparency ?? 0, roughness: item.roughness, metalness: item.metalness, texture: item.material })
             : roles[item.role];
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.BufferAttribute(positions.slice(item.start * 3, (item.start + item.count) * 3), 3));
       geometry.computeVertexNormals();
+      if ((material as THREE.MeshStandardMaterial).map) {
+        // Where the picture falls on each face: by the metre, across whichever way the face looks.
+        const [at, normal] = [geometry.getAttribute('position'), geometry.getAttribute('normal')];
+        const uv = new Float32Array(at.count * 2);
+        for (let v = 0; v < at.count; v++) {
+          const [nx, ny, nz] = [Math.abs(normal.getX(v)), Math.abs(normal.getY(v)), Math.abs(normal.getZ(v))];
+          const [x, y, z] = [at.getX(v), at.getY(v), at.getZ(v)];
+          const [u, w] = ny >= nx && ny >= nz ? [x, z] : nx >= nz ? [z, y] : [x, y];
+          uv.set([u, w], v * 2);
+        }
+        geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      }
       const mesh = new THREE.Mesh(geometry, material);
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.userData.sel = { kind: item.kind, id: item.id };
@@ -358,6 +395,8 @@ export class View3D {
         mesh.add(edges);
       }
       mesh.userData.closed = isClosed(geometry.getAttribute('position').array as Float32Array);
+      // Its colour as shaded, for the fill where a section cuts it.
+      mesh.userData.colour = (material as THREE.MeshStandardMaterial).color?.getHex?.();
       this.group.add(mesh);
     }
     if (!this.exporting && this.style !== 'shaded' && this.style !== 'realistic') this.applyStyle();

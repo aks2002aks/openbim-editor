@@ -412,6 +412,27 @@ mod tests {
     }
 
     #[test]
+    fn rolled_sections_are_exported_as_their_own_shapes() {
+        let beam = |section: &str| {
+            let data = if section.is_empty() { String::new() } else { format!(r#","data":{{"m":{{"section":"{section}"}}}}"#) };
+            exported(&format!(
+                r#"{{"version":1,"name":"t","levels":[{{"id":"l","name":"G","elevation":0,"height":3}}],
+                "members":[{{"id":"m","levelId":"l","role":"beam","ax":0,"ay":0,"bx":5,"by":0,"width":0.2,"depth":0.4,"offset":2.8}}]{data}}}"#
+            ))
+        };
+        let size = |s: &Shapes, k: usize| s.positions.chunks_exact(3).map(|p| p[k]).fold(f32::MIN, f32::max) - s.positions.chunks_exact(3).map(|p| p[k]).fold(f32::MAX, f32::min);
+        let solid = volume_and_top(&beam("")).0;
+        assert!((solid - 5.0 * 0.2 * 0.4).abs() < 1e-3);
+        for section in ["i", "channel", "tube"] {
+            let shape = beam(section);
+            // The same length, width and depth, in the same place, with far less steel in it.
+            assert!((size(&shape, 0) - 5.0).abs() < 1e-3 && (size(&shape, 1) - 0.2).abs() < 1e-3 && (size(&shape, 2) - 0.4).abs() < 1e-3, "{section}: {} {} {}", size(&shape, 0), size(&shape, 1), size(&shape, 2));
+            let (volume, top) = volume_and_top(&shape);
+            assert!(volume < solid * 0.5 && volume > solid * 0.05 && (top - 3.0).abs() < 1e-3, "{section}: {volume} {top}");
+        }
+    }
+
+    #[test]
     fn what_is_not_an_ifc_file_is_refused() {
         assert!(read_ifc("hello").is_err());
     }

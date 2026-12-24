@@ -93,8 +93,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Structural column | done | the same element as the architectural column; can be turned to any angle; base plate, load and reinforcement |
-| Beam | partial | rectangular, rolled I, channel or tube section hung from the top of the level; beam systems; braces; trusses from a line; rolled sections are in 3D only, the IFC export writes a rectangle |
-| Structural wall and floor | partial | structural usage on walls; a floor can be marked structural, shown in its schedule and in the IFC export; walls and floors are the architectural elements, not separate structural ones |
+| Beam | done | rectangular, rolled I, channel or tube section hung from the top of the level, in 3D and in the IFC export as its own profile; beam systems; braces; trusses from a line |
+| Structural wall and floor | done | structural usage on walls; a floor can be marked structural, shown in its schedule and in the IFC export |
 | Foundation: isolated | done | pad footings, strip foundations under walls and slab foundations (the pad element, exported as a base slab) |
 | Rebar, area and path reinforcement, fabric | partial | main bars and links on columns, beams and wall foundations, and mesh in floors and slab foundations, drawn in 3D; a schedule with steel weight; no path reinforcement |
 | Analytical model, loads, boundary conditions | partial | line loads on beams and axial loads on columns; each beam checked as a simply supported span (moment, shear, deflection against span/250); no frame analysis or supports |
@@ -111,7 +111,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 
 | Feature | Status | Notes |
 |---|---|---|
-| Ducts | partial | straight rectangular runs at a height, with fittings (elbow, tee, cross) where runs meet; diffuser, damper, fan and air handling unit families; no transitions or flexible duct |
+| Ducts | partial | straight rectangular runs at a height, with fittings (elbow, tee, cross, and a transition where sizes change) where runs meet; diffuser, damper, fan and air handling unit families; no flexible duct |
 | Pipes | done | straight round runs with a slope, with fittings where runs meet; plumbing fixtures, valve and pump families as components; pressure lost along a system's runs and at its fittings |
 | Cable trays, conduits, electrical equipment, devices, lighting | done | straight cable trays and conduits with fittings where they meet; panelboard, socket, switch and light families; circuits through Systems |
 | Systems, circuits, panel schedules, sizing and analysis | partial | named systems with elements assigned in Properties; flow shared among the terminals of a network and each run sized for what it feeds; pressure lost along the runs and at the fittings; circuit load, current, breaker and cable; no index-run or balancing calculation |
@@ -151,8 +151,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Floor plan per level | done | |
 | 3D view (perspective orbit) | done | |
 | Elevations (north, south, east, west) and top view | partial | camera views of the 3D model, placed on sheets as hidden-line drawings; text, dimensions and spot elevations can be drawn on the four elevations, catching on the model's corners, and show on sheets; an annotation does not move when the model does |
-| Visual styles | partial | shaded, realistic (soft sun shadows and a lit sky), shaded with edges, hidden line, wireframe; no ray tracing or material textures |
-| Section | partial | a line in plan gives a cut, flat view of the model with its cut faces filled, which can be placed on a sheet; text, dimensions and spot elevations can be drawn on it, catching on the model's and the cut's corners; one fill for every material |
+| Visual styles | partial | shaded, realistic (soft sun shadows, a lit sky, and materials' own roughness, metal and surface pictures), shaded with edges, hidden line, wireframe; no ray tracing |
+| Section | done | a line in plan gives a cut, flat view of the model, each cut element filled in a shade of its own material; it can be placed on a sheet and annotated with text, dimensions and spot elevations |
 | Callout, drafting view, legend | partial | callouts framed on a plan and shown enlarged on a sheet; a legend view of materials, line types and colour fill; no drafting views |
 | Reflected ceiling plan, structural plan, area plan | partial | plan kinds (floor, reflected ceiling, structural, services, area) as category presets; a plan can be kept as a named view in the project, listed under Floor Plans, with its level, kind, detail, cut height and what it shows; one plan window shows them in turn |
 | Camera and walkthrough | done | a walkthrough view at eye height, walked with the keyboard; saved cameras (per browser), a path that glides through them in turn, and that walk saved as a video |
@@ -189,7 +189,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 |---|---|---|
 | Conceptual mass, mass floors, model by face | partial | an extrusion as a mass, with its mass floors and gross floor area; floors and walls made from the mass on every level it passes; no free-form masses, roofs or curtain systems by face |
 | Toposolid / toposurface, building pad, property line | partial | toposurface from points with heights (plan with contour lines, 3D, IFC), building pad that cuts the ground in 3D and in the IFC export, property line; no grading or subregions |
-| Site and parking components | partial | tree, car and parking space families; no site-specific tools |
+| Site and parking components | done | tree, car, parking space, bench, lamp post, bollard and cycle stand families, beside the toposurface, building pad and property line tools |
 
 ## Collaborate, Analyze, Manage, Add-ins
 
@@ -198,7 +198,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Worksharing, sync with central, coordination review | done | create, open and synchronise with central; element-by-element merge, first to synchronise wins a conflict; what came in from others is named and selected; a notice when someone else synchronises; an optional server password |
 | Clash detection | done | Interference check between two groups on the elements' real shapes (one passing through the other, or lying inside it; touching is not reported), with a tolerance you set; click a result to select the pair, or save the list as a CSV report |
 | Energy, daylight, heating and cooling loads, carbon | partial | a steady-state heat-loss estimate (fabric and ventilation); a peak cooling load with sun through the windows by the way they face and internal gains; an average daylight factor for each room; embodied carbon of walls and slabs from typical figures; estimates by rule of thumb, not an hourly simulation |
-| Material Browser | partial | project materials with Identity, Graphics, Physical and Thermal properties, and roughness and metal for the realistic style; search, categories, new, duplicate, delete; a material library saved to a file and loaded into other projects; no image textures |
+| Material Browser | done | project materials with Identity, Graphics, Physical and Thermal properties, roughness and metal, and a picture of the surface laid by the metre in 3D; search, categories, new, duplicate, delete; a material library saved to a file and loaded into other projects |
 | Paint | partial | paints whole elements, not single faces |
 | Material take-off | done | Materials schedule: volume, mass and cost of every material in walls, slabs and roofs (layer by layer), columns, beams, braces and footings |
 | Project parameters, shared parameters, project units | done | project parameters (text, number, yes/no) by category, edited in Properties and listed in a schedule; saved to a file and loaded into other projects, each with an id of its own that stays the same across them |

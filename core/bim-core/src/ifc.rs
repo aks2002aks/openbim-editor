@@ -540,8 +540,29 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             // A box along its run at its height. A sloped pipe is exported level, at its starting height.
             let frame = w.axis(m.ax, -m.ay, m.offset - m.depth / 2.0, (m.bx - m.ax) / length, -(m.by - m.ay) / length);
             let member_placement = w.placement(Some(&storey_placement), &frame);
-            let profile = w.rectangle(length / 2.0, 0.0, length, m.width);
-            let solid = w.extrude(&profile, m.depth, None);
+            // A rolled section is its own profile pushed along the run; anything else is a box on its run.
+            let section = project.data.get(&m.id).and_then(|d| d.get("section")).and_then(|v| v.as_str()).filter(|_| matches!(m.role.as_str(), "beam" | "brace"));
+            let solid = match section {
+                Some(kind) => {
+                    let (flange, web) = ((m.depth / 12.0).max(0.008), (m.width / 14.0).max(0.006));
+                    let origin = w.point(&[0.0, 0.0]);
+                    let across = w.add(format!("IFCAXIS2PLACEMENT2D({origin},$)"));
+                    let profile = match kind {
+                        "i" => w.add(format!("IFCISHAPEPROFILEDEF(.AREA.,$,{across},{},{},{},{},$,$,$)", num(m.width), num(m.depth), num(web), num(flange))),
+                        "channel" => w.add(format!("IFCUSHAPEPROFILEDEF(.AREA.,$,{across},{},{},{},{},$,$,$)", num(m.depth), num(m.width), num(web), num(flange))),
+                        _ => w.add(format!("IFCRECTANGLEHOLLOWPROFILEDEF(.AREA.,$,{across},{},{},{},$,$)", num(m.width), num(m.depth), num(web))),
+                    };
+                    // The profile stands across the run, its middle at the run's centre line, and is pushed along it.
+                    let at = w.point(&[0.0, 0.0, m.depth / 2.0]);
+                    let (along, side) = (w.direction(&[1.0, 0.0, 0.0]), w.direction(&[0.0, 1.0, 0.0]));
+                    let stand = w.add(format!("IFCAXIS2PLACEMENT3D({at},{along},{side})"));
+                    w.extrude(&profile, length, Some(&stand))
+                }
+                None => {
+                    let profile = w.rectangle(length / 2.0, 0.0, length, m.width);
+                    w.extrude(&profile, m.depth, None)
+                }
+            };
             let member_shape = w.shape(&[solid], "SweptSolid");
             let name = text(&project.label(&crate::model::Sel::new(crate::model::Kind::Member, &m.id)).unwrap_or_default());
             let (entity, kind) = match m.role.as_str() {

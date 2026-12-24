@@ -35,6 +35,8 @@ export interface Material {
   /** Appearance in the realistic style: 0 smooth to 1 matt, and 0 to 1 metallic. */
   roughness?: number;
   metalness?: number;
+  /** A picture of its surface for the 3D view, as a data URL: a metre of picture to a metre of surface. */
+  texture?: string;
 }
 
 /** One layer of a compound wall or floor, listed from the exterior (or top) inward. */

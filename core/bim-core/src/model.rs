@@ -805,6 +805,9 @@ pub struct Material {
     pub roughness: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metalness: Option<f64>,
+    /// A picture of its surface for the realistic style, as a data URL; a metre of the picture covers a metre of surface.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub texture: Option<String>,
 }
 
 /// One layer of a compound wall or floor, listed from the exterior (or top) inward.
@@ -1553,6 +1556,8 @@ impl Project {
                 level_id: first.level_id.clone(),
                 role: first.role.clone(),
                 kind: match here.len() {
+                    // Two runs in line of different sizes meet in a transition.
+                    2 if straight && ((ends[here[0]].3.width - ends[here[1]].3.width).abs() > 0.005 || (ends[here[0]].3.depth - ends[here[1]].3.depth).abs() > 0.005) => "transition",
                     2 if straight => "coupling",
                     2 => "elbow",
                     3 => "tee",

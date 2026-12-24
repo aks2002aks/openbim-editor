@@ -247,6 +247,25 @@ export function openMaterialBrowser(store: Store, say: Say, startAt?: string): v
         field('Transparency (%)', number('transparency', 0, 100, '5')),
         field('Surface pattern', select(PATTERNS, m.surfacePattern, (v) => change((x) => (x.surfacePattern = v as Material['surfacePattern'])))),
         field('Cut pattern', select(PATTERNS, m.cutPattern, (v) => change((x) => (x.cutPattern = v as Material['cutPattern'])))),
+        (() => {
+          // A picture of the surface: a small image, laid by the metre on everything of this material in 3D.
+          const pick = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
+          const choose = el('button', { textContent: m.texture ? 'Change picture' : 'Choose a picture', title: 'An image of the surface, up to 400 KB; a metre of it covers a metre of surface' });
+          choose.addEventListener('click', () => pick.click());
+          const clear = el('button', { textContent: 'Remove', disabled: !m.texture });
+          clear.addEventListener('click', () => change((x) => delete x.texture));
+          pick.addEventListener('change', () => {
+            const file = pick.files?.[0];
+            if (!file) return;
+            if (file.size > 400_000) return say('That picture is over 400 KB: it is kept inside the project file, so use a smaller one.', true);
+            const reader = new FileReader();
+            reader.onload = () => change((x) => (x.texture = String(reader.result)));
+            reader.readAsDataURL(file);
+          });
+          const row = el('div', { class: 'row' }, choose, clear, pick);
+          if (m.texture) row.prepend(el('img', { src: m.texture, alt: 'Surface picture', width: 32, height: 32 }));
+          return field('Surface picture', row);
+        })(),
         field('Roughness (0 smooth to 1 matt)', number('roughness', 0, 1, '0.05')),
         field('Metal (0 to 1)', number('metalness', 0, 1, '0.05')),
         el('p', { class: 'note', textContent: 'The cut pattern hatches walls in plan. The colour and transparency shade the 3D view; roughness and metal set how it takes the light, best seen in the Realistic style.' }),
