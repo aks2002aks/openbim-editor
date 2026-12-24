@@ -3491,7 +3491,7 @@ function renderProps(): void {
     const sel = store.selection;
     const data = store.project.data?.[sel.id] ?? {};
     const item = findElement(store.project, sel) as { role?: string; family?: string } | undefined;
-    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params' | 'paintExterior' | 'paintInterior' | 'pathSweep' | 'reveal' | 'copeA' | 'copeB' | 'wrap' | 'join', value: unknown) => {
+    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params' | 'paintExterior' | 'paintInterior' | 'pathSweep' | 'reveal' | 'copeA' | 'copeB' | 'wrap' | 'join' | 'dormer', value: unknown) => {
       try {
         store.setData(key, value);
       } catch (err) {
@@ -4032,6 +4032,9 @@ function shaftProps(x: Shaft): HTMLElement[] {
   const edit = editor('shaft', x.id);
   return [
     checkField('Through the levels above', x.through, (v) => edit((s) => (s.through = v))),
+    // Over an opening in a pitched roof: walls round it, a flat roof on them and a window to the front.
+    checkField('A dormer over it, where it cuts a pitched roof', store.project.data?.[x.id]?.dormer !== undefined, (v) => store.setData('dormer', v ? 1.4 : null)),
+    ...(store.project.data?.[x.id]?.dormer !== undefined ? [mmField('Dormer: height above the roof at its front', store.project.data[x.id].dormer!, 300, (v) => store.setData('dormer', Math.min(v, 6)))] : []),
     note(`Opening of ${polygonArea(x.points).toFixed(2)} m². It cuts every floor, ceiling and flat roof it lies wholly inside, on this level${x.through ? ' and those above' : ''}. Drag its corners to reshape it.`),
     deleteButton('Delete shaft'),
   ];

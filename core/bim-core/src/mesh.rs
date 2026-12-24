@@ -705,6 +705,60 @@ pub fn scene(project: &Project) -> Scene {
         }
     }
 
+    // A dormer over an opening in a pitched roof: walls standing on the roof round the opening up to a level
+    // top, a flat roof over them, and a window in the side where the main roof is lowest.
+    for shaft in &p.shafts {
+        let Some(rise) = p.data.get(&shaft.id).and_then(|d| d.get("dormer")).and_then(|v| v.as_f64()).filter(|h| *h > 0.1) else { continue };
+        let Some(level) = p.level(&shaft.level_id) else { continue };
+        let Some(roof) = p.slabs.iter().find(|s| s.level_id == shaft.level_id && p.roof_holes(s).iter().any(|hole| hole == &shaft.points)) else { continue };
+        let faces = roof_faces(roof);
+        let base = level.elevation + level.height;
+        let n = shaft.points.len();
+        let foot: Vec<f64> = shaft.points.iter().map(|q| base + roof_height(&faces, *q).unwrap_or(0.0)).collect();
+        let top = foot.iter().copied().fold(f64::MAX, f64::min) + rise;
+        let (cx, cy) = (shaft.points.iter().map(|q| q.x).sum::<f64>() / n as f64, shaft.points.iter().map(|q| q.y).sum::<f64>() / n as f64);
+        // A point of the outline moved in toward the middle by a wall's thickness.
+        let inner = |q: Point| {
+            let d = q.distance(Point::new(cx, cy)).max(1e-9);
+            Point::new(q.x + (cx - q.x) / d * 0.1, q.y + (cy - q.y) / d * 0.1)
+        };
+        let both = |b: &mut Builder, c: [[f64; 3]; 4]| {
+            b.quad(c[0], c[1], c[2], c[3]);
+            b.quad(c[3], c[2], c[1], c[0]);
+        };
+        let start = b.mark();
+        let mut front = (f64::MAX, 0);
+        for i in 0..n {
+            let j = (i + 1) % n;
+            let (a, z, ya, yz) = (shaft.points[i], shaft.points[j], foot[i], foot[j]);
+            if ya + yz < front.0 {
+                front = (ya + yz, i);
+            }
+            // Where the main roof is already as high as the dormer's top, there is no wall: it dies into the roof.
+            if ya >= top - 1e-6 && yz >= top - 1e-6 {
+                continue;
+            }
+            let (a2, z2) = (inner(a), inner(z));
+            let (ya, yz) = (ya.min(top), yz.min(top));
+            both(&mut b, [[a.x, ya, a.y], [z.x, yz, z.y], [z.x, top, z.y], [a.x, top, a.y]]);
+            both(&mut b, [[a2.x, ya, a2.y], [z2.x, yz, z2.y], [z2.x, top, z2.y], [a2.x, top, a2.y]]);
+        }
+        b.item(start, Kind::Shaft, &shaft.id, &shaft.level_id, "wall", false);
+        let start = b.mark();
+        b.prism(&offset_polygon(&shaft.points, 0.15), top, top + 0.1);
+        b.item(start, Kind::Shaft, &shaft.id, &shaft.level_id, "roof", false);
+        // The window: in the middle of the front, clear of the roof below and the dormer's roof above.
+        let (i, j) = (front.1, (front.1 + 1) % n);
+        let (a, z) = (shaft.points[i], shaft.points[j]);
+        let sill = foot[i].max(foot[j]) + 0.2;
+        if top - sill > 0.3 {
+            let at = |t: f64, y: f64| [a.x + (z.x - a.x) * t, y, a.y + (z.y - a.y) * t];
+            let start = b.mark();
+            both(&mut b, [at(0.15, sill), at(0.85, sill), at(0.85, top - 0.1), at(0.15, top - 0.1)]);
+            b.item(start, Kind::Shaft, &shaft.id, &shaft.level_id, "glass", false);
+        }
+    }
+
     for t in &p.topos {
         let Some(level) = p.level(&t.level_id) else { continue };
         let start = b.mark();
@@ -1443,6 +1497,24 @@ mod tests {
         assert!((span(&of("r")[0], 1).1 - (1.0 + 1.0 + 1.5)).abs() < 0.02, "{:?}", span(&of("r")[0], 1));
         // A channel is three plates, a tube four.
         assert_eq!((of("c")[0].len() / 108, of("t")[0].len() / 108), (3, 4));
+    }
+
+    #[test]
+    fn a_dormer_stands_over_an_opening_in_a_pitched_roof() {
+        let s = build(&format!(
+            r#"{{{LEVEL},"slabs":[{{"id":"r","levelId":"l","kind":"roof","points":[{{"x":0,"y":0}},{{"x":8,"y":0}},{{"x":8,"y":6}},{{"x":0,"y":6}}],"thickness":0.2,"pitch":30,"shape":"gable"}}],
+            "shafts":[{{"id":"d","levelId":"l","points":[{{"x":3,"y":0.5}},{{"x":5,"y":0.5}},{{"x":5,"y":2}},{{"x":3,"y":2}}],"through":false}}],"data":{{"d":{{"dormer":1.4}}}}}}"#
+        ));
+        let roles: Vec<&str> = s.items.iter().filter(|i| i.id == "d").map(|i| i.role).collect();
+        assert_eq!(roles, ["wall", "roof", "glass"]);
+        // Its flat roof is level, 100 thick, and above every wall; its walls start on the main roof, not below it.
+        let heights = |role: &str| {
+            let i = s.items.iter().find(|i| i.id == "d" && i.role == role).unwrap();
+            s.positions[i.start as usize * 3..(i.start + i.count) as usize * 3].chunks_exact(3).map(|v| v[1]).fold((f32::MAX, f32::MIN), |(lo, hi), y| (lo.min(y), hi.max(y)))
+        };
+        let (lid, walls) = (heights("roof"), heights("wall"));
+        assert!((lid.1 - lid.0 - 0.1).abs() < 1e-5 && (walls.1 - lid.0).abs() < 1e-5, "{lid:?} {walls:?}");
+        assert!((walls.1 - walls.0 - 1.4).abs() < 1e-4, "it rises 1.4 above the roof at its lowest corner: {walls:?}");
     }
 
     #[test]
