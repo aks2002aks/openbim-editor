@@ -821,6 +821,9 @@ impl AssemblyType {
 pub struct Phase {
     pub id: String,
     pub name: String,
+    /// A design option's set: the options of one set are alternatives to each other, and one of each set shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set: Option<String>,
 }
 
 /// When an element is built and, if ever, taken down. Absent means the first phase and never.
@@ -834,8 +837,8 @@ pub struct Phasing {
 
 pub fn default_phases() -> Vec<Phase> {
     vec![
-        Phase { id: "existing".into(), name: "Existing".into() },
-        Phase { id: "new".into(), name: "New construction".into() },
+        Phase { id: "existing".into(), name: "Existing".into(), set: None },
+        Phase { id: "new".into(), name: "New construction".into(), set: None },
     ]
 }
 

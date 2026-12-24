@@ -71,6 +71,8 @@ export interface Wall {
 export interface Phase {
   id: string;
   name: string;
+  /** A design option's set: the options of one set are alternatives to each other. */
+  set?: string;
 }
 
 export type OpeningKind = 'door' | 'window';

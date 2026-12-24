@@ -94,8 +94,33 @@ export class ViewSettings {
   inOtherOption(p: Project, id: string): boolean {
     const own = p.optionOf?.[id];
     if (!own || !p.options?.length) return false;
-    const shown = p.options.some((o) => o.id === this.option) ? this.option : p.options[0].id;
-    return own !== shown;
+    return own !== this.shownOption(p, p.options.find((o) => o.id === own)?.set ?? '');
+  }
+
+  /** The option shown for each named set of options; the options in no set go by `option`. */
+  optionBySet = new Map<string, string>();
+
+  /** The option of a set that the views show: the one chosen, or the set's first. */
+  shownOption(p: Project, set: string): string {
+    const inSet = (p.options ?? []).filter((o) => (o.set ?? '') === set);
+    const chosen = set ? this.optionBySet.get(set) : this.option;
+    return inSet.some((o) => o.id === chosen) ? chosen! : (inSet[0]?.id ?? '');
+  }
+
+  /** How a phase's view shows work that was there before it, and work it takes down. */
+  phaseShow: { existing: 'grey' | 'normal' | 'hide'; demolished: 'red' | 'hide' } = { existing: 'grey', demolished: 'red' };
+
+  /** Each element's status as this view shows it, from its status at the phase. */
+  shownStatuses<T extends Record<string, 'existing' | 'demolished' | 'hidden'>>(statuses: T): Record<string, 'existing' | 'demolished' | 'hidden'> {
+    const out: Record<string, 'existing' | 'demolished' | 'hidden'> = {};
+    for (const [id, status] of Object.entries(statuses)) {
+      if (status === 'existing') {
+        if (this.phaseShow.existing === 'grey') out[id] = 'existing';
+        else if (this.phaseShow.existing === 'hide') out[id] = 'hidden';
+      } else if (status === 'demolished') out[id] = this.phaseShow.demolished === 'hide' ? 'hidden' : 'demolished';
+      else out[id] = status;
+    }
+    return out;
   }
 
   /** The phase the views look at, or '' to show everything as it is. */

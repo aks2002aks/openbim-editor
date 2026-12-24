@@ -1,8 +1,8 @@
 /**
- * Reading a point cloud from a scan, to show it as a reference: text files of points (.xyz, .pts, .txt, .csv)
- * and text .ply files. The file is read by the Rust core.
+ * Reading a point cloud from a scan, to show it as a reference: text files of points (.xyz, .pts, .txt, .csv),
+ * text and binary .ply files, and uncompressed .las files. The file is read by the Rust core.
  */
-import { readPointCloud } from './core';
+import { readCloudBytes } from './core';
 
 /** The most points kept: a larger scan is thinned evenly, so that the view stays quick. */
 export const MOST_POINTS = 1_500_000;
@@ -15,5 +15,5 @@ export interface Cloud {
 }
 
 export function readCloud(bytes: Uint8Array): Cloud {
-  return readPointCloud(new TextDecoder().decode(bytes), MOST_POINTS);
+  return readCloudBytes(bytes, MOST_POINTS);
 }

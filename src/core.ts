@@ -181,6 +181,12 @@ export function solidsClash(a: Float32Array, b: Float32Array, clear: number): bo
   return wasm.solidsClash(a, b, clear);
 }
 
+/** Read a scan from its file's bytes: text points, a text or binary PLY, or a LAS file. */
+export function readCloudBytes(bytes: Uint8Array, most: number): { points: Float32Array; inFile: number; origin: [number, number, number] } {
+  const out = wasm.readCloud(bytes, most);
+  return { points: out.subarray(4), inFile: out[0], origin: [out[1], out[2], out[3]] };
+}
+
 /** Read a scan's points: at most `most` of them, six numbers each (x, y, z with z up, then red, green, blue or -1s). */
 export function readPointCloud(text: string, most: number): { points: Float32Array; inFile: number; origin: [number, number, number] } {
   const out = wasm.readPoints(text, most);

@@ -318,7 +318,7 @@ export class PlanView {
     // What the view is not showing cannot be picked in it.
     if (!found || this.view.isHidden(found.id) || this.view.inOtherOption(this.store.project, found.id)) return null;
     if (this.view.planHidden.has(selectionCategory(this.store.project, found))) return null;
-    if (this.view.phase && this.store.phaseStatuses(this.view.phase)[found.id] === 'hidden') return null;
+    if (this.view.phase && this.view.shownStatuses(this.store.phaseStatuses(this.view.phase))[found.id] === 'hidden') return null;
     return found;
   }
 
@@ -668,7 +668,7 @@ export class PlanView {
     const selected = new Set(this.paper ? [] : this.store.allSelected.map((x) => x.id));
     if (this.first) selected.add(this.first.wallId);
     // On a sheet everything prints as built; on screen the view's phase greys what is existing and reddens what is coming down.
-    const statuses = this.view.phase ? this.store.phaseStatuses(this.view.phase) : {};
+    const statuses = this.view.phase ? this.view.shownStatuses(this.store.phaseStatuses(this.view.phase)) : {};
     // A cropped view shows only what is inside its frame.
     const crop = this.paper ? null : this.cropBox();
     if (crop) {

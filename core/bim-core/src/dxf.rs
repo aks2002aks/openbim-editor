@@ -1,7 +1,7 @@
 //! Reading the line work of a DXF drawing, to show it under the plan.
 //!
-//! Lines, polylines, circles and arcs in model space are read; blocks, text,
-//! hatches and splines are not. A DXF file is pairs of lines: a group code,
+//! Lines, polylines, circles and arcs in model space are read, and so are the
+//! blocks placed in it (one deep); text, hatches and splines are not. A DXF file is pairs of lines: a group code,
 //! then its value.
 
 /// The lines of a drawing in plan: four numbers a segment (x1, y1, x2, y2), in
@@ -42,8 +42,6 @@ pub fn read_dxf(text: &str) -> Result<Drawing, String> {
         .map_or(0.001, |&(_, value)| unit(value.parse().unwrap_or(0)));
 
     let mut out = Drawing { segments: vec![], entities: 0 };
-    // The drawing's y runs up; the plan's runs down.
-    let mut segment = |a: (f64, f64), b: (f64, f64)| out.segments.extend([a.0 * scale, -a.1 * scale, b.0 * scale, -b.1 * scale]);
     let path = |points: &[(f64, f64)], closed: bool, segment: &mut dyn FnMut((f64, f64), (f64, f64))| {
         for w in points.windows(2) {
             segment(w[0], w[1]);
@@ -68,59 +66,99 @@ pub fn read_dxf(text: &str) -> Result<Drawing, String> {
             .collect()
     };
 
-    let start = pairs.iter().enumerate().position(|(i, &(code, value))| code == 2 && value == "ENTITIES" && i > 0 && pairs[i - 1].1 == "SECTION");
-    let mut i = start.map_or(pairs.len(), |s| s + 1);
-    // A polyline being gathered from the VERTEX entities that follow it.
-    let mut open: Option<(Vec<(f64, f64)>, bool)> = None;
-    let mut entities = 0;
-    while i < pairs.len() {
-        let (code, kind) = pairs[i];
-        if code != 0 {
-            i += 1;
-            continue;
-        }
-        if kind == "ENDSEC" {
-            break;
-        }
-        // An entity's values run to the next code 0.
-        let end = pairs[i + 1..].iter().position(|&(c, _)| c == 0).map_or(pairs.len(), |n| i + 1 + n);
-        let values = &pairs[i + 1..end];
-        let get = |wanted: i64| values.iter().find(|&&(c, _)| c == wanted).and_then(|&(_, v)| v.parse::<f64>().ok()).unwrap_or(0.0);
-        let all = |wanted: i64| values.iter().filter(move |&&(c, _)| c == wanted).filter_map(|&(_, v)| v.parse::<f64>().ok());
-        let closed = (get(70) as i64) & 1 == 1;
-        match kind {
-            "LINE" => {
-                segment((get(10), get(20)), (get(11), get(21)));
-                entities += 1;
+    // Read a run of entities from `from` to the end of its section or block, as lines in the drawing's own
+    // units, with how many entities they came from.
+    type Lines = Vec<[f64; 4]>;
+    let read = |from: usize, blocks: &std::collections::HashMap<&str, ((f64, f64), Lines)>| -> (Lines, usize) {
+        let mut found: Lines = vec![];
+        let mut segment = |a: (f64, f64), b: (f64, f64)| found.push([a.0, a.1, b.0, b.1]);
+            let mut i = from;
+        // A polyline being gathered from the VERTEX entities that follow it.
+        let mut open: Option<(Vec<(f64, f64)>, bool)> = None;
+        let mut entities = 0;
+        while i < pairs.len() {
+            let (code, kind) = pairs[i];
+            if code != 0 {
+                i += 1;
+                continue;
             }
-            "LWPOLYLINE" => {
-                let points: Vec<(f64, f64)> = all(10).zip(all(20)).collect();
-                path(&points, closed, &mut segment);
-                entities += 1;
+            if kind == "ENDSEC" || kind == "ENDBLK" {
+                break;
             }
-            "POLYLINE" => open = Some((vec![], closed)),
-            "VERTEX" => {
-                if let Some((points, _)) = open.as_mut() {
-                    points.push((get(10), get(20)));
+            // An entity's values run to the next code 0.
+            let end = pairs[i + 1..].iter().position(|&(c, _)| c == 0).map_or(pairs.len(), |n| i + 1 + n);
+            let values = &pairs[i + 1..end];
+            let get = |wanted: i64| values.iter().find(|&&(c, _)| c == wanted).and_then(|&(_, v)| v.parse::<f64>().ok()).unwrap_or(0.0);
+            let all = |wanted: i64| values.iter().filter(move |&&(c, _)| c == wanted).filter_map(|&(_, v)| v.parse::<f64>().ok());
+            let closed = (get(70) as i64) & 1 == 1;
+            match kind {
+                "LINE" => {
+                    segment((get(10), get(20)), (get(11), get(21)));
+                    entities += 1;
                 }
-            }
-            "SEQEND" => {
-                if let Some((points, closed)) = open.take() {
+                "LWPOLYLINE" => {
+                    let points: Vec<(f64, f64)> = all(10).zip(all(20)).collect();
                     path(&points, closed, &mut segment);
                     entities += 1;
                 }
+                "POLYLINE" => open = Some((vec![], closed)),
+                "VERTEX" => {
+                    if let Some((points, _)) = open.as_mut() {
+                        points.push((get(10), get(20)));
+                    }
+                }
+                "SEQEND" => {
+                    if let Some((points, closed)) = open.take() {
+                        path(&points, closed, &mut segment);
+                        entities += 1;
+                    }
+                }
+                "CIRCLE" => {
+                    path(&arc(get(10), get(20), get(40), 0.0, 360.0), false, &mut segment);
+                    entities += 1;
+                }
+                "INSERT" => {
+                    // A block placed in the drawing: its lines, scaled, turned and moved to where it is put.
+                    let name = values.iter().find(|&&(c, _)| c == 2).map_or("", |&(_, v)| v);
+                    if let Some((base, lines)) = blocks.get(name) {
+                        let has = |wanted: i64| values.iter().any(|&(c, _)| c == wanted);
+                        let (sx, sy) = (if has(41) { get(41) } else { 1.0 }, if has(42) { get(42) } else if has(41) { get(41) } else { 1.0 });
+                        let (sin, cos) = get(50).to_radians().sin_cos();
+                        let put = |p: (f64, f64)| {
+                            let (x, y) = ((p.0 - base.0) * sx, (p.1 - base.1) * sy);
+                            (get(10) + x * cos - y * sin, get(20) + x * sin + y * cos)
+                        };
+                        for l in lines {
+                            segment(put((l[0], l[1])), put((l[2], l[3])));
+                        }
+                        entities += 1;
+                    }
+                }
+                "ARC" => {
+                    path(&arc(get(10), get(20), get(40), get(50), get(51)), false, &mut segment);
+                    entities += 1;
+                }
+                _ => {}
             }
-            "CIRCLE" => {
-                path(&arc(get(10), get(20), get(40), 0.0, 360.0), false, &mut segment);
-                entities += 1;
-            }
-            "ARC" => {
-                path(&arc(get(10), get(20), get(40), get(50), get(51)), false, &mut segment);
-                entities += 1;
-            }
-            _ => {}
+            i = end;
         }
-        i = end;
+        (found, entities)
+    };
+    // The blocks the drawing defines, each with its base point and its lines.
+    let mut blocks: std::collections::HashMap<&str, ((f64, f64), Lines)> = Default::default();
+    let none = Default::default();
+    for (at, _) in pairs.iter().enumerate().filter(|(_, &(code, value))| code == 0 && value == "BLOCK") {
+        let end = pairs[at + 1..].iter().position(|&(c, _)| c == 0).map_or(pairs.len(), |n| at + 1 + n);
+        let head = &pairs[at + 1..end];
+        let number = |wanted: i64| head.iter().find(|&&(c, _)| c == wanted).and_then(|&(_, v)| v.parse::<f64>().ok()).unwrap_or(0.0);
+        let Some(&(_, name)) = head.iter().find(|&&(c, _)| c == 2) else { continue };
+        blocks.insert(name, ((number(10), number(20)), read(end, &none).0));
+    }
+    let start = pairs.iter().enumerate().position(|(i, &(code, value))| code == 2 && value == "ENTITIES" && i > 0 && pairs[i - 1].1 == "SECTION");
+    let (found, entities) = read(start.map_or(pairs.len(), |s| s + 1), &blocks);
+    // The drawing's y runs up; the plan's runs down.
+    for l in found {
+        out.segments.extend([l[0] * scale, -l[1] * scale, l[2] * scale, -l[3] * scale]);
     }
     out.entities = entities;
     // A number that is not finite would poison the whole underlay: such a drawing has nothing usable.
@@ -185,5 +223,22 @@ mod tests {
         assert!(read_dxf("").is_err());
         let empty = read_dxf(&dxf(None, &["0 TEXT 1 Hello"])).unwrap();
         assert_eq!((empty.entities, empty.segments.len()), (0, 0));
+    }
+
+    #[test]
+    fn a_block_is_drawn_wherever_it_is_placed() {
+        // A block of one line a metre long from its base point, placed twice: as it is, and doubled and turned a quarter.
+        let text = [
+            "0", "SECTION", "2", "BLOCKS", "0", "BLOCK", "2", "MARK", "10", "100", "20", "100", "0", "LINE", "10", "100", "20", "100", "11", "1100", "21", "100", "0", "ENDBLK", "0", "ENDSEC",
+            "0", "SECTION", "2", "ENTITIES", "0", "INSERT", "2", "MARK", "10", "5000", "20", "0", "0", "INSERT", "2", "MARK", "10", "0", "20", "0", "41", "2", "50", "90", "0", "INSERT", "2", "NOSUCH", "10", "0", "20", "0",
+            "0", "ENDSEC", "0", "EOF",
+        ]
+        .join("\n");
+        let d = read_dxf(&text).unwrap();
+        assert_eq!(d.entities, 2, "a block that is not defined is nothing");
+        let near = |a: &[f64], b: [f64; 4]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-9);
+        assert!(near(&d.segments[0..4], [5.0, 0.0, 6.0, 0.0]), "{:?}", &d.segments[0..4]);
+        // Turned a quarter, a line along x runs up the drawing, which is up the screen: minus y.
+        assert!(near(&d.segments[4..8], [0.0, 0.0, 0.0, -2.0]), "{:?}", &d.segments[4..8]);
     }
 }

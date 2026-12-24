@@ -124,6 +124,7 @@ export const library: (a: number) => void;
 export const newProject: (a: number, b: number, c: number) => void;
 export const parseProject: (a: number, b: number, c: number) => void;
 export const planDxf: (a: number, b: number, c: number, d: number, e: number) => void;
+export const readCloud: (a: number, b: number, c: number, d: number) => void;
 export const readDxf: (a: number, b: number, c: number) => void;
 export const readPoints: (a: number, b: number, c: number, d: number) => void;
 export const regularPolygon: (a: number, b: number, c: number, d: number, e: number, f: number) => void;

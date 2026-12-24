@@ -911,15 +911,17 @@ export function openDesignOptions(store: Store, view: ViewSettings, say: Say): v
   };
   function render(): void {
     const options = store.project.options ?? [];
-    const shown = options.some((o) => o.id === view.option) ? view.option : (options[0]?.id ?? '');
+    // One option of each set shows. Options in no set are one set of their own.
+    const isShown = (o: Phase) => view.shownOption(store.project, o.set ?? '') === o.id;
     const table = el('table');
-    table.createTHead().append(el('tr', {}, ...['Shown', 'Name', 'Elements', ''].map((h) => el('th', { textContent: h, class: 'text' }))));
+    table.createTHead().append(el('tr', {}, ...['Shown', 'Name', 'Set', 'Elements', ''].map((h) => el('th', { textContent: h, class: 'text' }))));
     const rows = table.createTBody();
     for (const option of options) {
-      const radio = el('input', { type: 'radio', name: 'shown-option', checked: option.id === shown });
+      const radio = el('input', { type: 'radio', name: `shown-option-${option.set ?? ''}`, checked: isShown(option) });
       radio.setAttribute('aria-label', `Show ${option.name} in the views`);
       radio.addEventListener('change', () => {
-        view.option = option.id;
+        if (option.set) view.optionBySet.set(option.set, option.id);
+        else view.option = option.id;
         view.changed();
         render();
       });
@@ -929,13 +931,17 @@ export function openDesignOptions(store: Store, view: ViewSettings, say: Say): v
       const count = Object.values(store.project.optionOf ?? {}).filter((id) => id === option.id).length;
       const del = el('button', { textContent: '✕', title: 'Delete this option; its elements go back into every option' });
       del.addEventListener('click', () => put(options.filter((o) => o.id !== option.id)));
-      rows.append(el('tr', {}, el('td', {}, radio), el('td', {}, name), el('td', { textContent: String(count) }), el('td', {}, del)));
+      const set = el('input', { value: option.set ?? '', placeholder: 'none', title: 'Options with the same set name are alternatives to each other; one of each set shows' });
+      set.setAttribute('aria-label', `Set of ${option.name}`);
+      set.style.width = '110px';
+      set.addEventListener('change', () => put(options.map((o) => (o.id === option.id ? { id: o.id, name: o.name, ...(set.value.trim() ? { set: set.value.trim() } : {}) } : o))));
+      rows.append(el('tr', {}, el('td', {}, radio), el('td', {}, name), el('td', {}, set), el('td', { textContent: String(count) }), el('td', {}, del)));
     }
     // Accept the option shown: its elements join the main model, the other options' elements go, and the options end.
-    const accept = el('button', { textContent: 'Accept the option shown', disabled: !options.length, title: 'Make the option shown the design: delete the other options\' elements and end the options' });
+    const accept = el('button', { textContent: 'Accept what is shown', disabled: !options.length, title: 'Make the option shown the design: delete the other options\' elements and end the options' });
     accept.addEventListener('click', () => {
-      const others = Object.entries(store.project.optionOf ?? {}).filter(([, id]) => id !== shown).map(([element]) => store.find(element)).filter((s): s is NonNullable<typeof s> => !!s);
-      const kept = options.find((o) => o.id === shown)?.name;
+      const kept = options.filter(isShown).map((o) => o.name).join(' and ');
+      const others = Object.entries(store.project.optionOf ?? {}).filter(([, id]) => !options.some((o) => o.id === id && isShown(o))).map(([element]) => store.find(element)).filter((s): s is NonNullable<typeof s> => !!s);
       if (others.length) {
         store.selectMany(others);
         store.deleteSelection();
@@ -946,11 +952,11 @@ export function openDesignOptions(store: Store, view: ViewSettings, say: Say): v
     const add = el('button', { textContent: 'Add option' });
     add.addEventListener('click', () => put([...options, { id: newId('option'), name: `Option ${options.length + 1}` }]));
     body.replaceChildren(
-      el('p', { class: 'note', textContent: 'Put elements in an option from Properties. The views show everything that is in no option, plus the elements of the option marked Shown. Schedules and exports include every option.' }),
+      el('p', { class: 'note', textContent: 'Put elements in an option from Properties. The views show everything that is in no option, plus the elements of the option marked Shown in each set. Give options a set name to offer alternatives for different parts of the design at once. Schedules and exports include every option.' }),
       el('div', { class: 'table' }, options.length ? table : el('div', { class: 'empty', textContent: 'No design options yet: there is one design.' })),
       el('div', { class: 'row' }, add, accept),
     );
-    foot.textContent = options.length ? `Showing ${options.find((o) => o.id === shown)?.name}.` : '';
+    foot.textContent = options.length ? `Showing ${options.filter(isShown).map((o) => o.name).join(' and ')}.` : '';
   }
   render();
 }
@@ -1921,6 +1927,8 @@ export function openViewProperties(store: Store, view: ViewSettings): void {
     return s;
   };
   const detail = pick([['coarse', 'Coarse: walls solid, doors without swings'], ['medium', 'Medium'], ['fine', 'Fine: wall layers shown']], view.detail, (v) => (view.detail = v as ViewSettings['detail']));
+  const existing = pick([['grey', 'Greyed'], ['normal', 'As new work'], ['hide', 'Hidden']], view.phaseShow.existing, (v) => (view.phaseShow.existing = v as typeof view.phaseShow.existing));
+  const demolished = pick([['red', 'In red'], ['hide', 'Hidden']], view.phaseShow.demolished, (v) => (view.phaseShow.demolished = v as typeof view.phaseShow.demolished));
   const depth = pick([['below', 'Down to the level below, shown faintly'], ['level', 'This level only']], view.showBelow ? 'below' : 'level', (v) => (view.showBelow = v === 'below'));
   const callouts = store.project.details.filter((d) => d.shape === 'callout');
   const crop = pick([['', 'Not cropped'], ['extent', 'The model on this level'], ...callouts.map((d) => [d.id, `Callout: ${d.name ?? 'unnamed'}`] as [string, string])], view.crop, (v) => (view.crop = v));
@@ -1933,6 +1941,9 @@ export function openViewProperties(store: Store, view: ViewSettings): void {
     el('label', { class: 'field' }, 'Detail level', detail),
     el('label', { class: 'field' }, 'Crop region', crop),
     el('label', { class: 'field' }, 'View depth', depth),
+    el('p', { class: 'note', textContent: 'Phase filter: how the views show other phases\' work when a phase is chosen to view by.' }),
+    el('label', { class: 'field' }, 'Existing work', existing),
+    el('label', { class: 'field' }, 'Demolished work', demolished),
   );
   state();
 }

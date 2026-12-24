@@ -336,6 +336,11 @@ export function parseProject(json: string): string;
 export function planDxf(project_json: string, level: string): string;
 
 /**
+ * The same from a file's bytes, whatever kind of scan it is: text points, a text or binary PLY, or a LAS file.
+ */
+export function readCloud(bytes: Uint8Array, most: number): Float32Array;
+
+/**
  * The line work of a text DXF drawing, for an underlay: the number of drawing entities read, then four
  * numbers a segment (x1, y1, x2, y2) in metres with y down the screen.
  */
@@ -511,6 +516,7 @@ export interface InitOutput {
     readonly newProject: (a: number, b: number, c: number) => void;
     readonly parseProject: (a: number, b: number, c: number) => void;
     readonly planDxf: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly readCloud: (a: number, b: number, c: number, d: number) => void;
     readonly readDxf: (a: number, b: number, c: number) => void;
     readonly readPoints: (a: number, b: number, c: number, d: number) => void;
     readonly regularPolygon: (a: number, b: number, c: number, d: number, e: number, f: number) => void;

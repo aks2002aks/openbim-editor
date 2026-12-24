@@ -735,6 +735,17 @@ pub fn read_points(text: &str, most: usize) -> Result<Vec<f32>, JsError> {
     Ok(out)
 }
 
+/// The same from a file's bytes, whatever kind of scan it is: text points, a text or binary PLY, or a LAS file.
+#[wasm_bindgen(js_name = readCloud)]
+pub fn read_cloud(bytes: &[u8], most: usize) -> Result<Vec<f32>, JsError> {
+    let (cloud, origin) = bim_core::points::read_cloud(bytes, most).map_err(|e| JsError::new(&e))?;
+    let mut out = Vec::with_capacity(4 + cloud.points.len());
+    out.push(cloud.in_file as f32);
+    out.extend(origin.map(|v| v as f32));
+    out.extend(cloud.points);
+    Ok(out)
+}
+
 /// The line work of a text DXF drawing, for an underlay: the number of drawing entities read, then four
 /// numbers a segment (x1, y1, x2, y2) in metres with y down the screen.
 #[wasm_bindgen(js_name = readDxf)]

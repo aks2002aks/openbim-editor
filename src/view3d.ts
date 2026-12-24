@@ -318,7 +318,7 @@ export class View3D {
       mass: this.massMaterial,
     };
     // The view's categories, hidden elements and phase apply on screen, never to an export.
-    const statuses = !this.exporting && this.view.phase ? this.store.phaseStatuses(this.view.phase) : {};
+    const statuses = !this.exporting && this.view.phase ? this.view.shownStatuses(this.store.phaseStatuses(this.view.phase)) : {};
     const reinforced = new Set(!this.exporting && this.view.rebar ? items.filter((i) => i.role === 'rebar').map((i) => i.id) : []);
     for (const item of items) {
       const status = statuses[item.id];
