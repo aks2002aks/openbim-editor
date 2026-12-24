@@ -575,7 +575,8 @@ pub fn scene(project: &Project) -> Scene {
         }
         let start = b.mark();
         b.prism(&e.points, level.elevation + e.start.min(e.end), level.elevation + e.start.max(e.end));
-        b.item(start, Kind::Extrusion, &e.id, &e.level_id, if e.void { "void" } else { "structure" }, !e.void);
+        let role = if e.void { "void" } else if e.mass == Some(true) { "mass" } else { "structure" };
+        b.item(start, Kind::Extrusion, &e.id, &e.level_id, role, role == "structure");
     }
 
     for c in &p.components {

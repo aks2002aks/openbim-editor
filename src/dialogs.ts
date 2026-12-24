@@ -1516,3 +1516,39 @@ export function openStructure(store: Store): void {
   );
   foot.textContent = `${failing ? `${failing} beam${failing === 1 ? ' deflects' : 's deflect'} more than span/250. ` : ''}${steel ? `${steel.toFixed(0)} kg of reinforcement.` : ''}`;
 }
+
+/** View properties of the plan: where it is cut, how much detail it shows, and what it is cropped to. */
+export function openViewProperties(store: Store, view: ViewSettings): void {
+  const { body, foot } = dialog('Plan view properties', false);
+  body.classList.add('stack');
+  const cut = el('input', { type: 'number', value: String(Math.round(view.cutHeight * 1000)), step: '100', min: '0' });
+  cut.addEventListener('change', () => {
+    view.cutHeight = Math.max(0, Number(cut.value) / 1000 || 0);
+    view.changed();
+    state();
+  });
+  const pick = (options: [string, string][], value: string, apply: (v: string) => void) => {
+    const s = el('select');
+    s.append(...options.map(([v, t]) => new Option(t, v)));
+    s.value = value;
+    s.addEventListener('change', () => {
+      apply(s.value);
+      view.changed();
+      state();
+    });
+    return s;
+  };
+  const detail = pick([['coarse', 'Coarse: walls solid, doors without swings'], ['medium', 'Medium'], ['fine', 'Fine: wall layers shown']], view.detail, (v) => (view.detail = v as ViewSettings['detail']));
+  const callouts = store.project.details.filter((d) => d.shape === 'callout');
+  const crop = pick([['', 'Not cropped'], ['extent', 'The model on this level'], ...callouts.map((d) => [d.id, `Callout: ${d.name ?? 'unnamed'}`] as [string, string])], view.crop, (v) => (view.crop = v));
+  function state(): void {
+    foot.textContent = `Cut at ${Math.round(view.cutHeight * 1000)} mm above the level: doors and windows whose sill is at or above it are not cut and do not show.`;
+  }
+  body.append(
+    el('p', { class: 'note', textContent: 'These apply to the plan window. A crop shows only what is inside its frame; draw a callout on the plan to crop to a region of your choosing.' }),
+    el('label', { class: 'field' }, 'Cut plane height (mm)', cut),
+    el('label', { class: 'field' }, 'Detail level', detail),
+    el('label', { class: 'field' }, 'Crop region', crop),
+  );
+  state();
+}

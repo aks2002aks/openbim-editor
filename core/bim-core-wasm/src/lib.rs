@@ -302,6 +302,11 @@ impl Editor {
     pub fn set_name(&mut self, name: &str) {
         self.inner.set_name(name);
     }
+    /// From a mass: `what` is "floors" or "walls". Returns how many were made.
+    #[wasm_bindgen(js_name = buildFromMass)]
+    pub fn build_from_mass(&mut self, id: &str, what: &str) -> usize {
+        self.inner.build_from_mass(&Sel::new(bim_core::model::Kind::Extrusion, id), what)
+    }
     #[wasm_bindgen(js_name = putSystems)]
     pub fn put_systems(&mut self, json: &str) -> Result<(), JsError> {
         self.inner.put_systems(json).map_err(refused)

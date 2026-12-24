@@ -68,6 +68,10 @@ export class Editor {
      * The extent of a level's elements as `[minX, minY, maxX, maxY]`.
      */
     bounds(level: string): Float64Array | undefined;
+    /**
+     * From a mass: `what` is "floors" or "walls". Returns how many were made.
+     */
+    buildFromMass(id: string, what: string): number;
     canRedo(): boolean;
     canUndo(): boolean;
     /**
@@ -358,6 +362,7 @@ export interface InitOutput {
     readonly editor_anchor: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_array: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly editor_bounds: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_buildFromMass: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly editor_canRedo: (a: number) => number;
     readonly editor_canUndo: (a: number) => number;
     readonly editor_contains: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;

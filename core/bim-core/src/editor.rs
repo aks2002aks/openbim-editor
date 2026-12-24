@@ -807,6 +807,42 @@ impl Editor {
         id
     }
 
+    /// Make building elements from a mass: a floor on every level it passes ("floors"), or walls round
+    /// its boundary on each of those levels ("walls"). One undo step. Returns how many were made.
+    pub fn build_from_mass(&mut self, sel: &Sel, what: &str) -> usize {
+        let Some(mass) = self.project.extrusions.iter().find(|x| x.id == sel.id).cloned() else { return 0 };
+        let Some(base) = self.project.level(&mass.level_id).map(|l| l.elevation) else { return 0 };
+        let (bottom, top) = (base + mass.start.min(mass.end), base + mass.start.max(mass.end));
+        // The levels whose floor is inside the mass.
+        let levels: Vec<(String, f64, f64)> = self.project.levels.iter().filter(|l| l.elevation >= bottom - 1e-6 && l.elevation < top - 0.1).map(|l| (l.id.clone(), l.elevation, l.height)).collect();
+        if levels.is_empty() || mass.points.len() < 3 {
+            return 0;
+        }
+        let history = self.undo.len();
+        let before = self.project.clone();
+        let mut made = 0;
+        for (level, elevation, height) in &levels {
+            if what == "floors" {
+                self.add_slab(level, "floor", mass.points.clone(), None);
+                made += 1;
+            } else {
+                let n = mass.points.len();
+                for i in 0..n {
+                    let id = self.add_wall(level, mass.points[i], mass.points[(i + 1) % n], None);
+                    // No taller than the mass above this level.
+                    if let Some(w) = self.project.walls.iter_mut().find(|w| w.id == id) {
+                        w.height = height.min(top - elevation);
+                    }
+                    made += 1;
+                }
+            }
+        }
+        // All of it is one step to undo.
+        self.undo.truncate(history);
+        self.undo.push(before);
+        made
+    }
+
     /// Put a strip foundation under each of the walls given, wider than the wall by 150 mm each side. Returns how many were made.
     pub fn add_wall_foundations(&mut self, sels: &[Sel]) -> usize {
         let walls: Vec<Wall> = sels.iter().filter(|s| s.kind == Kind::Wall).filter_map(|s| self.project.wall(&s.id).cloned()).filter(|w| w.curtain.is_none()).collect();
@@ -857,7 +893,7 @@ impl Editor {
     pub fn add_extrusion(&mut self, level: &str, points: Vec<Point>) -> String {
         let id = self.new_id("extrusion");
         self.checkpoint();
-        self.project.extrusions.push(Extrusion { id: id.clone(), level_id: level.into(), points, start: 0.0, end: 1.0, void: false, material_id: None });
+        self.project.extrusions.push(Extrusion { id: id.clone(), level_id: level.into(), points, start: 0.0, end: 1.0, void: false, mass: None, material_id: None });
         id
     }
 
@@ -1997,5 +2033,29 @@ mod tests {
         assert!(!e.project.data[&duct.id].contains_key("system"));
         e.delete(&[duct]);
         assert!(e.project.data.is_empty());
+    }
+
+    #[test]
+    fn a_mass_gives_floors_and_walls_and_a_void_cuts_a_floor() {
+        let mut e = Editor::new("s");
+        let ground = e.project.levels[0].id.clone();
+        e.add_level();
+        e.add_level();
+        let outline = vec![Point::new(0.0, 0.0), Point::new(8.0, 0.0), Point::new(8.0, 6.0), Point::new(0.0, 6.0)];
+        let id = e.add_extrusion(&ground, outline);
+        let rise: f64 = e.project.levels.iter().map(|l| l.height).sum();
+        let mass = e.project.extrusions.iter_mut().find(|x| x.id == id).unwrap();
+        (mass.mass, mass.end) = (Some(true), rise);
+        let sel = Sel::new(Kind::Extrusion, &id);
+        assert_eq!(e.build_from_mass(&sel, "floors"), 3);
+        assert_eq!(e.build_from_mass(&sel, "walls"), 12);
+        e.undo();
+        assert_eq!((e.project.slabs.len(), e.project.walls.len()), (3, 0), "the walls are one step to undo");
+        // A void through the ground floor makes a hole in it.
+        let void = e.add_extrusion(&ground, vec![Point::new(1.0, 1.0), Point::new(2.0, 1.0), Point::new(2.0, 2.0), Point::new(1.0, 2.0)]);
+        let x = e.project.extrusions.iter_mut().find(|x| x.id == void).unwrap();
+        (x.void, x.start, x.end) = (true, -0.5, 0.5);
+        let holes: Vec<usize> = e.project.slabs.iter().map(|s| e.project.slab_holes(s).len()).collect();
+        assert_eq!(holes.iter().sum::<usize>(), 1);
     }
 }

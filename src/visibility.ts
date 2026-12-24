@@ -40,6 +40,13 @@ export class ViewSettings {
   view3dHidden = new Set<string>();
   /** Elements hidden with Hide in view, until Unhide all. Not remembered between sessions. */
   hiddenIds = new Set<string>();
+  /** The height above the level the plan is cut at, in metres. */
+  cutHeight = 1.2;
+  /** How much the plan shows of each element. */
+  detail: 'coarse' | 'medium' | 'fine' = 'medium';
+  /** What the plan is cropped to: nothing (''), the level's model ('extent') or a callout's id. */
+  crop = '';
+
   /** Colours given to single elements in the views, by element id, as '#rrggbb'. Kept for the session. */
   overrides = new Map<string, string>();
 

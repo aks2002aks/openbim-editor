@@ -488,6 +488,9 @@ pub struct Extrusion {
     /// A void marks space to keep clear; it is shown, not built.
     #[serde(default)]
     pub void: bool,
+    /// A conceptual mass: the building's volume, to study and to make floors and walls from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mass: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material_id: Option<String>,
 }
@@ -1282,6 +1285,23 @@ impl Project {
             .filter(|s| s.level_id == slab.level_id || (s.through && elevation(&slab.level_id) > elevation(&s.level_id)))
             .filter(|s| s.points.iter().all(|p| crate::geometry::in_polygon(*p, &slab.points)))
             .map(|s| s.points.clone())
+            // A void extrusion cuts the slabs it passes through, where it lies wholly inside them.
+            .chain(self.extrusions.iter().filter(|x| x.void && x.points.len() >= 3).filter_map(|x| {
+                let level = self.level(&slab.level_id)?;
+                let (low, high) = match slab.kind.as_str() {
+                    "floor" => (-slab.thickness, 0.0),
+                    "pad" => (slab.height.unwrap_or(0.0) - slab.thickness, slab.height.unwrap_or(0.0)),
+                    "ceiling" => {
+                        let under = slab.height.unwrap_or(level.height - 0.3);
+                        (under, under + slab.thickness)
+                    }
+                    _ => (level.height, level.height + slab.thickness),
+                };
+                let base = elevation(&x.level_id);
+                let (bottom, top) = (base + x.start.min(x.end), base + x.start.max(x.end));
+                let passes = bottom < level.elevation + high - 1e-6 && top > level.elevation + low + 1e-6;
+                (passes && x.points.iter().all(|p| crate::geometry::in_polygon(*p, &slab.points))).then(|| x.points.clone())
+            }))
             .collect()
     }
 

@@ -76,6 +76,7 @@ export class View3D {
     roughness: 0.7,
     side: THREE.DoubleSide,
   });
+  private massMaterial = new THREE.MeshStandardMaterial({ color: 0x9db4d6, roughness: 0.9, transparent: true, opacity: 0.45, depthWrite: false });
   private topoMaterial = new THREE.MeshStandardMaterial({ color: 0x7d9b62, roughness: 1 });
   private floorMaterial = new THREE.MeshStandardMaterial({ color: 0x8d949e, roughness: 0.95 });
   private ceilingMaterial = new THREE.MeshStandardMaterial({ color: 0xe9e6df, roughness: 1 });
@@ -183,6 +184,7 @@ export class View3D {
       mullion: this.mullionMaterial,
       service: this.serviceMaterial,
       void: this.voidMaterial,
+      mass: this.massMaterial,
     };
     // The view's categories, hidden elements and phase apply on screen, never to an export.
     const statuses = !this.exporting && this.view.phase ? this.store.phaseStatuses(this.view.phase) : {};

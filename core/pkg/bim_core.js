@@ -807,6 +807,20 @@ export class Editor {
         }
     }
     /**
+     * From a mass: `what` is "floors" or "walls". Returns how many were made.
+     * @param {string} id
+     * @param {string} what
+     * @returns {number}
+     */
+    buildFromMass(id, what) {
+        const ptr0 = passStringToWasm0(id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(what, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.editor_buildFromMass(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+        return ret >>> 0;
+    }
+    /**
      * @returns {boolean}
      */
     canRedo() {

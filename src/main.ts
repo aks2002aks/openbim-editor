@@ -36,7 +36,7 @@ import {
   wallLength,
   wallType,
 } from './model';
-import { openWorksharing, openEnergy, openScriptConsole, openStructure, openSystems, openFamilies, openViewTemplates, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
+import { openWorksharing, openEnergy, openScriptConsole, openViewProperties, openStructure, openSystems, openFamilies, openViewTemplates, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
 import { LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
 import { readIfc } from './ifc-link';
 import { fillLegend, PLAN_TYPES, ViewSettings } from './visibility';
@@ -797,6 +797,7 @@ $<HTMLCanvasElement>('view3d').addEventListener('keydown', (e) => {
   view3d.walk(...move);
 });
 $('open-templates').addEventListener('click', () => openViewTemplates(view, status));
+$('open-view-props').addEventListener('click', () => openViewProperties(store, view));
 
 const imageInput = $<HTMLInputElement>('image-file');
 const imageWidth = $<HTMLInputElement>('image-width');
@@ -2495,6 +2496,24 @@ function shaftProps(x: Shaft): HTMLElement[] {
   ];
 }
 
+/** What a mass offers: the floor area it holds, and floors and walls made from it. */
+function massRows(x: Extrusion): HTMLElement[] {
+  const p = store.project;
+  const base = (p.levels.find((l) => l.id === x.levelId)?.elevation ?? 0) + Math.min(x.start, x.end);
+  const top = base + Math.abs(x.end - x.start);
+  const floors = p.levels.filter((l) => l.elevation >= base - 1e-6 && l.elevation < top - 0.1).length;
+  const area = polygonArea(x.points);
+  const make = (what: 'floors' | 'walls') => () => {
+    const made = store.buildFromMass(x.id, what);
+    status(made ? `Made ${made} ${what} from the mass, on the ${floors} level${floors === 1 ? '' : 's'} it passes. One undo takes them back.` : 'The mass passes no level: raise its end, or add levels.', !made);
+  };
+  return [
+    note(`Mass floors: ${floors} level${floors === 1 ? '' : 's'}, ${(area * floors).toFixed(1)} m² gross floor area, ${(area * (top - base)).toFixed(0)} m³.`),
+    linkButton('Floors from mass', make('floors')),
+    linkButton('Walls from mass', make('walls')),
+  ];
+}
+
 function extrusionProps(x: Extrusion): HTMLElement[] {
   const edit = editor('extrusion', x.id);
   const row = document.createElement('label');
@@ -2508,7 +2527,9 @@ function extrusionProps(x: Extrusion): HTMLElement[] {
     mmField('Extrusion start', x.start, -50000, (v) => edit((e) => (e.start = v))),
     mmField('Extrusion end', x.end, -50000, (v) => edit((e) => (e.end = v))),
     row,
-    note(`Area ${polygonArea(x.points).toFixed(2)} m² in plan, ${mm(Math.abs(x.end - x.start))} mm tall. A void marks space to keep clear: it is shown in red and left out of the IFC export; it does not cut other elements.`),
+    checkField('Conceptual mass', x.mass ?? false, (v) => edit((e) => (v ? (e.mass = true) : delete e.mass))),
+    ...(x.mass ? massRows(x) : []),
+    note(`Area ${polygonArea(x.points).toFixed(2)} m² in plan, ${mm(Math.abs(x.end - x.start))} mm tall. A void is shown in red and left out of the IFC export; it cuts an opening in any floor, ceiling, pad or flat roof it passes through and lies wholly inside. It does not cut walls.`),
     deleteButton('Delete extrusion'),
   ];
 }

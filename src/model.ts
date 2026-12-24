@@ -347,7 +347,7 @@ export interface OpeningType {
   style: 'swing' | 'sliding' | 'fixed';
 }
 
-/** An in-place extrusion: a boundary pushed up from `start` to `end` above its level. */
+/** An in-place extrusion (a solid, a void that cuts the slabs it passes, or a conceptual mass): a boundary pushed up from `start` to `end` above its level. */
 export interface Extrusion {
   id: string;
   levelId: string;
@@ -357,6 +357,8 @@ export interface Extrusion {
   /** A void marks space to keep clear; it is shown, not built. */
   void: boolean;
   materialId?: string;
+  /** A conceptual mass: the building's volume, to study and to make floors and walls from. */
+  mass?: boolean;
 }
 
 /** A section line: the model is cut along it and seen looking to the left of its direction. */
@@ -1106,6 +1108,13 @@ export class Store {
     const flat = this.editor.roomBoundaryAt(this.activeLevelId, p.x, p.y);
     if (!flat.length) return null;
     return Array.from({ length: flat.length / 2 }, (_, i) => ({ x: flat[i * 2], y: flat[i * 2 + 1] }));
+  }
+
+  /** From a mass: a floor on every level it passes, or walls round it on each. Returns how many were made. */
+  buildFromMass(id: string, what: 'floors' | 'walls'): number {
+    const made = this.editor.buildFromMass(id, what);
+    if (made) this.changed();
+    return made;
   }
 
   /** Add a shaft: an opening through the floors it passes. */

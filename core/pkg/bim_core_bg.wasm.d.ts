@@ -36,6 +36,7 @@ export const editor_alignWalls: (a: number, b: number, c: number, d: number, e: 
 export const editor_anchor: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_array: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
 export const editor_bounds: (a: number, b: number, c: number, d: number) => void;
+export const editor_buildFromMass: (a: number, b: number, c: number, d: number, e: number) => number;
 export const editor_canRedo: (a: number) => number;
 export const editor_canUndo: (a: number) => number;
 export const editor_contains: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;

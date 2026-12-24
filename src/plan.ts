@@ -646,7 +646,20 @@ export class PlanView {
     if (this.first) selected.add(this.first.wallId);
     // On a sheet everything prints as built; on screen the view's phase greys what is existing and reddens what is coming down.
     const statuses = this.view.phase ? this.store.phaseStatuses(this.view.phase) : {};
+    // A cropped view shows only what is inside its frame.
+    const crop = this.paper ? null : this.cropBox();
+    if (crop) {
+      const [x0, y0] = this.toScreen(crop.minX, crop.minY);
+      const [x1, y1] = this.toScreen(crop.maxX, crop.maxY);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x0, y0, x1 - x0, y1 - y0);
+      ctx.clip();
+    }
+    const sills = new Map(this.store.project.openings.map((o) => [o.id, o.sill]));
     for (const item of this.store.plan()) {
+      // A door or window wholly above the cut plane is not cut by it: the wall shows unbroken.
+      if (item.t === 'opening' && (sills.get(item.id) ?? 0) >= this.view.cutHeight) continue;
       if (this.view.planHidden.has(planCategory(item))) continue;
       const id = 'id' in item ? item.id : null;
       if (id && (this.view.hiddenIds.has(id) || this.view.inOtherOption(this.store.project, id))) continue;
@@ -661,6 +674,15 @@ export class PlanView {
       }
     }
     ctx.filter = 'none';
+    if (crop) {
+      ctx.restore();
+      const [x0, y0] = this.toScreen(crop.minX, crop.minY);
+      const [x1, y1] = this.toScreen(crop.maxX, crop.maxY);
+      ctx.strokeStyle = css('--text');
+      ctx.lineWidth = 1;
+      ctx.setLineDash([]);
+      ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    }
 
     if (this.view.colourFill) this.legend();
     if (this.paper) return;
@@ -729,9 +751,12 @@ export class PlanView {
       case 'wallBelow':
         return this.wall(item, css('--wall-below'), null);
       case 'wall':
-        return this.wall(item, css(lit ? '--accent' : '--wall'), item.pattern);
+        this.wall(item, css(lit ? '--accent' : '--wall'), this.view.detail === 'coarse' && !this.paper ? 'solid' : item.pattern);
+        if (this.view.detail === 'fine' && !this.paper) this.layers(item);
+        return;
       case 'opening':
-        return this.opening(item, lit, false);
+        // A coarse plan leaves the door swings out.
+        return this.opening(this.view.detail === 'coarse' && !this.paper ? { ...item, style: item.kind === 'door' ? 'fixed' : item.style } : item, lit, false);
       case 'stair':
         return this.stair(item, lit);
       case 'ramp':
@@ -837,6 +862,48 @@ export class PlanView {
   }
 
   /** A wall in plan. With a `pattern`, a wall wide enough on screen shows its material's cut pattern. */
+  /** What the plan is cropped to, if anything. */
+  private cropBox(): { minX: number; minY: number; maxX: number; maxY: number } | null {
+    if (!this.view.crop) return null;
+    if (this.view.crop === 'extent') {
+      const b = this.store.bounds();
+      return b && { minX: b.minX - 0.5, minY: b.minY - 0.5, maxX: b.maxX + 0.5, maxY: b.maxY + 0.5 };
+    }
+    const frame = this.store.project.details.find((d) => d.id === this.view.crop && d.levelId === this.store.activeLevelId);
+    if (!frame) return null;
+    const xs = frame.points.map((p) => p.x);
+    const ys = frame.points.map((p) => p.y);
+    return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
+  }
+
+  /** A fine plan: the lines between a straight wall's layers, from its exterior face in. */
+  private layers(item: { id: string; ax: number; ay: number; bx: number; by: number; thickness: number; curtain: boolean; arc: Point[] }): void {
+    if (item.curtain || item.arc.length || item.thickness * this.scale < 8) return;
+    const p = this.store.project;
+    const wall = p.walls.find((w) => w.id === item.id);
+    const type = p.types.find((t) => t.kind === 'wall' && t.id === wall?.type) ?? p.types.find((t) => t.kind === 'wall');
+    if (!type || type.layers.length < 2) return;
+    const { ctx } = this;
+    const [ax, ay] = this.toScreen(item.ax, item.ay);
+    const [bx, by] = this.toScreen(item.bx, item.by);
+    const len = Math.hypot(bx - ax, by - ay) || 1;
+    // Across the wall, from its centre line toward its exterior (its left).
+    const [nx, ny] = [(by - ay) / len, -(bx - ax) / len];
+    const total = type.layers.reduce((s, l) => s + l.thickness, 0) || 1;
+    ctx.strokeStyle = css('--plan-bg');
+    ctx.lineWidth = 1;
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    let from = 0;
+    for (const layer of type.layers.slice(0, -1)) {
+      from += layer.thickness;
+      const off = (0.5 - from / total) * item.thickness * this.scale;
+      ctx.moveTo(ax + nx * off, ay + ny * off);
+      ctx.lineTo(bx + nx * off, by + ny * off);
+    }
+    ctx.stroke();
+  }
+
   private wall(
     wall: { ax: number; ay: number; bx: number; by: number; thickness: number; curtain?: boolean; ticks?: number[]; arc?: Point[] },
     colour: string,

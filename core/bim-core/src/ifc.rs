@@ -517,7 +517,7 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
         }
 
         // Voids are marks in the model, not things to build: only solid extrusions are written.
-        for (i, e) in project.extrusions.iter().filter(|e| e.level_id == level.id && !e.void && e.points.len() >= 3).enumerate() {
+        for (i, e) in project.extrusions.iter().filter(|e| e.level_id == level.id && !e.void && e.mass != Some(true) && e.points.len() >= 3).enumerate() {
             let corners: Vec<(f64, f64)> = e.points.iter().map(|p| (p.x, -p.y)).collect();
             let profile = w.outline(&corners);
             let frame = w.axis(0.0, 0.0, e.start.min(e.end), 1.0, 0.0);

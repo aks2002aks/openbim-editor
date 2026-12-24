@@ -71,7 +71,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Door, Window | done | hosted, cut openings, slide along the wall |
 | Door and window types, swing direction, flip | done | project-owned types (name, size, sill, leaves, swing/sliding/fixed) with a type editor; hinge side and flip |
 | Component | partial | twenty built-in families plus your own, with size, material and identity fields |
-| In-place extrusion (solid and void) | partial | boundary, start and end, material; a void is shown and excluded from IFC but does not cut other elements; no work planes |
+| In-place extrusion (solid and void) | partial | boundary, start and end, material; a void cuts the slabs it passes and is excluded from IFC; no work planes, sweeps or blends |
 | Column (architectural) | done | rectangular |
 | Roof by footprint | partial | flat; hip or gable on rectangles; single peak otherwise; overhang |
 | Roof by extrusion, by face; fascia, gutter, soffit | partial | a section pushed along a rectangle (shed, butterfly, barrel vault, or your own points); fascia boards and gutters along the eaves (3D only); no roof by face, no soffits |
@@ -163,7 +163,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Visibility/Graphics by category, per view kind | done | plan and 3D; remembered per browser |
 | Hide in view, reveal hidden | done | until the session ends |
 | Graphic overrides per element, view templates, filters | partial | a colour per element in the views (per session); view templates saved in the browser; no rule-based filters |
-| View range, crop region, scale, detail level | todo | |
+| View range, crop region, scale, detail level | partial | plan cut plane height; coarse, medium and fine detail (wall layers at fine); crop to the model or to a callout; no view depth, no per-view scale on screen |
 | Section box | done | six sliders cut into the 3D model from each side |
 | Rendering, sun and shadows | partial | sun shadows for an hour of the day; no location, date or ray-traced rendering |
 
@@ -179,7 +179,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Delete | done | |
 | Align, offset, trim/extend to corner, split | partial | walls only; offset also on other lines; no trim to a single boundary |
 | Scale, pin | partial | pin in place (no drag, turn, mirror or delete); no scale |
-| Join / unjoin geometry, cut, paint, wall joins | todo | |
+| Join / unjoin geometry, cut, paint, wall joins | partial | a void extrusion cuts the floors, ceilings, pads and flat roofs it passes; paint; no join, and voids do not cut walls |
 | Copy / paste between levels, match type, create similar | partial | copy, cut and paste to the same place on another level; Create similar; no match type |
 | Measure | done | between two points in plan |
 
@@ -187,7 +187,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 
 | Feature | Status | Notes |
 |---|---|---|
-| Conceptual mass, mass floors, model by face | todo | |
+| Conceptual mass, mass floors, model by face | partial | an extrusion as a mass, with its mass floors and gross floor area; floors and walls made from the mass on every level it passes; no free-form masses, roofs or curtain systems by face |
 | Toposolid / toposurface, building pad, property line | partial | toposurface from points with heights (plan, 3D, IFC), building pad, property line; the pad does not cut the ground; no contours, grading or subregions |
 | Site and parking components | partial | tree, car and parking space families; no site-specific tools |
 
