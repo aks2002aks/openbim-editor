@@ -79,8 +79,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Floor | done | boundary by corners or rectangle, layered types; no slope or openings |
 | Sketch aids: rectangle, polygon, circle | partial | for floors, roofs, ceilings, rooms and extrusions; no arcs or splines |
 | Curtain wall, curtain grid, mullion | partial | glass with an even grid of mullions; no panel types, no doors in it, no per-line grid editing |
-| Stair | partial | straight single flight; no landing, U or L shapes |
-| Railing | partial | straight runs with posts, mid and top rail; not hosted on stairs |
+| Stair | partial | straight, straight with a landing, L (quarter turn) and U (half turn), turning left or right; no winders, spirals or sketched stairs |
+| Railing | partial | straight runs with posts, mid and top rail; handrails on a stair's flights (left, right or both); none on landings |
 | Ramp | partial | straight, solid; no landings |
 | Model text, model line, model group | todo | |
 | Room, room separator, room tag | done | click inside walls to place a room at their faces; room separation lines; sketch as an alternative; name, department, area, tags. A room does not follow its walls when they move |
@@ -153,13 +153,13 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Elevations (north, south, east, west) and top view | partial | camera views of the 3D model; not annotatable drawings |
 | Visual styles | partial | shaded, shaded with edges, hidden line, wireframe; no realistic or ray trace |
 | Section | partial | a line in plan gives a cut, flat view of the model; cut faces are not filled and it cannot be annotated |
-| Callout, drafting view, legend | todo | |
+| Callout, drafting view, legend | partial | callouts framed on a plan and shown enlarged on a sheet; a legend view of materials, line types and colour fill; no drafting views |
 | Reflected ceiling plan, structural plan, area plan | partial | plan kinds (floor, reflected ceiling, structural, services) as category presets of the one plan window; not separate saved views |
 | Camera and walkthrough | todo | |
 | Schedules / quantities | partial | fixed columns per category, totals, CSV export; sort by a column and filter rows; not editable |
-| Sheet list, note block | todo | |
-| Sheets, title blocks, print to PDF | partial | one floor-plan sheet per level at a standard scale, A4 to A1; fixed title block, one view per sheet |
-| Viewports, sheet list, revisions on sheets | todo | |
+| Sheet list, note block | partial | sheet list; no note block |
+| Sheets, title blocks, print to PDF | partial | sheets stored in the project, each with a number, name, paper size and several views (plans, callouts, schedules, legends) sharing the sheet evenly; fixed title block; views cannot be placed freely |
+| Viewports, sheet list, revisions on sheets | partial | sheet list, revisions with a table on every sheet and the latest in the title block; viewports are laid out automatically |
 | Visibility/Graphics by category, per view kind | done | plan and 3D; remembered per browser |
 | Hide in view, reveal hidden | done | until the session ends |
 | Graphic overrides per element, view templates, filters | todo | |

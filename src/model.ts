@@ -220,6 +220,29 @@ export interface Footing {
   materialId?: string;
 }
 
+/** A view placed on a sheet: a level's plan, a callout, a schedule (by name) or a legend. */
+export interface SheetView {
+  kind: 'plan' | 'callout' | 'schedule' | 'legend';
+  target: string;
+}
+
+/** A sheet of drawings: views laid out over a title block. */
+export interface Sheet {
+  id: string;
+  number: string;
+  name: string;
+  size: string;
+  views: SheetView[];
+}
+
+/** An issue of the drawings, listed on every sheet. */
+export interface Revision {
+  id: string;
+  number: string;
+  date: string;
+  description: string;
+}
+
 /** A toposurface: the ground, as points with a height each. */
 export interface Topo {
   id: string;
@@ -362,6 +385,8 @@ export interface Project {
   shafts: Shaft[];
   details: Detail[];
   topos: Topo[];
+  sheets: Sheet[];
+  revisions: Revision[];
   /** The ids of elements pinned in place. */
   pinned?: string[];
   /** The project's own door and window types. The first of each kind is what a new one is unless another is chosen. */
@@ -890,6 +915,18 @@ export class Store {
     const made = this.editor.addWallFoundations(this.picked);
     if (made) this.changed();
     return made;
+  }
+
+  /** Replace the project's sheets. Throws with the reason if they are not valid. */
+  putSheets(sheets: Sheet[]): void {
+    this.editor.putSheets(JSON.stringify(sheets));
+    this.changed();
+  }
+
+  /** Replace the project's revisions. Throws with the reason if they are not valid. */
+  putRevisions(revisions: Revision[]): void {
+    this.editor.putRevisions(JSON.stringify(revisions));
+    this.changed();
   }
 
   /** Add a toposurface from points and the height of each above the level. */

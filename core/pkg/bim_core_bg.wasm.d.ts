@@ -70,6 +70,8 @@ export const editor_putLevel: (a: number, b: number, c: number, d: number, e: nu
 export const editor_putMaterial: (a: number, b: number, c: number, d: number) => void;
 export const editor_putOpeningType: (a: number, b: number, c: number, d: number) => void;
 export const editor_putPhases: (a: number, b: number, c: number, d: number) => void;
+export const editor_putRevisions: (a: number, b: number, c: number, d: number) => void;
+export const editor_putSheets: (a: number, b: number, c: number, d: number) => void;
 export const editor_putType: (a: number, b: number, c: number, d: number) => void;
 export const editor_redo: (a: number) => number;
 export const editor_reset: (a: number) => void;

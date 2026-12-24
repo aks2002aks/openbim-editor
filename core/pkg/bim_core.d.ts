@@ -172,6 +172,8 @@ export class Editor {
      * Replace the project's phases, given as JSON `[{ id, name }, …]`, earliest first.
      */
     putPhases(json: string): void;
+    putRevisions(json: string): void;
+    putSheets(json: string): void;
     putType(json: string): void;
     redo(): boolean;
     /**
@@ -371,6 +373,8 @@ export interface InitOutput {
     readonly editor_putMaterial: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putOpeningType: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putPhases: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_putRevisions: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_putSheets: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putType: (a: number, b: number, c: number, d: number) => void;
     readonly editor_redo: (a: number) => number;
     readonly editor_reset: (a: number) => void;

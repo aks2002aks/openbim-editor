@@ -460,6 +460,38 @@ pub struct Shaft {
     pub through: bool,
 }
 
+/// A view placed on a sheet.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct SheetView {
+    /// "plan" (of a level), "callout" (a callout's area, enlarged), "schedule" or "legend".
+    pub kind: String,
+    /// The level's id, the callout's id or the schedule's name. Empty for a legend.
+    #[serde(default)]
+    pub target: String,
+}
+
+/// A sheet of drawings: views laid out over a title block.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct Sheet {
+    pub id: String,
+    /// Its number in the set, such as "A-101".
+    pub number: String,
+    pub name: String,
+    /// "A4", "A3", "A2" or "A1".
+    pub size: String,
+    #[serde(default)]
+    pub views: Vec<SheetView>,
+}
+
+/// An issue of the drawings, listed on every sheet.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct Revision {
+    pub id: String,
+    pub number: String,
+    pub date: String,
+    pub description: String,
+}
+
 /// A toposurface: the ground, as points with a height each, joined into triangles.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -668,6 +700,10 @@ pub struct Project {
     pub details: Vec<Detail>,
     #[serde(default)]
     pub topos: Vec<Topo>,
+    #[serde(default)]
+    pub sheets: Vec<Sheet>,
+    #[serde(default)]
+    pub revisions: Vec<Revision>,
     /// The ids of elements pinned in place: they are not dragged, turned, mirrored or deleted until unpinned.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pinned: Vec<String>,

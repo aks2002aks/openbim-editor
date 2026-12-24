@@ -167,6 +167,7 @@
             <button class="tool" data-tool="region" title="Filled region: sketch a boundary to hatch"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 13l8-8M4 19L18 5M10 19l10-10M16 19l4-4" /></svg><span>Region</span></button>
             <button class="tool" data-tool="mask" title="Masking region: sketch a boundary to blank out the floors and rooms under it"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z" stroke-dasharray="3 3" /></svg><span>Mask</span></button>
             <button class="tool" data-tool="cloud" title="Revision cloud: sketch a boundary around what changed"><svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 01-.5-8A5 5 0 0116 8.5a4 4 0 012 7.5 3 3 0 01-3 2z" /></svg><span>Revision cloud</span></button>
+            <button class="tool" data-tool="callout" title="Callout: frame part of the plan to show it enlarged on a sheet"><svg viewBox="0 0 24 24"><path d="M4 6h10v8H4z" stroke-dasharray="3 2" /><path d="M14 14l6 5" /><circle cx="20" cy="19" r="2" /></svg><span>Callout</span></button>
           </div>
           <div class="caption">Text</div>
         </div>
@@ -417,7 +418,12 @@
           </section>
           <section class="view schedule" data-pane="sheet">
             <header>
-              <label>Paper <select id="sheet-size"><option value="A4">A4</option><option value="A3" selected>A3</option><option value="A2">A2</option><option value="A1">A1</option></select></label>
+              <label>Sheet <select id="sheet-pick" aria-label="Sheet shown"></select></label>
+              <button id="sheet-new" title="Add a sheet to the set">New sheet</button>
+              <button id="sheet-edit" title="Change this sheet's number, name, paper and views">Edit sheet…</button>
+              <button id="sheet-list" title="Every sheet in the set">Sheet list</button>
+              <button id="sheet-revisions" title="The issues of the drawings">Revisions</button>
+              <label hidden>Paper <select id="sheet-size"><option value="A4">A4</option><option value="A3" selected>A3</option><option value="A2">A2</option><option value="A1">A1</option></select></label>
               <span id="sheet-note" class="muted"></span>
               <span class="spacer"></span>
               <button id="sheet-print" title="Print the sheet, or choose Save as PDF in the print dialog">Print / Save as PDF</button>

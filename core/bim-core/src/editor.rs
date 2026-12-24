@@ -526,6 +526,39 @@ impl Editor {
     }
 
     /// Replace the list of phases. Elements keep their phasing where their phase is still there.
+    /// Replace the project's sheets.
+    pub fn put_sheets(&mut self, json: &str) -> Result<(), String> {
+        let sheets: Vec<Sheet> = serde_json::from_str(json).map_err(|e| format!("Those sheets are not valid: {e}"))?;
+        for (i, s) in sheets.iter().enumerate() {
+            if s.number.trim().is_empty() || s.name.trim().is_empty() {
+                return Err("A sheet needs a number and a name.".into());
+            }
+            if sheets[..i].iter().any(|o| o.number == s.number) {
+                return Err(format!("Two sheets cannot both be numbered {}.", s.number));
+            }
+            if !["A4", "A3", "A2", "A1"].contains(&s.size.as_str()) {
+                return Err("A sheet is A4, A3, A2 or A1.".into());
+            }
+            if s.views.iter().any(|v| !["plan", "callout", "schedule", "legend"].contains(&v.kind.as_str())) {
+                return Err("A sheet holds plans, callouts, schedules and legends.".into());
+            }
+        }
+        self.checkpoint();
+        self.project.sheets = sheets;
+        Ok(())
+    }
+
+    /// Replace the project's revisions, in the order they were issued.
+    pub fn put_revisions(&mut self, json: &str) -> Result<(), String> {
+        let revisions: Vec<Revision> = serde_json::from_str(json).map_err(|e| format!("Those revisions are not valid: {e}"))?;
+        if revisions.iter().any(|r| r.number.trim().is_empty()) {
+            return Err("A revision needs a number.".into());
+        }
+        self.checkpoint();
+        self.project.revisions = revisions;
+        Ok(())
+    }
+
     pub fn put_phases(&mut self, json: &str) -> Result<(), String> {
         let phases: Vec<Phase> = serde_json::from_str(json).map_err(|e| format!("Those phases are not valid: {e}"))?;
         if phases.is_empty() {
@@ -637,8 +670,10 @@ impl Editor {
     /// Add drafting to a plan: `shape` is "line", "region", "mask" or "cloud".
     pub fn add_detail(&mut self, level: &str, shape: &str, points: Vec<Point>) -> String {
         let id = self.new_id("detail");
+        // A callout is a view, so it gets a name to be placed on sheets by.
+        let name = (shape == "callout").then(|| format!("Callout {}", self.project.details.iter().filter(|d| d.shape == "callout").count() + 1));
         self.checkpoint();
-        self.project.details.push(Detail { id: id.clone(), level_id: level.into(), shape: shape.into(), points, style: None, pattern: None, name: None });
+        self.project.details.push(Detail { id: id.clone(), level_id: level.into(), shape: shape.into(), points, style: None, pattern: None, name });
         id
     }
 
@@ -1668,5 +1703,19 @@ mod tests {
         e.undo();
         e.undo();
         assert!(e.project.members.is_empty());
+    }
+
+    #[test]
+    fn sheets_need_a_number_of_their_own_and_callouts_are_named() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let sheet = |n: &str| format!(r#"{{"id":"{n}","number":"{n}","name":"Plans","size":"A3","views":[{{"kind":"plan","target":"{level}"}},{{"kind":"legend"}}]}}"#);
+        e.put_sheets(&format!("[{},{}]", sheet("A-101"), sheet("A-102"))).unwrap();
+        assert_eq!(e.project.sheets[0].views.len(), 2);
+        assert!(e.put_sheets(&format!("[{},{}]", sheet("A-101"), sheet("A-101"))).unwrap_err().contains("A-101"));
+        e.put_revisions(r#"[{"id":"r1","number":"A","date":"2026-12-24","description":"For review"}]"#).unwrap();
+        assert!(e.put_revisions(r#"[{"id":"r1","number":" ","date":"","description":""}]"#).is_err());
+        let id = e.add_detail(&level, "callout", vec![Point::new(0.0, 0.0), Point::new(2.0, 0.0), Point::new(2.0, 2.0), Point::new(0.0, 2.0)]);
+        assert_eq!(e.project.details.iter().find(|d| d.id == id).unwrap().name.as_deref(), Some("Callout 1"));
     }
 }

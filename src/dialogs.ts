@@ -9,7 +9,7 @@ import {
   typeThickness,
   WALL_FUNCTIONS,
 } from './library';
-import { newId, OpeningKind, OpeningType, Phase, SelectionKind, Store } from './model';
+import { newId, OpeningKind, OpeningType, Phase, Project, Revision, SelectionKind, Sheet, SheetView, Store } from './model';
 import { CATEGORIES, CATEGORIES_3D, ViewSettings } from './visibility';
 
 type Say = (message: string, isError?: boolean) => void;
@@ -628,4 +628,168 @@ export function openClashCheck(store: Store, say: Say): void {
     foot.textContent = `${clashes.length} interference${clashes.length === 1 ? '' : 's'} among ${as.length} and ${bs.length} elements.`;
   }
   run();
+}
+
+/** The schedules a sheet can hold. */
+const SHEET_SCHEDULES = ['Walls', 'Doors', 'Windows', 'Rooms', 'Columns', 'Floors, roofs and ceilings', 'Stairs', 'Components', 'Beams, ducts and pipes', 'Materials'];
+
+/** What a view on a sheet is called. */
+export function sheetViewName(p: Project, v: SheetView): string {
+  if (v.kind === 'plan') return `Floor Plan: ${p.levels.find((l) => l.id === v.target)?.name ?? 'deleted level'}`;
+  if (v.kind === 'callout') return p.details.find((d) => d.id === v.target)?.name ?? 'Deleted callout';
+  if (v.kind === 'schedule') return `${v.target} schedule`;
+  return 'Legend';
+}
+
+/** Edit one sheet: its number, name, paper and the views on it. */
+export function openSheetEditor(store: Store, say: Say, sheetId: string, onClose: () => void): void {
+  const { box, body, foot } = dialog('Sheet', false);
+  body.classList.add('stack');
+  box.addEventListener('close', onClose);
+  const change = (edit: (s: Sheet) => void) => {
+    const sheets = structuredClone(store.project.sheets);
+    const sheet = sheets.find((s) => s.id === sheetId);
+    if (!sheet) return;
+    edit(sheet);
+    try {
+      store.putSheets(sheets);
+      foot.textContent = '';
+    } catch (err) {
+      say((err as Error).message, true);
+      foot.textContent = (err as Error).message;
+    }
+    render();
+  };
+  function render(): void {
+    const p = store.project;
+    const sheet = p.sheets.find((s) => s.id === sheetId);
+    if (!sheet) return box.close();
+    const text = (label: string, value: string, apply: (v: string) => void) => {
+      const input = el('input', { value });
+      input.addEventListener('change', () => apply(input.value.trim()));
+      return el('label', { class: 'field' }, label, input);
+    };
+    const size = el('select');
+    size.append(...['A4', 'A3', 'A2', 'A1'].map((s) => new Option(s, s)));
+    size.value = sheet.size;
+    size.addEventListener('change', () => change((s) => (s.size = size.value)));
+    const table = el('table');
+    table.createTHead().append(el('tr', {}, ...['', 'View', ''].map((h) => el('th', { textContent: h }))));
+    const rows = table.createTBody();
+    sheet.views.forEach((v, i) => {
+      const move = (by: number, glyph: string, title: string) => {
+        const b = el('button', { textContent: glyph, title, disabled: i + by < 0 || i + by >= sheet.views.length });
+        b.addEventListener('click', () => change((s) => ([s.views[i], s.views[i + by]] = [s.views[i + by], s.views[i]])));
+        return b;
+      };
+      const del = el('button', { textContent: '✕', title: 'Take this view off the sheet' });
+      del.addEventListener('click', () => change((s) => s.views.splice(i, 1)));
+      rows.append(el('tr', {}, el('td', { textContent: String(i + 1) }), el('td', { class: 'text', textContent: sheetViewName(p, v) }), el('td', { class: 'row' }, move(-1, '↑', 'Earlier'), move(1, '↓', 'Later'), del)));
+    });
+    // What can be added: every plan, every callout, each schedule, a legend.
+    const add = el('select');
+    add.setAttribute('aria-label', 'View to add');
+    const options: [string, SheetView][] = [
+      ...p.levels.map((l) => [`Floor Plan: ${l.name}`, { kind: 'plan', target: l.id }] as [string, SheetView]),
+      ...p.details.filter((d) => d.shape === 'callout').map((d) => [d.name ?? 'Callout', { kind: 'callout', target: d.id }] as [string, SheetView]),
+      ...SHEET_SCHEDULES.map((n) => [`${n} schedule`, { kind: 'schedule', target: n }] as [string, SheetView]),
+      ['Legend', { kind: 'legend', target: '' }],
+    ];
+    add.append(new Option('Add a view…', ''), ...options.map(([name], i) => new Option(name, String(i))));
+    add.addEventListener('change', () => {
+      const picked = options[Number(add.value)]?.[1];
+      if (add.value !== '' && picked) change((s) => s.views.push(picked));
+    });
+    const remove = el('button', { textContent: 'Delete sheet', class: 'danger' });
+    remove.addEventListener('click', () => {
+      try {
+        store.putSheets(store.project.sheets.filter((s) => s.id !== sheetId));
+        box.close();
+      } catch (err) {
+        say((err as Error).message, true);
+      }
+    });
+    body.replaceChildren(
+      text('Number', sheet.number, (v) => change((s) => (s.number = v))),
+      text('Name', sheet.name, (v) => change((s) => (s.name = v))),
+      el('label', { class: 'field' }, 'Paper', size),
+      el('p', { class: 'note', textContent: 'Views share the sheet evenly, in this order, each at the largest standard scale that fits its space.' }),
+      el('div', { class: 'table' }, sheet.views.length ? table : el('div', { class: 'empty', textContent: 'No views on this sheet yet.' })),
+      el('div', { class: 'row' }, add, remove),
+    );
+  }
+  render();
+}
+
+/** The sheet list: every sheet in the set. Clicking one opens it. */
+export function openSheetList(store: Store, open: (id: string) => void): void {
+  const { box, body, foot } = dialog('Sheet list', true);
+  const p = store.project;
+  const table = el('table');
+  table.createTHead().append(el('tr', {}, ...['Number', 'Name', 'Paper', 'Views', 'Current revision'].map((h) => el('th', { textContent: h, class: 'text' }))));
+  const rows = table.createTBody();
+  const revision = p.revisions[p.revisions.length - 1];
+  for (const sheet of p.sheets) {
+    const tr = el(
+      'tr',
+      {},
+      el('td', { class: 'text', textContent: sheet.number }),
+      el('td', { class: 'text', textContent: sheet.name }),
+      el('td', { class: 'text', textContent: sheet.size }),
+      el('td', { class: 'text', textContent: sheet.views.map((v) => sheetViewName(p, v)).join(', ') || '(empty)' }),
+      el('td', { class: 'text', textContent: revision ? `${revision.number}, ${revision.date}` : '' }),
+    );
+    tr.style.cursor = 'pointer';
+    tr.title = 'Open this sheet';
+    tr.addEventListener('click', () => {
+      box.close();
+      open(sheet.id);
+    });
+    rows.append(tr);
+  }
+  body.append(el('div', { class: 'table' }, p.sheets.length ? table : el('div', { class: 'empty', textContent: 'There are no sheets yet.' })));
+  foot.textContent = `${p.sheets.length} sheet${p.sheets.length === 1 ? '' : 's'} in the set.`;
+}
+
+/** Revisions: the issues of the drawings, listed on every sheet. */
+export function openRevisions(store: Store, say: Say, onClose: () => void): void {
+  const { box, body, foot } = dialog('Revisions', true);
+  body.classList.add('stack');
+  box.addEventListener('close', onClose);
+  const put = (revisions: Revision[]) => {
+    try {
+      store.putRevisions(revisions);
+    } catch (err) {
+      say((err as Error).message, true);
+    }
+    render();
+  };
+  function render(): void {
+    const list = store.project.revisions;
+    const table = el('table');
+    table.createTHead().append(el('tr', {}, ...['Number', 'Date', 'Description', ''].map((h) => el('th', { textContent: h, class: 'text' }))));
+    const rows = table.createTBody();
+    for (const r of list) {
+      const field = (key: 'number' | 'date' | 'description', type = 'text') => {
+        const input = el('input', { value: r[key], type });
+        input.setAttribute('aria-label', `${key} of revision ${r.number}`);
+        input.addEventListener('change', () => put(list.map((x) => (x.id === r.id ? { ...x, [key]: input.value.trim() } : x))));
+        return input;
+      };
+      const del = el('button', { textContent: '✕', title: 'Delete this revision' });
+      del.addEventListener('click', () => put(list.filter((x) => x.id !== r.id)));
+      rows.append(el('tr', {}, el('td', {}, field('number')), el('td', {}, field('date', 'date')), el('td', {}, field('description')), el('td', {}, del)));
+    }
+    const add = el('button', { textContent: 'Add revision' });
+    add.addEventListener('click', () =>
+      put([...list, { id: newId('rev'), number: String.fromCharCode(65 + (list.length % 26)), date: new Date().toISOString().slice(0, 10), description: 'Issued' }]),
+    );
+    body.replaceChildren(
+      el('p', { class: 'note', textContent: 'Every sheet lists these in a revision table, and shows the latest in its title block. Mark what changed on a plan with a revision cloud.' }),
+      el('div', { class: 'table' }, list.length ? table : el('div', { class: 'empty', textContent: 'No revisions yet.' })),
+      el('div', { class: 'row' }, add),
+    );
+    foot.textContent = `${list.length} revision${list.length === 1 ? '' : 's'}.`;
+  }
+  render();
 }

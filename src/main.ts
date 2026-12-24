@@ -5,6 +5,7 @@ import {
   Detail,
   Extrusion,
   Shaft,
+  SheetView,
   Topo,
   Footing,
   Member,
@@ -34,10 +35,10 @@ import {
   wallLength,
   wallType,
 } from './model';
-import { openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
+import { openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
 import { FAMILIES, LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
 import { readIfc } from './ifc-link';
-import { PLAN_TYPES, ViewSettings } from './visibility';
+import { fillLegend, PLAN_TYPES, ViewSettings } from './visibility';
 import { readDxf } from './dxf';
 import { currentUnit, fromUnit, setUnit, toUnit, Unit, UNIT_NAMES, unitStep } from './units';
 import { beamSystem, PlanView, Tool, topoTool } from './plan';
@@ -87,6 +88,7 @@ const HINTS: Record<Tool, string> = {
   topo: 'Toposurface: click points on the ground. Each takes the height set in Properties, so change it as you go. Enter or double-click finishes.',
   pad: 'Building pad: sketch its boundary. Set its offset from the level and its thickness in Properties.',
   property: 'Property line: sketch the boundary of the plot; Enter or double-click finishes.',
+  callout: 'Callout: sketch a frame around part of the plan. Add it to a sheet to show it enlarged. Name it in Properties.',
   detail: 'Detail line: click along a run of lines; Enter or double-click finishes. It is drafting, not part of the building.',
   region: 'Filled region: sketch its boundary; Enter or double-click finishes. Set its pattern in Properties.',
   mask: 'Masking region: sketch its boundary to blank out the floors and rooms under it.',
@@ -376,34 +378,162 @@ for (const [id, cls] of [['ui-props', 'hide-props'], ['ui-browser', 'hide-browse
 /** Paper sizes, landscape, in millimetres. */
 const PAPER: Record<string, [number, number]> = { A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594] };
 
-/** Build the sheet for the active level's plan: the drawing at a standard scale over a title block. */
+/** The sheet the sheet window shows. */
+let currentSheetId = '';
+
+/** A project with no sheets gets one for each level's plan, numbered from A-101. */
+function ensureSheets(): void {
+  if (store.project.sheets.length) return;
+  const levels = [...store.project.levels].sort((a, b) => a.elevation - b.elevation);
+  store.putSheets(levels.map((l, i) => ({ id: `sheet-${l.id}`, number: `A-${101 + i}`, name: `Floor Plan: ${l.name}`, size: 'A3', views: [{ kind: 'plan' as const, target: l.id }] })));
+}
+
+function showSheet(id: string): void {
+  currentSheetId = id;
+  openView('sheet');
+  renderSheet();
+}
+
+/** One view of a sheet, drawn to fit a space of `wMm` by `hMm` millimetres of paper. Returns it and its scale, if it has one. */
+function buildSheetView(v: SheetView, wMm: number, hMm: number): { content: HTMLElement; scale: number | null } {
+  const p = store.project;
+  if (v.kind === 'plan' || v.kind === 'callout') {
+    const callout = v.kind === 'callout' ? p.details.find((d) => d.id === v.target) : undefined;
+    const levelId = callout ? callout.levelId : v.target;
+    const missing = document.createElement('em');
+    missing.textContent = 'This view is no longer in the project.';
+    if (!p.levels.some((l) => l.id === levelId) || (v.kind === 'callout' && !callout)) return { content: missing, scale: null };
+    const xs = callout?.points.map((q) => q.x) ?? [];
+    const ys = callout?.points.map((q) => q.y) ?? [];
+    const bounds = callout ? { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) } : undefined;
+    const { url, scale } = plan.renderSheet(Math.round(wMm * 4), Math.round(hMm * 4), 4, { levelId, bounds });
+    const img = document.createElement('img');
+    img.src = url;
+    img.alt = sheetViewName(p, v);
+    return { content: img, scale };
+  }
+  if (v.kind === 'schedule') {
+    const schedule = buildSchedule(p, v.target);
+    const table = document.createElement('table');
+    const line = (cells: (string | number)[], tag: 'th' | 'td') => {
+      const tr = document.createElement('tr');
+      for (const value of cells) {
+        const cell = document.createElement(tag);
+        cell.textContent = String(value);
+        tr.append(cell);
+      }
+      return tr;
+    };
+    table.append(line(schedule.columns, 'th'), ...schedule.rows.map((r) => line(r, 'td')));
+    if (schedule.rows.length) table.append(line(schedule.totals, 'td'));
+    return { content: table, scale: null };
+  }
+  // A legend: what the hatches, colours and lines on the plans mean.
+  const legend = document.createElement('div');
+  legend.className = 'legend';
+  const heading = (text: string) => {
+    const h = document.createElement('h4');
+    h.textContent = text;
+    legend.append(h);
+  };
+  const entry = (name: string, style: Partial<CSSStyleDeclaration>) => {
+    const row = document.createElement('div');
+    const swatch = document.createElement('i');
+    Object.assign(swatch.style, style);
+    row.append(swatch, name);
+    legend.append(row);
+  };
+  heading('Materials');
+  for (const m of p.materials) {
+    const uses = store.materialUses(m.id);
+    if (uses.elements + uses.layers > 0) entry(m.name, { background: `#${m.color.toString(16).padStart(6, '0')}` });
+  }
+  heading('Lines');
+  entry('Wall', { background: '#111' });
+  entry('Roof above', { background: 'none', border: 'none', borderTop: '1.5px dashed #111' });
+  entry('Room separation', { background: 'none', border: 'none', borderTop: '1.5px dashed #5fae7d' });
+  entry('Property line', { background: 'none', border: 'none', borderTop: '1.5px dashed #b0452f' });
+  entry('Revision cloud', { background: 'none', borderColor: '#d04a3c', borderRadius: '40%' });
+  if (view.colourFill) {
+    heading({ name: 'Rooms by name', department: 'Rooms by department', area: 'Rooms by area' }[view.colourFill]);
+    const seen = new Map<string, string>();
+    for (const l of p.levels) for (const [value, colour] of fillLegend(p, l.id, view.colourFill)) if (!seen.has(value)) seen.set(value, colour);
+    for (const [value, colour] of seen) entry(value, { background: colour });
+  }
+  return { content: legend, scale: null };
+}
+
+/** Build a sheet: its views sharing the drawing area, a revision table if there are revisions, over a title block. */
 function buildSheet(): HTMLElement {
-  const size = $<HTMLSelectElement>('sheet-size').value;
-  const [w, h] = PAPER[size];
-  // The drawing area inside the 10 mm frame, above the 28 mm title block, at 4 px to a millimetre.
-  const { url, scale } = plan.renderSheet(Math.round((w - 20) * 4), Math.round((h - 48) * 4), 4);
+  const p = store.project;
+  const data = p.sheets.find((s) => s.id === currentSheetId) ?? p.sheets[0];
   const sheet = document.createElement('div');
   sheet.className = 'sheet';
+  if (!data) return sheet;
+  currentSheetId = data.id;
+  const [w, h] = PAPER[data.size] ?? PAPER.A3;
   sheet.style.aspectRatio = `${w} / ${h}`;
   sheet.style.setProperty('--mm', `${100 / w}cqw`);
   const frame = document.createElement('div');
   frame.className = 'frame';
+  const body = document.createElement('div');
+  body.className = 'body';
   const drawing = document.createElement('div');
   drawing.className = 'drawing';
-  const img = document.createElement('img');
-  img.src = url;
-  img.alt = `Floor plan of ${store.activeLevel.name}`;
-  drawing.append(img);
+  // Inside the 10 mm frame, above the 28 mm title block, beside a 62 mm revision table when there is one.
+  const areaW = w - 20 - (p.revisions.length ? 62 : 0);
+  const areaH = h - 48;
+  const cols = Math.max(1, Math.ceil(Math.sqrt(data.views.length)));
+  const rows = Math.max(1, Math.ceil(data.views.length / cols));
+  drawing.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+  drawing.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+  const scales = new Set<number>();
+  data.views.forEach((v, i) => {
+    // Each view's space, less its padding and the caption under it.
+    const { content, scale } = buildSheetView(v, areaW / cols - 3, areaH / rows - 10);
+    if (scale) scales.add(scale);
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+    const holder = document.createElement('div');
+    holder.className = 'content';
+    holder.append(content);
+    const caption = document.createElement('div');
+    caption.className = 'caption';
+    const detail = document.createElement('span');
+    detail.textContent = scale ? `1:${scale}` : '';
+    caption.append(`${i + 1}  ${sheetViewName(p, v)}`, detail);
+    cell.append(holder, caption);
+    drawing.append(cell);
+  });
+  body.append(drawing);
+  if (p.revisions.length) {
+    const revisions = document.createElement('div');
+    revisions.className = 'revisions';
+    const title = document.createElement('h4');
+    title.textContent = 'Revisions';
+    const table = document.createElement('table');
+    for (const r of p.revisions) {
+      const tr = document.createElement('tr');
+      for (const value of [r.number, r.date, r.description]) {
+        const td = document.createElement('td');
+        td.textContent = value;
+        td.style.whiteSpace = 'normal';
+        tr.append(td);
+      }
+      table.append(tr);
+    }
+    revisions.append(title, table);
+    body.append(revisions);
+  }
   const block = document.createElement('div');
   block.className = 'titleblock';
-  const levels = [...store.project.levels].sort((a, b) => a.elevation - b.elevation);
-  const number = `A-${101 + levels.findIndex((l) => l.id === store.activeLevelId)}`;
   const cells: [string, string, boolean?][] = [
-    ['Project', store.project.name, true],
-    ['Drawing', `Floor Plan: ${store.activeLevel.name}`, true],
-    ['Scale', `1:${scale} @ ${size}`],
-    ['Date', new Date().toISOString().slice(0, 10)],
-    ['Sheet', number, true],
+    ['Project', p.name, true],
+    ['Drawing', data.name, true],
+    ['Scale', scales.size === 1 ? `1:${[...scales][0]} @ ${data.size}` : scales.size ? `As shown @ ${data.size}` : data.size],
+    ['Date', p.revisions[p.revisions.length - 1]?.date || new Date().toISOString().slice(0, 10)],
+    ['Rev', p.revisions[p.revisions.length - 1]?.number ?? '-'],
+    ['Sheet', data.number, true],
   ];
   for (const [label, value, strong] of cells) {
     const cell = document.createElement('div');
@@ -414,18 +544,47 @@ function buildSheet(): HTMLElement {
     cell.append(small, text);
     block.append(cell);
   }
-  frame.append(drawing, block);
+  frame.append(body, block);
   sheet.append(frame);
-  $('sheet-note').textContent = `Floor Plan: ${store.activeLevel.name} at 1:${scale}. Switch level from a plan tab to sheet another floor.`;
+  $('sheet-note').textContent = `${data.views.length} view${data.views.length === 1 ? '' : 's'} on ${data.size}.`;
   return sheet;
 }
 
 function renderSheet(): void {
-  $('sheet-holder').replaceChildren(buildSheet());
+  try {
+    ensureSheets();
+  } catch (err) {
+    return status((err as Error).message, true);
+  }
+  const built = buildSheet();
+  const pick = $<HTMLSelectElement>('sheet-pick');
+  pick.replaceChildren(...store.project.sheets.map((s) => new Option(`${s.number} - ${s.name}`, s.id)));
+  pick.value = currentSheetId;
+  $('sheet-holder').replaceChildren(built);
 }
-$('sheet-size').addEventListener('change', renderSheet);
+$('sheet-pick').addEventListener('change', (e) => {
+  currentSheetId = (e.target as HTMLSelectElement).value;
+  renderSheet();
+});
+$('sheet-new').addEventListener('click', () => {
+  const sheets = store.project.sheets;
+  let n = 101 + sheets.length;
+  while (sheets.some((s) => s.number === `A-${n}`)) n++;
+  const id = `sheet-${Date.now().toString(36)}`;
+  try {
+    store.putSheets([...sheets, { id, number: `A-${n}`, name: 'New sheet', size: 'A3', views: [] }]);
+  } catch (err) {
+    return status((err as Error).message, true);
+  }
+  currentSheetId = id;
+  renderSheet();
+  openSheetEditor(store, status, id, renderSheet);
+});
+$('sheet-edit').addEventListener('click', () => openSheetEditor(store, status, currentSheetId, renderSheet));
+$('sheet-list').addEventListener('click', () => openSheetList(store, showSheet));
+$('sheet-revisions').addEventListener('click', () => openRevisions(store, status, renderSheet));
 $('sheet-print').addEventListener('click', () => {
-  const [w, h] = PAPER[$<HTMLSelectElement>('sheet-size').value];
+  const [w, h] = PAPER[store.project.sheets.find((s) => s.id === currentSheetId)?.size ?? 'A3'] ?? PAPER.A3;
   // The page is exactly the sheet, so the drawing prints at its stated scale.
   let page = document.getElementById('page-size');
   if (!page) {
@@ -1106,7 +1265,12 @@ function renderBrowser(): void {
     [branch('Schedules/Quantities', true)],
     [['Element schedules', '', activeView === 'schedule', () => openView('schedule')]],
   );
-  group([branch('Sheets', true)], [['Floor plan sheet', '', activeView === 'sheet', () => openView('sheet')]]);
+  group(
+    [branch('Sheets', true)],
+    project.sheets.length
+      ? project.sheets.map((s) => [`${s.number} - ${s.name}`, s.size, activeView === 'sheet' && s.id === currentSheetId, () => showSheet(s.id)])
+      : [['Make the sheets', '', false, () => openView('sheet')]],
+  );
 
   const walls = project.walls.filter((w) => w.levelId === store.activeLevelId);
   const wallIds = new Set(walls.map((w) => w.id));
@@ -1568,6 +1732,7 @@ const KIND_ICONS = {
   extrusion: 'M4 9l8-4 8 4-8 4zM4 9v7l8 4 8-4V9M12 13v7',
   shaft: 'M4 8l8-4 8 4-8 4zM9 7.5l3-1.5 3 1.5-3 1.5zM4 8v8l8 4 8-4V8',
   detail: 'M4 19l6-9 5 5 5-10',
+  callout: 'M4 6h10v8H4zM14 14l6 5',
   roomauto: 'M4 4h16v16H4zM9 15l3-6 3 6M10 13h4',
   separator: 'M4 4h16v16H4zM12 4v16',
   topo: 'M2 18l6-7 4 4 4-8 6 11zM2 21h20',
@@ -1960,6 +2125,7 @@ function topoProps(x: Topo): HTMLElement[] {
 function detailProps(x: Detail): HTMLElement[] {
   const edit = editor('detail', x.id);
   const rows: HTMLElement[] = [];
+  if (x.shape === 'callout') rows.push(textField('View name', x.name ?? 'Callout', (v) => edit((d) => (d.name = v))));
   if (x.shape === 'line') {
     rows.push(selectField('Line style', [['solid', 'Solid'], ['dashed', 'Dashed'], ['centre', 'Centre line']], x.style ?? 'solid', (v) => edit((d) => (d.style = v))));
   } else if (x.shape === 'region') {

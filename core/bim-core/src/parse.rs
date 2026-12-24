@@ -32,6 +32,8 @@ pub fn new_project(level_id: &str) -> Project {
         shafts: vec![],
         details: vec![],
         topos: vec![],
+        sheets: vec![],
+        revisions: vec![],
         pinned: vec![],
         opening_types: crate::library::default_opening_types(),
         phases: crate::model::default_phases(),

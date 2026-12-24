@@ -295,6 +295,14 @@ impl Editor {
     pub fn set_name(&mut self, name: &str) {
         self.inner.set_name(name);
     }
+    #[wasm_bindgen(js_name = putSheets)]
+    pub fn put_sheets(&mut self, json: &str) -> Result<(), JsError> {
+        self.inner.put_sheets(json).map_err(refused)
+    }
+    #[wasm_bindgen(js_name = putRevisions)]
+    pub fn put_revisions(&mut self, json: &str) -> Result<(), JsError> {
+        self.inner.put_revisions(json).map_err(refused)
+    }
     #[wasm_bindgen(js_name = putOpeningType)]
     pub fn put_opening_type(&mut self, json: &str) -> Result<(), JsError> {
         self.inner.put_opening_type(json).map_err(refused)

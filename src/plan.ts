@@ -16,12 +16,12 @@ type WallTool = 'split' | 'trim' | 'align';
 /** Tools that draw a closed boundary. */
 type AreaTool = SlabKind | 'room' | 'extrusion' | 'shaft' | 'beamsystem' | 'topo' | DetailTool;
 /** Tools that draft on the plan: a detail line, a filled region, a masking region, a revision cloud. */
-type DetailTool = 'detail' | 'region' | 'mask' | 'cloud' | 'property' | 'separator';
+type DetailTool = 'detail' | 'region' | 'mask' | 'cloud' | 'property' | 'separator' | 'callout';
 /** The height the Toposurface tool gives the next point, in metres above the level. */
 export const topoTool = { elevation: 0 };
 /** Spacing of the beams the Beam system tool lays, in metres. */
 export const beamSystem = { spacing: 0.6 };
-const isDetail = (tool: Tool): tool is DetailTool => tool === 'detail' || tool === 'region' || tool === 'mask' || tool === 'cloud' || tool === 'property' || tool === 'separator';
+const isDetail = (tool: Tool): tool is DetailTool => tool === 'detail' || tool === 'region' || tool === 'mask' || tool === 'cloud' || tool === 'property' || tool === 'separator' || tool === 'callout';
 export type Tool =
   | 'select' | LineTool | OpeningKind | AreaTool | WallTool
   | 'column' | 'footing' | 'roomauto' | 'text' | 'tag' | 'component' | 'paint';
@@ -164,17 +164,22 @@ export class PlanView {
    * pixels to a millimetre of paper, at the largest standard scale that fits.
    * Returns the picture and the scale, as in 1:100.
    */
-  renderSheet(wPx: number, hPx: number, pxPerMm: number): { url: string; scale: number } {
+  renderSheet(wPx: number, hPx: number, pxPerMm: number, of: { levelId?: string; bounds?: { minX: number; minY: number; maxX: number; maxY: number } } = {}): { url: string; scale: number } {
     const sheet = document.createElement('canvas');
     sheet.width = wPx;
     sheet.height = hPx;
     const saved = { ctx: this.ctx, scale: this.scale, cx: this.cx, cy: this.cy };
-    const b = this.bounds() ?? { minX: -1, minY: -1, maxX: 1, maxY: 1 };
+    // Another level's plan is drawn by looking at that level for the length of the drawing.
+    const level = this.store.activeLevelId;
+    if (of.levelId) this.store.activeLevelId = of.levelId;
+    // A callout is drawn tight to its frame; a whole plan with a margin for what sits outside the walls.
+    const margin = of.bounds ? 0.1 : 2;
+    const b = of.bounds ?? this.bounds() ?? { minX: -1, minY: -1, maxX: 1, maxY: 1 };
     let scale = 1000;
-    for (const candidate of [20, 50, 100, 200, 500, 1000]) {
+    for (const candidate of [5, 10, 20, 50, 100, 200, 500, 1000]) {
       const pxPerMetre = (1000 / candidate) * pxPerMm;
       // Leave a margin for dimensions, tags and grid bubbles outside the walls.
-      if ((b.maxX - b.minX + 2) * pxPerMetre <= wPx && (b.maxY - b.minY + 2) * pxPerMetre <= hPx) {
+      if ((b.maxX - b.minX + margin) * pxPerMetre <= wPx && (b.maxY - b.minY + margin) * pxPerMetre <= hPx) {
         scale = candidate;
         break;
       }
@@ -188,6 +193,7 @@ export class PlanView {
       this.draw();
     } finally {
       this.paper = null;
+      this.store.activeLevelId = level;
       Object.assign(this, saved);
       this.draw();
     }
