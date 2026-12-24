@@ -85,6 +85,8 @@ export class View3D {
   /** Catches the model's shadow; invisible but for the shadow on it. */
   private ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.28 }));
   private shadows = false;
+  /** The shape of the picture being taken for a sheet, while one is. */
+  private aspect: number | null = null;
   private box: THREE.Box3 | null = null;
   private mullionMaterial = new THREE.MeshStandardMaterial({ color: 0x4d5560, roughness: 0.5, metalness: 0.4 });
   /** Ducts and pipes. */
@@ -233,6 +235,46 @@ export class View3D {
       const edges = new THREE.EdgesGeometry(mesh.geometry, 20);
       mesh.add(new THREE.LineSegments(edges, lit ? this.edgeLitMaterial : this.edgeMaterial));
       if (this.style === 'hidden' && !lit) mesh.material = this.paperMaterial;
+    }
+  }
+
+  /**
+   * A picture of the model from one of its views, for a sheet: hidden-line on white, `wPx` by `hPx`.
+   * The window goes back to what it was showing afterwards.
+   */
+  snapshot(name: ViewName, wPx: number, hPx: number): string {
+    const saved = { name: this.viewName, style: this.style, camera: this.cameraState(), size: this.renderer.getSize(new THREE.Vector2()), background: this.scene.background, box: this.box };
+    const grid = this.scene.children.find((o) => o instanceof THREE.GridHelper);
+    try {
+      this.aspect = wPx / hPx;
+      this.renderer.setSize(wPx, hPx, false);
+      this.camera.aspect = this.aspect;
+      this.camera.updateProjectionMatrix();
+      this.box = null;
+      this.scene.background = new THREE.Color(0xffffff);
+      if (grid) grid.visible = false;
+      this.style = name === '3d' ? 'edges' : 'hidden';
+      this.exporting = true; // nothing shown as selected, nothing faded
+      this.rebuild();
+      this.exporting = false;
+      this.applyStyle();
+      this.setView(name);
+      this.controls.update();
+      this.renderer.render(this.scene, this.active);
+      return this.canvas.toDataURL('image/png');
+    } finally {
+      this.exporting = false;
+      this.aspect = null;
+      if (grid) grid.visible = true;
+      this.scene.background = saved.background;
+      this.box = saved.box;
+      this.style = saved.style;
+      this.renderer.setSize(saved.size.x, saved.size.y, false);
+      this.camera.aspect = saved.size.x / Math.max(saved.size.y, 1);
+      this.camera.updateProjectionMatrix();
+      this.setView(saved.name);
+      if (saved.name === '3d') this.applyCamera(saved.camera);
+      this.dirty = true;
     }
   }
 
@@ -393,7 +435,7 @@ export class View3D {
 
   /** Size the flat camera's box to the canvas. */
   private frameOrtho(): void {
-    const aspect = this.canvas.clientWidth / Math.max(this.canvas.clientHeight, 1);
+    const aspect = this.aspect ?? this.canvas.clientWidth / Math.max(this.canvas.clientHeight, 1);
     this.ortho.left = -this.orthoHalf * aspect;
     this.ortho.right = this.orthoHalf * aspect;
     this.ortho.top = this.orthoHalf;

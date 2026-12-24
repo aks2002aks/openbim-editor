@@ -220,6 +220,8 @@ impl Project {
             out.push(Draw::Section { id: s.id.clone(), ax: s.ax, ay: s.ay, bx: s.bx, by: s.by, name: s.name.clone() });
         }
         for d in self.dimensions.iter().filter(|d| here(&d.level_id)) {
+            // Where its points are now: on the wall ends it is tied to, if any.
+            let d = &self.dimension_now(d);
             let (p, q) = d.line();
             let kind = d.kind.as_deref().unwrap_or("aligned");
             let metres = match kind {
@@ -334,6 +336,7 @@ impl Project {
             }
         }
         for d in self.dimensions.iter().filter(|d| here(&d.level_id)) {
+            let d = &self.dimension_now(d);
             let (a, b) = d.line();
             // An angle is picked by its arc; everything else by its line.
             let on_arc = d.kind.as_deref() == Some("angular") && (p.distance(Point::new(d.ax, d.ay)) - d.offset).abs() <= near * 1.5;
@@ -620,5 +623,23 @@ mod tests {
         assert_eq!(&texts[5..], ["⌀ 10000", "E 1500 N 2000"]);
         let label = drawn.iter().find_map(|d| if let Draw::Tag { label, .. } = d { Some(label.clone()) } else { None }).unwrap();
         assert_eq!(Some(label), e.project.type_name(&crate::model::Sel::new(crate::model::Kind::Wall, &wall)));
+    }
+
+    #[test]
+    fn a_dimension_drawn_between_wall_ends_follows_the_walls() {
+        let mut e = crate::Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let wall = e.add_wall(&level, Point::new(0.0, 0.0), Point::new(4.0, 0.0), None);
+        e.add_dimension(&level, Point::new(0.0, 0.0), Point::new(4.0, 0.0));
+        e.add_dimension(&level, Point::new(0.0, 1.0), Point::new(4.0, 1.0));
+        let read = |e: &crate::Editor| -> Vec<f64> { e.project.plan(&level).into_iter().filter_map(|d| if let Draw::Dimension { millimetres, .. } = d { Some(millimetres) } else { None }).collect() };
+        assert_eq!(read(&e), [4000.0, 4000.0]);
+        // The wall is made longer: the dimension on its ends follows, the one beside it does not.
+        e.project.walls.iter_mut().find(|w| w.id == wall).unwrap().bx = 6.0;
+        assert_eq!(read(&e), [6000.0, 4000.0]);
+        // Moved by hand, it lets go.
+        let sel = crate::model::Sel::new(crate::model::Kind::Dimension, &e.project.dimensions[0].id.clone());
+        e.rotate_by(&[sel], 90.0, None);
+        assert!(e.project.dimensions[0].a_ref.is_none());
     }
 }

@@ -309,6 +309,14 @@ pub struct Grid {
     pub by: f64,
 }
 
+/// One end of a wall: what a dimension's point can be tied to.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct EndRef {
+    pub id: String,
+    /// "a" for the wall's start, "b" for its end.
+    pub end: String,
+}
+
 /// A dimension between two points, its line drawn `offset` metres to one side.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -326,6 +334,11 @@ pub struct Dimension {
     /// distance from a to b.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// The wall ends its two points are tied to, where they were drawn on them: the dimension follows the walls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a_ref: Option<EndRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub b_ref: Option<EndRef>,
     /// Angular: the angle from the first arm to the second, in degrees, clockwise on the plan when positive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sweep: Option<f64>,
@@ -581,9 +594,13 @@ pub struct Issue {
 pub struct SheetView {
     /// "plan" (of a level), "callout" (a callout's area, enlarged), "schedule" or "legend".
     pub kind: String,
-    /// The level's id, the callout's id or the schedule's name. Empty for a legend.
+    /// The level's id, the callout's id, the schedule's name, or for "view3d" the view ("3d", "south", a section).
+    /// Empty for a legend.
     #[serde(default)]
     pub target: String,
+    /// Where it sits on the sheet, if it is placed by hand: left, top, width and height as fractions of the drawing area.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<[f64; 4]>,
 }
 
 /// A sheet of drawings: views laid out over a title block.
@@ -953,7 +970,15 @@ impl Element for Ramp {
 }
 impl Element for Dimension {
     on_level!();
-    two_ends!();
+    fn transform(&mut self, f: &dyn Fn(Point) -> Point, _quarter_turn: bool) {
+        let (a, b) = (f(Point::new(self.ax, self.ay)), f(Point::new(self.bx, self.by)));
+        (self.ax, self.ay, self.bx, self.by) = (a.x, a.y, b.x, b.y);
+        // Moved by hand, it no longer follows the walls it was drawn on.
+        (self.a_ref, self.b_ref) = (None, None);
+    }
+    fn anchor(&self) -> Option<Point> {
+        Some(Point::new((self.ax + self.bx) / 2.0, (self.ay + self.by) / 2.0))
+    }
 }
 impl Element for Member {
     on_level!();
@@ -1280,6 +1305,31 @@ impl Project {
             }
             None => crate::geometry::component_parts(&c.family, c.width, c.depth, c.height),
         }
+    }
+
+    /// The wall end at a point on a level, if there is one: what a dimension drawn from there is tied to.
+    pub fn wall_end_at(&self, level: &str, p: Point) -> Option<EndRef> {
+        self.walls.iter().filter(|w| w.level_id == level).find_map(|w| {
+            let end = if w.a().distance(p) < 1e-3 { "a" } else if w.b().distance(p) < 1e-3 { "b" } else { return None };
+            Some(EndRef { id: w.id.clone(), end: end.into() })
+        })
+    }
+
+    /// A dimension as it stands now: its tied points moved to where their wall ends are.
+    pub fn dimension_now(&self, d: &Dimension) -> Dimension {
+        let at = |r: &Option<EndRef>| {
+            let r = r.as_ref()?;
+            let w = self.wall(&r.id)?;
+            Some(if r.end == "a" { w.a() } else { w.b() })
+        };
+        let mut now = d.clone();
+        if let Some(p) = at(&d.a_ref) {
+            (now.ax, now.ay) = (p.x, p.y);
+        }
+        if let Some(p) = at(&d.b_ref) {
+            (now.bx, now.by) = (p.x, p.y);
+        }
+        now
     }
 
     /// A door or window type by id, or the first of that kind.

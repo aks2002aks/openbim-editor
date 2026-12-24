@@ -448,7 +448,7 @@ impl Editor {
     pub fn add_dimension(&mut self, level: &str, a: Point, b: Point) -> String {
         let id = self.new_id("dimension");
         self.checkpoint();
-        self.project.dimensions.push(Dimension { id: id.clone(), level_id: level.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, offset: 0.6, kind: None, sweep: None });
+        self.project.dimensions.push(Dimension { id: id.clone(), level_id: level.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, offset: 0.6, kind: None, sweep: None, a_ref: self.project.wall_end_at(level, a), b_ref: self.project.wall_end_at(level, b) });
         id
     }
 
@@ -471,7 +471,11 @@ impl Editor {
         };
         let id = self.new_id("dimension");
         self.checkpoint();
-        self.project.dimensions.push(Dimension { id: id.clone(), level_id: level.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, offset, kind: Some(kind.into()), sweep });
+        self.project.dimensions.push(Dimension { id: id.clone(), level_id: level.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, offset, kind: Some(kind.into()), sweep,
+            // A linear dimension drawn from wall end to wall end follows those walls.
+            a_ref: kind.starts_with("linear").then(|| self.project.wall_end_at(level, a)).flatten(),
+            b_ref: kind.starts_with("linear").then(|| self.project.wall_end_at(level, b)).flatten(),
+        });
         Ok(id)
     }
 
@@ -748,8 +752,11 @@ impl Editor {
             if !["A4", "A3", "A2", "A1"].contains(&s.size.as_str()) {
                 return Err("A sheet is A4, A3, A2 or A1.".into());
             }
-            if s.views.iter().any(|v| !["plan", "callout", "schedule", "legend", "notes"].contains(&v.kind.as_str())) {
-                return Err("A sheet holds plans, callouts, schedules and legends.".into());
+            if s.views.iter().any(|v| !["plan", "callout", "schedule", "legend", "notes", "view3d"].contains(&v.kind.as_str())) {
+                return Err("A sheet holds plans, callouts, 3D views, schedules, legends and notes.".into());
+            }
+            if s.views.iter().filter_map(|v| v.frame).any(|f| f.iter().any(|n| !(0.0..=1.0).contains(n)) || f[2] < 0.02 || f[3] < 0.02) {
+                return Err("A view placed by hand must sit inside the sheet.".into());
             }
         }
         self.checkpoint();
@@ -1579,6 +1586,17 @@ impl Editor {
             self.checkpoint();
         }
         self.apply_drag(&drag, world, free, reach);
+        // A dimension dragged by hand lets go of the wall ends it was tied to.
+        if drag.sel.kind == Kind::Dimension {
+            if let Some(d) = self.project.dimensions.iter_mut().find(|d| d.id == drag.sel.id) {
+                if !matches!(drag.part, Part::B) {
+                    d.a_ref = None;
+                }
+                if !matches!(drag.part, Part::A) {
+                    d.b_ref = None;
+                }
+            }
+        }
         self.drag = Some(drag);
     }
 

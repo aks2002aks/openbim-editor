@@ -46,7 +46,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Clipboard: copy, cut, paste, paste to another level | done | Ctrl/Cmd+C, X, V; pasting on another level lands in the same place |
 | User Interface toggles (Properties, Project Browser, status bar) | done | View tab |
 | Parametric constraints (locks, equal spacing, aligned-to) | todo | |
-| Bidirectional associativity across views | partial | plan, 3D, schedules and properties share one model; dimensions are not associative |
+| Bidirectional associativity across views | partial | plan, 3D, schedules, sheets and properties share one model; dimensions follow the wall ends they are drawn on |
 | Phasing | partial | named phases, created and demolished per element, a phase to view by (existing greyed, demolition red, future hidden); schedules and exports ignore it |
 | Design options | partial | named options; elements assigned in Properties; the views show the main model plus one option; no option sets or accept-primary |
 | Worksets / multi-user worksharing | partial | a central project on the worksharing server (`npm run share`, this machine only by default); no worksets, borrowing or element locks |
@@ -135,7 +135,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 
 | Feature | Status | Notes |
 |---|---|---|
-| Aligned dimension | partial | between two points; not tied to elements |
+| Aligned dimension | partial | between two points; drawn from wall end to wall end it follows those walls; not tied to other elements |
 | Linear, angular, radial, diameter, arc-length dimensions | partial | linear (across or down), angular, radial and diameter, between picked points; no arc length; not tied to elements |
 | Spot elevation, spot coordinate, spot slope | partial | spot elevation (the level's height, plus the ground's over a toposurface) and spot coordinate; no slopes |
 | Text | partial | several lines, bold and italic, with an optional leader arrow; one font |
@@ -150,16 +150,16 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 |---|---|---|
 | Floor plan per level | done | |
 | 3D view (perspective orbit) | done | |
-| Elevations (north, south, east, west) and top view | partial | camera views of the 3D model; not annotatable drawings |
+| Elevations (north, south, east, west) and top view | partial | camera views of the 3D model, placed on sheets as hidden-line drawings; not annotatable |
 | Visual styles | partial | shaded, shaded with edges, hidden line, wireframe; no realistic or ray trace |
-| Section | partial | a line in plan gives a cut, flat view of the model; cut faces are not filled and it cannot be annotated |
+| Section | partial | a line in plan gives a cut, flat view of the model, which can be placed on a sheet; cut faces are not filled and it cannot be annotated |
 | Callout, drafting view, legend | partial | callouts framed on a plan and shown enlarged on a sheet; a legend view of materials, line types and colour fill; no drafting views |
 | Reflected ceiling plan, structural plan, area plan | partial | plan kinds (floor, reflected ceiling, structural, services) as category presets of the one plan window; not separate saved views |
 | Camera and walkthrough | partial | a walkthrough view at eye height, walked with the keyboard; saved cameras (per browser); no recorded paths |
 | Schedules / quantities | partial | fixed columns per category with a column chooser, totals, CSV export; sort by a column and filter rows; not editable |
 | Sheet list, note block | done | sheet list; general notes as a note block on sheets |
-| Sheets, title blocks, print to PDF | partial | sheets stored in the project, each with a number, name, paper size and several views (plans, callouts, schedules, legends) sharing the sheet evenly; fixed title block; views cannot be placed freely |
-| Viewports, sheet list, revisions on sheets | partial | sheet list, revisions with a table on every sheet and the latest in the title block; viewports are laid out automatically |
+| Sheets, title blocks, print to PDF | partial | sheets stored in the project, each with a number, name, paper size and several views (plans, callouts, 3D views, elevations, sections, schedules, legends, notes); views share the sheet or are placed by hand in percent; fixed title block |
+| Viewports, sheet list, revisions on sheets | partial | sheet list, revisions with a table on every sheet; viewports placed automatically or by typed position, not by dragging |
 | Visibility/Graphics by category, per view kind | done | plan and 3D; remembered per browser |
 | Hide in view, reveal hidden | done | until the session ends |
 | Graphic overrides per element, view templates, filters | partial | a colour per element in the views (per session); view templates saved in the browser; no rule-based filters |

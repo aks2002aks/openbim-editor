@@ -284,8 +284,10 @@ export interface Issue {
 
 /** A view placed on a sheet: a level's plan, a callout, a schedule (by name) or a legend. */
 export interface SheetView {
-  kind: 'plan' | 'callout' | 'schedule' | 'legend' | 'notes';
+  kind: 'plan' | 'callout' | 'schedule' | 'legend' | 'notes' | 'view3d';
   target: string;
+  /** Where it sits on the sheet, if placed by hand: left, top, width and height as fractions of the drawing area. */
+  frame?: [number, number, number, number];
 }
 
 /** A sheet of drawings: views laid out over a title block. */

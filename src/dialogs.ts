@@ -640,6 +640,10 @@ export function sheetViewName(p: Project, v: SheetView): string {
   if (v.kind === 'callout') return p.details.find((d) => d.id === v.target)?.name ?? 'Deleted callout';
   if (v.kind === 'schedule') return `${v.target} schedule`;
   if (v.kind === 'notes') return 'General notes';
+  if (v.kind === 'view3d') {
+    const names: Record<string, string> = { '3d': '3D view', top: 'Top view', south: 'South elevation', north: 'North elevation', east: 'East elevation', west: 'West elevation' };
+    return names[v.target] ?? p.sections.find((s) => `section:${s.id}` === v.target)?.name ?? 'Deleted section';
+  }
   return 'Legend';
 }
 
@@ -676,7 +680,7 @@ export function openSheetEditor(store: Store, say: Say, sheetId: string, onClose
     size.value = sheet.size;
     size.addEventListener('change', () => change((s) => (s.size = size.value)));
     const table = el('table');
-    table.createTHead().append(el('tr', {}, ...['', 'View', ''].map((h) => el('th', { textContent: h }))));
+    table.createTHead().append(el('tr', {}, ...['', 'View', 'Place (%)', ''].map((h) => el('th', { textContent: h }))));
     const rows = table.createTBody();
     sheet.views.forEach((v, i) => {
       const move = (by: number, glyph: string, title: string) => {
@@ -686,7 +690,18 @@ export function openSheetEditor(store: Store, say: Say, sheetId: string, onClose
       };
       const del = el('button', { textContent: '✕', title: 'Take this view off the sheet' });
       del.addEventListener('click', () => change((s) => s.views.splice(i, 1)));
-      rows.append(el('tr', {}, el('td', { textContent: String(i + 1) }), el('td', { class: 'text', textContent: sheetViewName(p, v) }), el('td', { class: 'row' }, move(-1, '↑', 'Earlier'), move(1, '↓', 'Later'), del)));
+      // Placed by hand: left, top, width and height, as percentages of the drawing area. Empty leaves it to the grid.
+      const place = el('input', { value: v.frame ? v.frame.map((n) => Math.round(n * 100)).join(' ') : '', placeholder: 'auto' });
+      place.setAttribute('aria-label', `Place ${sheetViewName(p, v)}: left, top, width and height in percent`);
+      place.title = 'Left, top, width and height in percent of the sheet, such as 0 0 50 60. Empty lets the views share the sheet evenly.';
+      place.style.width = '8em';
+      place.addEventListener('change', () => {
+        const numbers = place.value.trim().split(/[\s,]+/).filter(Boolean).map((n) => Number(n) / 100);
+        if (numbers.length === 0) return change((s) => delete s.views[i].frame);
+        if (numbers.length !== 4 || numbers.some((n) => !Number.isFinite(n))) return void (foot.textContent = 'Give four numbers: left, top, width and height, in percent.');
+        change((s) => (s.views[i].frame = [numbers[0], numbers[1], Math.min(numbers[2], 1 - numbers[0]), Math.min(numbers[3], 1 - numbers[1])]));
+      });
+      rows.append(el('tr', {}, el('td', { textContent: String(i + 1) }), el('td', { class: 'text', textContent: sheetViewName(p, v) }), el('td', {}, place), el('td', { class: 'row' }, move(-1, '↑', 'Earlier'), move(1, '↓', 'Later'), del)));
     });
     // What can be added: every plan, every callout, each schedule, a legend.
     const add = el('select');
@@ -697,6 +712,8 @@ export function openSheetEditor(store: Store, say: Say, sheetId: string, onClose
       ...SHEET_SCHEDULES.map((n) => [`${n} schedule`, { kind: 'schedule', target: n }] as [string, SheetView]),
       ['Legend', { kind: 'legend', target: '' }],
       ['General notes', { kind: 'notes', target: '' }],
+      ...(['3d', 'south', 'north', 'east', 'west', 'top'] as const).map((t) => [sheetViewName(p, { kind: 'view3d', target: t }), { kind: 'view3d', target: t }] as [string, SheetView]),
+      ...p.sections.map((s) => [`Section: ${s.name}`, { kind: 'view3d', target: `section:${s.id}` }] as [string, SheetView]),
     ];
     add.append(new Option('Add a view…', ''), ...options.map(([name], i) => new Option(name, String(i))));
     add.addEventListener('change', () => {
@@ -716,7 +733,7 @@ export function openSheetEditor(store: Store, say: Say, sheetId: string, onClose
       text('Number', sheet.number, (v) => change((s) => (s.number = v))),
       text('Name', sheet.name, (v) => change((s) => (s.name = v))),
       el('label', { class: 'field' }, 'Paper', size),
-      el('p', { class: 'note', textContent: 'Views share the sheet evenly, in this order, each at the largest standard scale that fits its space.' }),
+      el('p', { class: 'note', textContent: 'Views share the sheet evenly, in this order, each at the largest standard scale that fits its space. To place one yourself, give its left, top, width and height in percent.' }),
       el('div', { class: 'table' }, sheet.views.length ? table : el('div', { class: 'empty', textContent: 'No views on this sheet yet.' })),
       el('div', { class: 'row' }, add, remove),
     );

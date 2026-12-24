@@ -530,6 +530,19 @@ function buildSheetView(v: SheetView, wMm: number, hMm: number): { content: HTML
     if (schedule.rows.length) table.append(line(schedule.totals, 'td'));
     return { content: table, scale: null };
   }
+  if (v.kind === 'view3d') {
+    // The model from one of the 3D window's views, as a hidden-line picture.
+    const known = ['3d', 'top', 'south', 'north', 'east', 'west'].includes(v.target) || p.sections.some((s) => `section:${s.id}` === v.target);
+    if (!known) {
+      const missing = document.createElement('em');
+      missing.textContent = 'This view is no longer in the project.';
+      return { content: missing, scale: null };
+    }
+    const img = document.createElement('img');
+    img.src = view3d.snapshot(v.target as ViewName, Math.round(wMm * 4), Math.round(hMm * 4));
+    img.alt = sheetViewName(p, v);
+    return { content: img, scale: null };
+  }
   if (v.kind === 'notes') {
     // A note block: the project's general notes, numbered.
     const block = document.createElement('div');
@@ -600,14 +613,16 @@ function buildSheet(): HTMLElement {
   // Inside the 10 mm frame, above the 28 mm title block, beside a 62 mm revision table when there is one.
   const areaW = w - 20 - (p.revisions.length ? 62 : 0);
   const areaH = h - 48;
-  const cols = Math.max(1, Math.ceil(Math.sqrt(data.views.length)));
-  const rows = Math.max(1, Math.ceil(data.views.length / cols));
+  // Views placed by hand sit where they were put; the rest share the sheet.
+  const shared = data.views.filter((v) => !v.frame).length;
+  const cols = Math.max(1, Math.ceil(Math.sqrt(shared)));
+  const rows = Math.max(1, Math.ceil(shared / cols));
   drawing.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
   drawing.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
   const scales = new Set<number>();
   data.views.forEach((v, i) => {
     // Each view's space, less its padding and the caption under it.
-    const { content, scale } = buildSheetView(v, areaW / cols - 3, areaH / rows - 10);
+    const { content, scale } = v.frame ? buildSheetView(v, areaW * v.frame[2] - 3, areaH * v.frame[3] - 10) : buildSheetView(v, areaW / cols - 3, areaH / rows - 10);
     if (scale) scales.add(scale);
     const cell = document.createElement('div');
     cell.className = 'cell';
@@ -620,6 +635,10 @@ function buildSheet(): HTMLElement {
     detail.textContent = scale ? `1:${scale}` : '';
     caption.append(`${i + 1}  ${sheetViewName(p, v)}`, detail);
     cell.append(holder, caption);
+    if (v.frame) {
+      cell.classList.add('placed');
+      Object.assign(cell.style, { left: `${v.frame[0] * 100}%`, top: `${v.frame[1] * 100}%`, width: `${v.frame[2] * 100}%`, height: `${v.frame[3] * 100}%` });
+    }
     drawing.append(cell);
   });
   body.append(drawing);
