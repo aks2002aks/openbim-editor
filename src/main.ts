@@ -81,6 +81,7 @@ const HINTS: Record<Tool, string> = {
   beam: 'Beam: click its two ends. It hangs from the top of the level; set its size and height in Properties.',
   duct: 'Duct: click its two ends. It runs below the top of the level; set its size and height in Properties.',
   pipe: 'Pipe: click its two ends. Give it a rise in Properties to slope it.',
+  brace: 'Brace: click its foot, then its head. It climbs from the floor to the top of the level; set its rise and section in Properties.',
   tray: 'Cable tray: click its two ends. It runs below the top of the level; set its size and height in Properties.',
   conduit: 'Conduit: click its two ends. Set its diameter and height in Properties.',
   beamsystem: 'Beam system: sketch a bay. Beams fill the box around it, spanning its shorter side, at the spacing in Properties.',
@@ -286,6 +287,13 @@ $('open-phases').addEventListener('click', () => openPhases(store, status));
 $('open-energy').addEventListener('click', () => openEnergy(store));
 $('open-systems').addEventListener('click', () => openSystems(store, status));
 $('open-structure').addEventListener('click', () => openStructure(store));
+$('show-rebar').addEventListener('click', (e) => {
+  view.rebar = !view.rebar;
+  (e.currentTarget as HTMLElement).setAttribute('aria-pressed', String(view.rebar));
+  view.changed();
+  const count = Object.values(store.project.data ?? {}).filter((d) => d.rebar).length;
+  status(view.rebar ? (count ? `Reinforcement shown in ${count} element${count === 1 ? '' : 's'}; their concrete is seen through.` : 'Nothing is reinforced yet: select a column, beam or wall foundation and tick Reinforced in Properties.') : 'Reinforcement hidden.');
+});
 $('open-families').addEventListener('click', () => openFamilies(store, status, (text, fileName) => {
   // Under its own name, not the project's: the file is for other projects too.
   const link = document.createElement('a');
@@ -2402,12 +2410,36 @@ function renderProps(): void {
       }
     };
     const extra: HTMLElement[] = [];
-    const services = sel.kind === 'member' && !['beam', 'strip'].includes(item?.role ?? '');
+    const services = sel.kind === 'member' && !['beam', 'strip', 'brace'].includes(item?.role ?? '');
+    if (services) {
+      // Everything joined to this run, end to end, through its fittings.
+      extra.push(
+        linkButton('Select connected runs', () => {
+          const all = store.project.members.filter((m) => m.levelId === (item as Member).levelId && m.role === item?.role);
+          const ends = (m: Member): [number, number][] => [[m.ax, m.ay], [m.bx, m.by]];
+          const found = new Set([sel.id]);
+          for (let grew = true; grew; ) {
+            grew = false;
+            for (const m of all) {
+              if (found.has(m.id)) continue;
+              const touches = all.some((o) => found.has(o.id) && ends(o).some(([x, y]) => ends(m).some(([p, q]) => Math.hypot(x - p, y - q) < 0.02)));
+              if (touches) {
+                found.add(m.id);
+                grew = true;
+              }
+            }
+          }
+          store.selectMany([...found].map((id) => ({ kind: 'member' as const, id })));
+          status(`${found.size} connected run${found.size === 1 ? '' : 's'} selected. Set System in Properties to put them all on one.`);
+        }),
+      );
+    }
     if ((services || sel.kind === 'component') && store.project.systems?.length) {
       extra.push(selectField('System', [['', 'None'], ...store.project.systems.map((s) => [s.id, s.name] as [string, string])], data.system ?? '', (v) => set('system', v || null)));
     }
     if (sel.kind === 'component' && data.system) extra.push(numField('Electrical load (W)', data.watts ?? 0, 0, 100000, (v) => set('watts', v)));
     const structural = sel.kind === 'column' || (sel.kind === 'member' && ['beam', 'strip'].includes(item?.role ?? ''));
+    if (sel.kind === 'member' && item?.role === 'brace') extra.push(mmField('Rise from foot to head', (item as Member).rise, -50000, (v) => store.change(sel, (m) => ((m as Member).rise = v))));
     if (structural) {
       extra.push(numField(sel.kind === 'column' ? 'Axial load (kN)' : 'Line load (kN/m)', data.load ?? 0, 0, 100000, (v) => set('load', v)));
       const rebar = data.rebar;

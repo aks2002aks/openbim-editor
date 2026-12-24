@@ -816,12 +816,14 @@ impl Editor {
             "conduit" => (0.025, 0.025, h - 0.3),
             // A wall foundation sits under the level.
             "strip" => (0.6, 0.3, -0.15),
+            // A brace runs from the floor at its start to the top of the level at its end.
+            "brace" => (0.15, 0.15, 0.075),
             _ => (0.1, 0.1, h - 0.7),
         };
         let id = self.new_id(role);
         self.checkpoint();
         self.project.members.push(Member {
-            id: id.clone(), level_id: level.into(), role: role.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, width, depth, offset, rise: 0.0, material_id: None,
+            id: id.clone(), level_id: level.into(), role: role.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, width, depth, offset, rise: if role == "brace" { h - 0.15 } else { 0.0 }, material_id: None,
         });
         id
     }
@@ -2207,5 +2209,24 @@ mod tests {
         assert!(near(Point::new(e.project.columns[2].x, e.project.columns[2].y), -2.0, 0.0));
         e.undo();
         assert_eq!(e.project.columns.len(), 1);
+    }
+
+    #[test]
+    fn runs_that_meet_get_fittings_and_a_brace_climbs_the_level() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let p = Point::new;
+        e.add_member(&level, "duct", p(0.0, 0.0), p(4.0, 0.0));
+        e.add_member(&level, "duct", p(4.0, 0.0), p(4.0, 3.0));
+        e.add_member(&level, "duct", p(4.0, 3.0), p(8.0, 3.0));
+        e.add_member(&level, "duct", p(4.0, 3.0), p(4.0, 6.0));
+        e.add_member(&level, "pipe", p(4.0, 0.0), p(9.0, 0.0));
+        let kinds: Vec<String> = e.project.fittings().into_iter().map(|f| f.kind).collect();
+        // A corner, then a three-way meeting; the pipe that starts at the same corner is not a duct, so it joins nothing.
+        assert_eq!(kinds, ["elbow", "tee"]);
+        assert_eq!(crate::schedule::build_schedule(&e.project, "Fittings").rows.len(), 2);
+        let id = e.add_member(&level, "brace", p(0.0, 5.0), p(3.0, 5.0));
+        let brace = e.project.members.iter().find(|m| m.id == id).unwrap();
+        assert!(brace.rise > 2.0 && brace.offset < 0.2);
     }
 }

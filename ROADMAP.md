@@ -93,10 +93,10 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Structural column | partial | same element as the architectural column; can be turned to any angle |
-| Beam | partial | rectangular section hung from the top of the level; beam systems fill a rectangular bay at a spacing; no braces or trusses |
+| Beam | partial | rectangular section hung from the top of the level; beam systems fill a rectangular bay; braces that climb the level; no trusses |
 | Structural wall and floor | partial | structural usage on walls; floors are the architectural ones |
-| Foundation: isolated | partial | pad footings and strip foundations under walls; no slab foundations |
-| Rebar, area and path reinforcement, fabric | partial | main bars and links on columns, beams and wall foundations, with a reinforcement schedule and steel weight; bars are not drawn; no area, path or fabric reinforcement |
+| Foundation: isolated | partial | pad footings, strip foundations under walls and slab foundations (the pad element, exported as a base slab) |
+| Rebar, area and path reinforcement, fabric | partial | main bars and links on columns, beams and wall foundations, drawn in 3D with the concrete seen through, with a schedule and steel weight; no area, path or fabric reinforcement |
 | Analytical model, loads, boundary conditions | partial | line loads on beams and axial loads on columns; each beam checked as a simply supported span (moment, shear, deflection against span/250); no frame analysis or supports |
 | Links to analysis packages (ETABS, STAAD and others) | blocked | proprietary third-party software |
 
@@ -111,10 +111,10 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 
 | Feature | Status | Notes |
 |---|---|---|
-| Ducts | partial | straight rectangular runs at a height; diffuser and air handling unit families; no fittings or systems |
-| Pipes | partial | straight round runs with a slope; plumbing fixtures are components; no fittings or systems |
-| Cable trays, conduits, electrical equipment, devices, lighting | partial | straight cable trays and conduits; panelboard, socket, switch and ceiling light families; no circuits or fittings |
-| Systems, circuits, panel schedules, sizing and analysis | partial | named systems (air, water, power, lighting) with elements assigned in Properties; duct and pipe velocity checks with a suggested size; circuit load, current, breaker and cable; every run is taken to carry the whole design flow; no connectivity, fittings or pressure loss |
+| Ducts | partial | straight rectangular runs at a height, with fittings (elbow, tee, cross) where runs meet; diffuser and air handling unit families; no transitions or flexible duct |
+| Pipes | partial | straight round runs with a slope, with fittings where runs meet; plumbing fixtures are components; no valves or pressure loss |
+| Cable trays, conduits, electrical equipment, devices, lighting | partial | straight cable trays and conduits with fittings where they meet; panelboard, socket, switch and light families; circuits through Systems |
+| Systems, circuits, panel schedules, sizing and analysis | partial | named systems with elements assigned in Properties, and Select connected runs to gather a network; duct and pipe velocity checks with a suggested size; circuit load, current, breaker and cable; a Fittings schedule; every run is taken to carry the whole design flow |
 | Fabrication parts (LOD 400) | todo | |
 
 ## Insert tab

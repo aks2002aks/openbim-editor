@@ -77,6 +77,7 @@ export class View3D {
     side: THREE.DoubleSide,
   });
   private massMaterial = new THREE.MeshStandardMaterial({ color: 0x9db4d6, roughness: 0.9, transparent: true, opacity: 0.45, depthWrite: false });
+  private rebarMaterial = new THREE.MeshStandardMaterial({ color: 0xb5532a, roughness: 0.6, metalness: 0.3 });
   private topoMaterial = new THREE.MeshStandardMaterial({ color: 0x7d9b62, roughness: 1 });
   private floorMaterial = new THREE.MeshStandardMaterial({ color: 0x8d949e, roughness: 0.95 });
   private ceilingMaterial = new THREE.MeshStandardMaterial({ color: 0xe9e6df, roughness: 1 });
@@ -180,6 +181,7 @@ export class View3D {
       glass: this.glassMaterial,
       floor: this.floorMaterial,
       topo: this.topoMaterial,
+      rebar: this.rebarMaterial,
       roof: this.roofMaterial,
       ceiling: this.ceilingMaterial,
       structure: this.structureMaterial,
@@ -190,9 +192,12 @@ export class View3D {
     };
     // The view's categories, hidden elements and phase apply on screen, never to an export.
     const statuses = !this.exporting && this.view.phase ? this.store.phaseStatuses(this.view.phase) : {};
+    const reinforced = new Set(!this.exporting && this.view.rebar ? items.filter((i) => i.role === 'rebar').map((i) => i.id) : []);
     for (const item of items) {
       const status = statuses[item.id];
       if (!this.exporting && (this.view.view3dHidden.has(sceneCategory(item)) || this.view.hiddenIds.has(item.id) || this.view.inOtherOption(this.store.project, item.id) || status === 'hidden')) continue;
+      // Reinforcement shows only when asked for; then the concrete round it is seen through.
+      if (item.role === 'rebar' && (!this.view.rebar || this.exporting)) continue;
       const lit = !this.exporting && this.store.isSelected(item.id);
       // Walls of the other levels stand back, so the active level reads clearly.
       const faded = !this.exporting && item.kind === 'wall' && item.levelId !== activeLevelId;
@@ -202,6 +207,8 @@ export class View3D {
           ? this.voidMaterial
           : faded || status === 'existing'
           ? this.fadedMaterial
+          : item.role !== 'rebar' && reinforced.has(item.id)
+            ? this.fadedMaterial
           : this.view.overrides.has(item.id) && !this.exporting
             ? this.shade({ color: parseInt(this.view.overrides.get(item.id)!.slice(1), 16), transparency: 0 })
           : item.color !== undefined

@@ -40,6 +40,8 @@ export class ViewSettings {
   view3dHidden = new Set<string>();
   /** Elements hidden with Hide in view, until Unhide all. Not remembered between sessions. */
   hiddenIds = new Set<string>();
+  /** Whether reinforcement is shown in 3D, with the concrete round it seen through. */
+  rebar = false;
   /** The height above the level the plan is cut at, in metres. */
   cutHeight = 1.2;
   /** How much the plan shows of each element. */
@@ -123,7 +125,9 @@ export function planCategory(item: PlanItem): string {
     case 'roomLabel':
       return 'room';
     case 'member':
-      return item.role === 'beam' || item.role === 'strip' ? 'structure' : 'services';
+      return item.role === 'beam' || item.role === 'strip' || item.role === 'brace' ? 'structure' : 'services';
+    case 'fitting':
+      return 'services';
     case 'footing':
       return 'structure';
     default:
@@ -144,7 +148,7 @@ export function sceneCategory(item: SceneItem): string {
 export function selectionCategory(p: Project, sel: NonNullable<Selection>): string {
   if (sel.kind === 'opening') return p.openings.find((o) => o.id === sel.id)?.kind ?? 'door';
   if (sel.kind === 'slab') return p.slabs.find((s) => s.id === sel.id)?.kind ?? 'floor';
-  if (sel.kind === 'member') return ['beam', 'strip'].includes(p.members.find((m) => m.id === sel.id)?.role ?? '') ? 'structure' : 'services';
+  if (sel.kind === 'member') return ['beam', 'strip', 'brace'].includes(p.members.find((m) => m.id === sel.id)?.role ?? '') ? 'structure' : 'services';
   if (sel.kind === 'footing') return 'structure';
   return sel.kind;
 }

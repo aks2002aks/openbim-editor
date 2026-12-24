@@ -201,7 +201,7 @@ export interface Ramp {
   materialId?: string;
 }
 
-export type MemberRole = 'beam' | 'strip' | 'duct' | 'pipe' | 'tray' | 'conduit';
+export type MemberRole = 'beam' | 'strip' | 'brace' | 'duct' | 'pipe' | 'tray' | 'conduit';
 
 /** A long element with a cross-section: a beam, a duct or a pipe. */
 export interface Member {

@@ -366,7 +366,7 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             contained.push(w.add(format!(
                 "{}('{id}',$,{name},$,$,{slab_placement},{slab_shape},$,{})",
                 if is_ceiling { "IFCCOVERING" } else { "IFCSLAB" },
-                if is_floor { ".FLOOR." } else if is_ceiling { ".CEILING." } else { ".ROOF." }
+                if is_pad { ".BASESLAB." } else if is_floor { ".FLOOR." } else if is_ceiling { ".CEILING." } else { ".ROOF." }
             )));
         }
 
@@ -496,6 +496,7 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
                 "beam" => ("IFCBEAM", ".BEAM."),
                 "duct" => ("IFCDUCTSEGMENT", ".RIGIDSEGMENT."),
                 "strip" => ("IFCFOOTING", ".STRIP_FOOTING."),
+                "brace" => ("IFCMEMBER", ".BRACE."),
                 "tray" => ("IFCCABLECARRIERSEGMENT", ".CABLETRAYSEGMENT."),
                 "conduit" => ("IFCCABLECARRIERSEGMENT", ".CONDUITSEGMENT."),
                 _ => ("IFCPIPESEGMENT", ".RIGIDSEGMENT."),

@@ -10,7 +10,7 @@ import { allFamilies, OpeningKind, Part, Point, Selection, SlabKind, Store } fro
 import { fillLegend, fillValue, planCategory, selectionCategory, ViewSettings } from './visibility';
 
 /** Tools that draw from one point to another. */
-type LineTool = 'mirroraxis' | 'dimlinear' | 'dimradial' | 'dimdiameter' | 'measure' | 'wall' | 'curtain' | 'stair' | 'grid' | 'dimension' | 'railing' | 'ramp' | 'beam' | 'duct' | 'pipe' | 'tray' | 'conduit' | 'section';
+type LineTool = 'mirroraxis' | 'dimlinear' | 'dimradial' | 'dimdiameter' | 'measure' | 'wall' | 'curtain' | 'stair' | 'grid' | 'dimension' | 'railing' | 'ramp' | 'beam' | 'brace' | 'duct' | 'pipe' | 'tray' | 'conduit' | 'section';
 /** Tools that act on walls already drawn. */
 type WallTool = 'split' | 'trim' | 'align';
 /** Tools that draw a closed boundary. */
@@ -31,7 +31,7 @@ export type Tool =
   | 'column' | 'footing' | 'roomauto' | 'spot' | 'coord' | 'radial' | 'text' | 'tag' | 'component' | 'paint';
 
 const isLine = (tool: Tool): tool is LineTool =>
-  ['mirroraxis', 'dimlinear', 'dimradial', 'dimdiameter', 'measure', 'wall', 'curtain', 'stair', 'grid', 'dimension', 'railing', 'ramp', 'beam', 'duct', 'pipe', 'tray', 'conduit', 'section'].includes(tool);
+  ['mirroraxis', 'dimlinear', 'dimradial', 'dimdiameter', 'measure', 'wall', 'curtain', 'stair', 'grid', 'dimension', 'railing', 'ramp', 'beam', 'brace', 'duct', 'pipe', 'tray', 'conduit', 'section'].includes(tool);
 const isWallTool = (tool: Tool): tool is WallTool => tool === 'split' || tool === 'trim' || tool === 'align';
 const isOpening = (tool: Tool): tool is OpeningKind => tool === 'door' || tool === 'window';
 const isArea = (tool: Tool): tool is AreaTool =>
@@ -349,7 +349,7 @@ export class PlanView {
     else if (tool === 'dimlinear') this.store.addDimensionOf('linear', s, end);
     else if (tool === 'dimradial') this.store.addDimensionOf('radial', s, end);
     else if (tool === 'dimdiameter') this.store.addDimensionOf('diameter', s, end);
-    else if (tool === 'beam' || tool === 'duct' || tool === 'pipe' || tool === 'tray' || tool === 'conduit') this.store.addMember(tool, s.x, s.y, end.x, end.y);
+    else if (tool === 'beam' || tool === 'brace' || tool === 'duct' || tool === 'pipe' || tool === 'tray' || tool === 'conduit') this.store.addMember(tool, s.x, s.y, end.x, end.y);
     else if (tool === 'section') this.store.addSection(s.x, s.y, end.x, end.y);
   }
 
@@ -780,6 +780,19 @@ export class PlanView {
       case 'column':
         if (item.rotation) return this.columnTurned(item, lit);
         return this.column(item.x, item.y, item.width, item.depth, lit);
+      case 'fitting': {
+        // Where runs meet: a filled block, a little larger than the runs.
+        const [x, y] = this.toScreen(item.x, item.y);
+        const r = Math.max(3, item.size * this.scale * 0.65);
+        ctx.fillStyle = css(lit ? '--accent' : '--service');
+        ctx.setLineDash([]);
+        if (item.role === 'pipe' || item.role === 'conduit') {
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fill();
+        } else ctx.fillRect(x - r, y - r, r * 2, r * 2);
+        return;
+      }
       case 'member':
         return this.member(item, lit);
       case 'footing':
@@ -1279,7 +1292,7 @@ export class PlanView {
     ctx.save();
     ctx.translate(ax, ay);
     ctx.rotate(Math.atan2(by - ay, bx - ax));
-    ctx.strokeStyle = css(lit ? '--accent' : m.role === 'beam' || m.role === 'strip' ? '--wall' : '--service');
+    ctx.strokeStyle = css(lit ? '--accent' : m.role === 'beam' || m.role === 'strip' || m.role === 'brace' ? '--wall' : '--service');
     ctx.lineCap = 'butt';
     ctx.beginPath();
     if (m.role === 'pipe' || m.role === 'conduit') {
@@ -1288,7 +1301,7 @@ export class PlanView {
       ctx.lineTo(length, 0);
     } else {
       ctx.lineWidth = lit ? 1.75 : 1.1;
-      ctx.setLineDash(m.role === 'beam' ? [9, 4] : m.role === 'strip' ? [3, 3] : []);
+      ctx.setLineDash(m.role === 'beam' ? [9, 4] : m.role === 'strip' ? [3, 3] : m.role === 'brace' ? [9, 3, 2, 3] : []);
       ctx.rect(0, -half, length, half * 2);
       if (m.role === 'tray') {
         // A ladder: rungs across it.

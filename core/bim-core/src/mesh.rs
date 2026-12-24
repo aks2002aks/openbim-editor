@@ -579,6 +579,79 @@ pub fn scene(project: &Project) -> Scene {
         b.item(start, Kind::Detail, &d.id, &d.level_id, "mullion", false);
     }
 
+    // Reinforcement: main bars along the element and links round them, 40 mm inside its faces.
+    let rebar = |id: &str| -> Option<(usize, f64, f64)> {
+        let r = p.data.get(id)?.get("rebar")?;
+        Some((r.get("bars")?.as_f64()? as usize, r.get("diameter")?.as_f64()? / 1000.0, r.get("links")?.as_f64()? / 1000.0))
+    };
+    // A cage in a frame whose x runs along the element: `length` long, `across` (z) by `deep` (y, from y0 up).
+    let cage = |b: &mut Builder, f: &Frame, length: f64, across: f64, deep: f64, y0: f64, bars: usize, d: f64, links: f64| {
+        let cover = 0.04;
+        let (hz, y_low, y_high) = (across / 2.0 - cover, y0 + cover, y0 + deep - cover);
+        // Bars spread round the section's edge.
+        let around = 2.0 * (2.0 * hz + (y_high - y_low));
+        for i in 0..bars.max(1) {
+            let mut s = around * i as f64 / bars.max(1) as f64;
+            let (z, y) = if s < 2.0 * hz {
+                (-hz + s, y_low)
+            } else if { s -= 2.0 * hz; s } < y_high - y_low {
+                (hz, y_low + s)
+            } else if { s -= y_high - y_low; s } < 2.0 * hz {
+                (hz - s, y_high)
+            } else {
+                (-hz, y_high - (s - 2.0 * hz))
+            };
+            b.boxed(f, 0.03, length - 0.03, y - d / 2.0, y + d / 2.0, z - d / 2.0, z + d / 2.0);
+        }
+        let t = 0.008;
+        let count = (length / links.max(0.05)).floor() as usize;
+        for k in 0..=count {
+            let x = (0.05 + k as f64 * links).min(length - 0.05);
+            b.boxed(f, x, x + t, y_low - t, y_low, -hz - t, hz + t);
+            b.boxed(f, x, x + t, y_high, y_high + t, -hz - t, hz + t);
+            b.boxed(f, x, x + t, y_low, y_high, -hz - t, -hz);
+            b.boxed(f, x, x + t, y_low, y_high, hz, hz + t);
+        }
+    };
+    for m in p.members.iter().filter(|m| matches!(m.role.as_str(), "beam" | "strip")) {
+        let (Some(level), Some((bars, d, links))) = (p.level(&m.level_id), rebar(&m.id)) else { continue };
+        let (a, z) = (Point::new(m.ax, m.ay), Point::new(m.bx, m.by));
+        let start = b.mark();
+        cage(&mut b, &Frame::along(a, z, level.elevation + m.offset), a.distance(z), m.width, m.depth, -m.depth / 2.0, bars, d, links);
+        b.item(start, Kind::Member, &m.id, &m.level_id, "rebar", false);
+    }
+    for c in &p.columns {
+        let (Some(level), Some((bars, d, links))) = (p.level(&c.level_id), rebar(&c.id)) else { continue };
+        // The column's cage stands on end: its frame's x is turned up by building it flat and standing its boxes up.
+        let start = b.mark();
+        let f = Frame::new(Point::new(c.x, c.y), level.elevation, c.rotation.to_radians());
+        let cover = 0.04;
+        let (hx, hz) = (c.width / 2.0 - cover, c.depth / 2.0 - cover);
+        let around = 4.0 * (hx + hz);
+        for i in 0..bars.max(1) {
+            let mut s = around * i as f64 / bars.max(1) as f64;
+            let (x, z) = if s < 2.0 * hx {
+                (-hx + s, -hz)
+            } else if { s -= 2.0 * hx; s } < 2.0 * hz {
+                (hx, -hz + s)
+            } else if { s -= 2.0 * hz; s } < 2.0 * hx {
+                (hx - s, hz)
+            } else {
+                (-hx, hz - (s - 2.0 * hx))
+            };
+            b.boxed(&f, x - d / 2.0, x + d / 2.0, 0.03, c.height - 0.03, z - d / 2.0, z + d / 2.0);
+        }
+        let t = 0.008;
+        for k in 0..=(c.height / links.max(0.05)).floor() as usize {
+            let y = (0.05 + k as f64 * links).min(c.height - 0.05);
+            b.boxed(&f, -hx - t, hx + t, y, y + t, -hz - t, -hz);
+            b.boxed(&f, -hx - t, hx + t, y, y + t, hz, hz + t);
+            b.boxed(&f, -hx - t, -hx, y, y + t, -hz, hz);
+            b.boxed(&f, hx, hx + t, y, y + t, -hz, hz);
+        }
+        b.item(start, Kind::Column, &c.id, &c.level_id, "rebar", false);
+    }
+
     for c in &p.columns {
         let Some(level) = p.level(&c.level_id) else { continue };
         let start = b.mark();
@@ -686,7 +759,16 @@ pub fn scene(project: &Project) -> Scene {
         } else {
             b.boxed(&f, 0.0, length, -m.depth / 2.0, m.depth / 2.0, -m.width / 2.0, m.width / 2.0);
         }
-        b.item(start, Kind::Member, &m.id, &m.level_id, if m.role == "beam" || m.role == "strip" { "structure" } else { "service" }, true);
+        b.item(start, Kind::Member, &m.id, &m.level_id, if matches!(m.role.as_str(), "beam" | "strip" | "brace") { "structure" } else { "service" }, true);
+    }
+
+    for f in p.fittings() {
+        // A block a little larger than the runs it joins.
+        let Some(level) = p.level(&f.level_id) else { continue };
+        let start = b.mark();
+        let r = f.size * 0.65;
+        b.boxed(&Frame::new(Point::new(f.x, f.y), level.elevation + f.offset, 0.0), -r, r, -r, r, -r, r);
+        b.item(start, Kind::Member, &f.member_id, &f.level_id, "service", true);
     }
 
     for t in &p.footings {

@@ -6,8 +6,14 @@ use serde::Serialize;
 
 /// The schedules on offer, in the order the editor lists them.
 pub const SCHEDULES: &[&str] = &[
-    "Walls", "Doors", "Windows", "Rooms", "Columns", "Floors, roofs and ceilings", "Stairs", "Components", "Beams, ducts and pipes", "Materials", "Project parameters",
+    "Walls", "Doors", "Windows", "Rooms", "Columns", "Floors, roofs and ceilings", "Stairs", "Components", "Beams, ducts and pipes", "Fittings", "Materials", "Project parameters",
 ];
+
+/// A word with its first letter raised.
+fn capitalise_word(word: &str) -> String {
+    let mut chars = word.chars();
+    chars.next().map_or(String::new(), |c| c.to_uppercase().chain(chars).collect())
+}
 
 /// A cell: words, or a number the table can add up and align.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -207,6 +213,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                         "beam" => "Beam",
                         "duct" => "Duct",
                         "strip" => "Wall foundation",
+                        "brace" => "Brace",
                         "tray" => "Cable tray",
                         "conduit" => "Conduit",
                         _ => "Pipe",
@@ -218,6 +225,14 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                     mm(m.offset).into(),
                     round(length * section, 3).into(),
                 ]);
+            }
+        }
+        "Fittings" => {
+            // Where runs of ducts, pipes and cable meet.
+            columns = vec!["Kind", "Of", "Level", "Size (mm)", "Height (mm)"];
+            summed = vec![];
+            for f in p.fittings() {
+                rows.push(vec![capitalise_word(&f.kind).into(), capitalise_word(&f.role).into(), level(&f.level_id).into(), mm(f.size).into(), mm(f.offset).into()]);
             }
         }
         "Project parameters" => {

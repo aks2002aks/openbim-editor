@@ -32,6 +32,8 @@ pub enum Draw {
     Component { id: String, x: f64, y: f64, rotation: f64, width: f64, depth: f64, label: String },
     /// A beam, duct or pipe: `role` says which.
     Member { id: String, role: String, ax: f64, ay: f64, bx: f64, by: f64, width: f64 },
+    /// Where runs of services meet: `kind` is "elbow", "coupling", "tee" or "cross".
+    Fitting { id: String, role: String, kind: String, x: f64, y: f64, size: f64 },
     /// A pad footing, under the floor.
     Footing { id: String, x: f64, y: f64, width: f64, depth: f64 },
     /// A section line and its name. The view looks to the left of its direction.
@@ -205,6 +207,9 @@ impl Project {
         }
         for m in self.members.iter().filter(|m| here(&m.level_id)) {
             out.push(Draw::Member { id: m.id.clone(), role: m.role.clone(), ax: m.ax, ay: m.ay, bx: m.bx, by: m.by, width: m.width });
+        }
+        for f in self.fittings().into_iter().filter(|f| here(&f.level_id)) {
+            out.push(Draw::Fitting { id: f.member_id, role: f.role, kind: f.kind, x: f.x, y: f.y, size: f.size });
         }
         // Roofs and ceilings are overhead: outlines over everything on the floor.
         out.extend(self.slabs.iter().filter(|s| here(&s.level_id) && s.kind != "floor").map(|s| area(&s.id, &s.kind, &s.points)));
@@ -513,6 +518,7 @@ mod tests {
                 Draw::Grid { .. } => "grid",
                 Draw::Dimension { .. } => "dimension",
                 Draw::Tag { .. } => "tag",
+                Draw::Fitting { .. } => "fitting",
                 _ => "other",
             })
             .collect()

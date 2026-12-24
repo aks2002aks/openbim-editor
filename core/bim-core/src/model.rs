@@ -485,7 +485,25 @@ pub struct Member {
 }
 
 /// Every role a member can have.
-pub const MEMBER_ROLES: [&str; 6] = ["beam", "strip", "duct", "pipe", "tray", "conduit"];
+pub const MEMBER_ROLES: [&str; 7] = ["beam", "strip", "brace", "duct", "pipe", "tray", "conduit"];
+
+/// Where runs of ducts, pipes or cable meet: an elbow, a tee or a cross.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Fitting {
+    /// One of the runs that meet here: what is selected when the fitting is picked.
+    pub member_id: String,
+    pub level_id: String,
+    pub role: String,
+    /// "elbow", "coupling" (two runs in line), "tee" or "cross".
+    pub kind: String,
+    pub x: f64,
+    pub y: f64,
+    /// Height of its middle above the level.
+    pub offset: f64,
+    /// The largest section that meets here.
+    pub size: f64,
+}
 
 /// A pad footing: a block under the level, centred on a point.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -1330,6 +1348,51 @@ impl Project {
             (now.bx, now.by) = (p.x, p.y);
         }
         now
+    }
+
+    /// The fittings of the services: one wherever two or more runs of the same kind meet end to end.
+    pub fn fittings(&self) -> Vec<Fitting> {
+        // Every end of every run: where, how high, which way it leaves, and whose it is.
+        let mut ends: Vec<(Point, f64, (f64, f64), &Member)> = vec![];
+        for m in self.members.iter().filter(|m| !matches!(m.role.as_str(), "beam" | "strip" | "brace")) {
+            let len = (m.bx - m.ax).hypot(m.by - m.ay).max(1e-9);
+            let dir = ((m.bx - m.ax) / len, (m.by - m.ay) / len);
+            ends.push((Point::new(m.ax, m.ay), m.offset, dir, m));
+            ends.push((Point::new(m.bx, m.by), m.offset + m.rise, (-dir.0, -dir.1), m));
+        }
+        let mut used = vec![false; ends.len()];
+        let mut out = vec![];
+        for i in 0..ends.len() {
+            if used[i] {
+                continue;
+            }
+            let (at, height, _, first) = ends[i];
+            let here: Vec<usize> = (i..ends.len())
+                .filter(|&j| !used[j] && ends[j].3.level_id == first.level_id && ends[j].3.role == first.role && ends[j].0.distance(at) < 0.02 && (ends[j].1 - height).abs() < 0.05)
+                .collect();
+            if here.len() < 2 {
+                continue;
+            }
+            here.iter().for_each(|&j| used[j] = true);
+            let straight = here.len() == 2 && (ends[here[0]].2 .0 * ends[here[1]].2 .0 + ends[here[0]].2 .1 * ends[here[1]].2 .1) < -0.999;
+            out.push(Fitting {
+                member_id: first.id.clone(),
+                level_id: first.level_id.clone(),
+                role: first.role.clone(),
+                kind: match here.len() {
+                    2 if straight => "coupling",
+                    2 => "elbow",
+                    3 => "tee",
+                    _ => "cross",
+                }
+                .into(),
+                x: at.x,
+                y: at.y,
+                offset: height,
+                size: here.iter().map(|&j| ends[j].3.width.max(ends[j].3.depth)).fold(0.0, f64::max),
+            });
+        }
+        out
     }
 
     /// A door or window type by id, or the first of that kind.

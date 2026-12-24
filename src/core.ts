@@ -90,6 +90,7 @@ export interface SceneItem {
 
 /** One thing for the plan view to paint, worked out by the core: in plan metres, in painting order. */
 export type PlanItem =
+  | { t: 'fitting'; id: string; role: string; kind: 'elbow' | 'coupling' | 'tee' | 'cross'; x: number; y: number; size: number }
   | { t: 'topo'; id: string; points: Point[]; heights: number[]; triangles: [number, number, number][] }
   | { t: 'detail'; id: string; shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator' | 'model' | 'refplane' | 'north'; points: Point[]; style: string }
   | { t: 'area'; id: string; kind: 'floor' | 'room' | 'roof' | 'ceiling' | 'pad' | 'extrusion' | 'void' | 'shaft'; points: Point[] }
@@ -101,7 +102,7 @@ export type PlanItem =
   | { t: 'railing'; id: string; ax: number; ay: number; bx: number; by: number }
   | { t: 'component'; id: string; x: number; y: number; rotation: number; width: number; depth: number; label: string }
   | { t: 'column'; id: string; x: number; y: number; width: number; depth: number; rotation: number }
-  | { t: 'member'; id: string; role: 'beam' | 'strip' | 'duct' | 'pipe' | 'tray' | 'conduit'; ax: number; ay: number; bx: number; by: number; width: number }
+  | { t: 'member'; id: string; role: 'beam' | 'strip' | 'brace' | 'duct' | 'pipe' | 'tray' | 'conduit'; ax: number; ay: number; bx: number; by: number; width: number }
   | { t: 'footing'; id: string; x: number; y: number; width: number; depth: number }
   | { t: 'section'; id: string; ax: number; ay: number; bx: number; by: number; name: string }
   | { t: 'roomLabel'; id: string; name: string; area: number; x: number; y: number }
