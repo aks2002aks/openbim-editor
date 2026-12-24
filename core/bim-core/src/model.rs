@@ -2038,8 +2038,29 @@ impl Project {
         id.and_then(|id| self.opening_types.iter().find(|t| t.kind == kind && t.id == id)).or_else(|| of_kind.next())
     }
 
+    /// The openings shafts cut through a pitched roof: each shaft on its level (or passing up through it)
+    /// that lies wholly inside it and has no corner turning inward.
+    pub fn roof_holes(&self, slab: &Slab) -> Vec<Vec<Point>> {
+        if slab.kind != "roof" || slab.pitch <= 0.0 {
+            return vec![];
+        }
+        let elevation = |id: &str| self.level(id).map_or(0.0, |l| l.elevation);
+        let convex = |p: &[Point]| {
+            let n = p.len();
+            let turns: Vec<f64> = (0..n).map(|i| (p[(i + 1) % n].x - p[i].x) * (p[(i + 2) % n].y - p[(i + 1) % n].y) - (p[(i + 1) % n].y - p[i].y) * (p[(i + 2) % n].x - p[(i + 1) % n].x)).collect();
+            turns.iter().all(|t| *t >= -1e-9) || turns.iter().all(|t| *t <= 1e-9)
+        };
+        self.shafts
+            .iter()
+            .filter(|s| s.points.len() >= 3 && convex(&s.points))
+            .filter(|s| s.level_id == slab.level_id || (s.through && elevation(&slab.level_id) > elevation(&s.level_id)))
+            .filter(|s| s.points.iter().all(|p| crate::geometry::in_polygon(*p, &slab.points)))
+            .map(|s| s.points.clone())
+            .collect()
+    }
+
     /// The openings shafts cut in a slab: each shaft that passes it and lies wholly inside it.
-    /// Pitched roofs are not cut.
+    /// Pitched roofs are cut by `roof_holes`.
     pub fn slab_holes(&self, slab: &Slab) -> Vec<Vec<Point>> {
         if slab.kind == "roof" && slab.pitch > 0.0 {
             return vec![];

@@ -85,7 +85,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Model text, model line, model group | done | model lines in plan and 3D; model text lying on its floor in 3D; model groups picked and moved as one, copied as groups, and saved to and loaded from files |
 | Room, room separator, room tag | done | click inside walls to place a room at their faces, and it follows those walls when they move; room separation lines; sketch as an alternative; name, department, area, tags |
 | Area and area boundary, colour-fill legends | done | colour fill by name, department or area band, with a legend; areas with a boundary of their own, shown in Area plans only and listed in an Areas schedule |
-| Openings: by face, shaft, wall, vertical, dormer | partial | shaft openings through floors, ceilings and flat roofs; empty wall openings (door height or with a sill); no face or dormer openings |
+| Openings: by face, shaft, wall, vertical, dormer | partial | shaft openings through floors, ceilings, flat roofs and the sloping faces of pitched roofs (a skylight or chimney opening), in 3D and the IFC export; empty wall openings (door height or with a sill); no dormers |
 | Reference planes, work planes | partial | named reference planes as guide lines in plan; points snap onto them and onto grid lines; a wall can be kept on a reference plane and follows it; no work planes for drawing off the level |
 
 ## Structure tab

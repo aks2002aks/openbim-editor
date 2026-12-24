@@ -369,7 +369,7 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             if slab.kind == "roof" && slab.pitch > 0.0 {
                 // Sloped faces, eaves on top of the level's walls.
                 let gable = slab.shape.as_deref() == Some("gable");
-                let tris = crate::geometry::roof_faces(slab);
+                let tris = crate::geometry::cut_faces(&crate::geometry::roof_faces(slab), &project.roof_holes(slab));
                 let mut faces: Vec<String> = Vec::new();
                 for tri in tris.chunks(9) {
                     let corners: Vec<String> = tri.chunks(3).map(|c| w.point(&[c[0], -c[2], c[1]])).collect();

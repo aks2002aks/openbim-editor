@@ -563,7 +563,8 @@ pub fn scene(project: &Project) -> Scene {
         };
         if role == "roof" && slab.pitch > 0.0 {
             let base = level.elevation + level.height;
-            for t in roof_faces(slab).chunks_exact(9) {
+            // A shaft through a pitched roof cuts its faces.
+            for t in crate::geometry::cut_faces(&roof_faces(slab), &p.roof_holes(slab)).chunks_exact(9) {
                 b.tri([t[0], base + t[1], t[2]], [t[3], base + t[4], t[5]], [t[6], base + t[7], t[8]]);
             }
         } else {

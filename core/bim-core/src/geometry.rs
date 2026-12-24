@@ -367,6 +367,66 @@ pub fn roof_breaks(tris: &[f64], a: Point, b: Point) -> Vec<f64> {
     out
 }
 
+/// Triangles (nine numbers each: x, height, plan y for three corners) with holes cut through them from
+/// above. Each hole is an outline in plan with no corner turning inward; what lies inside one is left out.
+pub fn cut_faces(triangles: &[f64], holes: &[Vec<Point>]) -> Vec<f64> {
+    if holes.is_empty() {
+        return triangles.to_vec();
+    }
+    type P = [f64; 3];
+    let mut faces: Vec<Vec<P>> = triangles.chunks_exact(9).map(|t| vec![[t[0], t[1], t[2]], [t[3], t[4], t[5]], [t[6], t[7], t[8]]]).collect();
+    for hole in holes {
+        let n = hole.len();
+        let way = if (0..n).map(|i| hole[i].x * hole[(i + 1) % n].y - hole[(i + 1) % n].x * hole[i].y).sum::<f64>() >= 0.0 { 1.0 } else { -1.0 };
+        let mut kept: Vec<Vec<P>> = vec![];
+        for face in faces {
+            // Edge by edge of the hole: what is outside that edge is kept, and the rest goes on to the next.
+            let mut rest = face;
+            for i in 0..n {
+                let (a, b) = (hole[i], hole[(i + 1) % n]);
+                let side = |p: &P| way * ((b.x - a.x) * (p[2] - a.y) - (b.y - a.y) * (p[0] - a.x));
+                let (mut inside, mut outside): (Vec<P>, Vec<P>) = (vec![], vec![]);
+                for k in 0..rest.len() {
+                    let (p, q) = (rest[k], rest[(k + 1) % rest.len()]);
+                    let (sp, sq) = (side(&p), side(&q));
+                    if sp >= 0.0 {
+                        inside.push(p);
+                    }
+                    if sp <= 0.0 {
+                        outside.push(p);
+                    }
+                    if (sp > 0.0 && sq < 0.0) || (sp < 0.0 && sq > 0.0) {
+                        let t = sp / (sp - sq);
+                        let x = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t];
+                        inside.push(x);
+                        outside.push(x);
+                    }
+                }
+                if outside.len() >= 3 {
+                    kept.push(outside);
+                }
+                rest = inside;
+                if rest.len() < 3 {
+                    break;
+                }
+            }
+        }
+        faces = kept;
+    }
+    let mut out = vec![];
+    for face in faces {
+        for k in 1..face.len() - 1 {
+            let (a, b, c) = (face[0], face[k], face[k + 1]);
+            // Slivers of no area are dropped.
+            let area = ((b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0])).abs() + ((b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1])).abs() + ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs();
+            if area > 1e-9 {
+                out.extend([a, b, c].iter().flatten());
+            }
+        }
+    }
+    out
+}
+
 /// The way from one point to another, as a unit step; east if they are the same point.
 fn unit(p: Point, q: Point) -> (f64, f64) {
     let d = p.distance(q);
@@ -948,6 +1008,23 @@ mod tests {
         assert!(wall_centre(&wall).1.abs() < 1e-9, "the core is in the middle of this wall");
         wall.location = Some(5);
         assert!((wall_centre(&wall).1 + 0.1).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_hole_is_cut_through_sloping_faces() {
+        // One sloping square, 4 by 4 in plan, rising 1 m across x; a hole 1 by 1 in its middle.
+        let face = [0.0, 0.0, 0.0, 4.0, 1.0, 0.0, 4.0, 1.0, 4.0, 0.0, 0.0, 0.0, 4.0, 1.0, 4.0, 0.0, 0.0, 4.0];
+        let hole = vec![Point { x: 1.5, y: 1.5 }, Point { x: 2.5, y: 1.5 }, Point { x: 2.5, y: 2.5 }, Point { x: 1.5, y: 2.5 }];
+        let cut = cut_faces(&face, &[hole]);
+        let plan_area: f64 = cut.chunks_exact(9).map(|t| ((t[3] - t[0]) * (t[8] - t[2]) - (t[5] - t[2]) * (t[6] - t[0])).abs() / 2.0).sum();
+        assert!((plan_area - 15.0).abs() < 1e-9, "{plan_area}");
+        // Every corner is still on the slope, and none lies inside the hole.
+        assert!(cut.chunks_exact(3).all(|p| (p[1] - p[0] / 4.0).abs() < 1e-9));
+        assert!(cut.chunks_exact(9).all(|t| {
+            let (x, y) = ((t[0] + t[3] + t[6]) / 3.0, (t[2] + t[5] + t[8]) / 3.0);
+            !(x > 1.5 && x < 2.5 && y > 1.5 && y < 2.5)
+        }));
+        assert_eq!(cut_faces(&face, &[]), face.to_vec());
     }
 
     #[test]
