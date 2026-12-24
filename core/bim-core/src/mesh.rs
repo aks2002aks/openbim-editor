@@ -406,37 +406,7 @@ pub fn scene(project: &Project) -> Scene {
             .filter(|o| o.wall_id == wall.id)
             .map(|o| ((o.offset - o.width / 2.0).max(0.0), (o.offset + o.width / 2.0).min(length), o.sill, (o.sill + o.height).min(wall.height), Some(o)))
             .collect();
-        let (ux, uy) = ((cbx - cax) / length, (cby - cay) / length);
-        let on_line = |x: f64| Point::new(cax + ux * x, cay + uy * x);
-        for void in p.extrusions.iter().filter(|x| x.void && x.points.len() >= 3) {
-            let Some(base) = p.level(&void.level_id).map(|l| l.elevation) else { continue };
-            let (low, high) = (base + void.start.min(void.end) - frame.base, base + void.start.max(void.end) - frame.base);
-            let (sill, top) = (low.max(0.0), high.min(wall.height));
-            if top - sill < 0.01 {
-                continue;
-            }
-            // Where the wall's line crosses the void's boundary, and so which stretches of it are inside.
-            let n = void.points.len();
-            let mut crossings = vec![0.0, length];
-            for i in 0..n {
-                let (a, z) = (void.points[i], void.points[(i + 1) % n]);
-                let den = ux * (z.y - a.y) - uy * (z.x - a.x);
-                if den.abs() < 1e-12 {
-                    continue;
-                }
-                let t = ((a.x - cax) * (z.y - a.y) - (a.y - cay) * (z.x - a.x)) / den;
-                let s = ((a.x - cax) * uy - (a.y - cay) * ux) / den;
-                if (0.0..=1.0).contains(&s) && t > 0.0 && t < length {
-                    crossings.push(t);
-                }
-            }
-            crossings.sort_by(f64::total_cmp);
-            for w in crossings.windows(2) {
-                if w[1] - w[0] > 0.01 && in_polygon(on_line((w[0] + w[1]) / 2.0), &void.points) {
-                    cuts.push((w[0], w[1], sill, top, None));
-                }
-            }
-        }
+        cuts.extend(p.wall_void_cuts(wall).into_iter().map(|(x0, x1, sill, top)| (x0, x1, sill, top, None)));
         cuts.sort_by(|x, y| x.0.total_cmp(&y.0));
 
         // The wall itself: solid between its openings, with a piece under and over each.

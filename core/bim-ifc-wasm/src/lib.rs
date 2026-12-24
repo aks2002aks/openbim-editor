@@ -106,6 +106,26 @@ mod tests {
     }
 
     #[test]
+    fn a_void_through_a_wall_is_cut_in_the_export_too() {
+        let project = bim_core::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"w","levelId":"l","ax":0,"ay":0,"bx":6,"by":0,"thickness":0.2,"height":3}],
+            "extrusions":[{"id":"v","levelId":"l","points":[{"x":2,"y":-1},{"x":3,"y":-1},{"x":3,"y":1},{"x":2,"y":1}],"start":1,"end":2,"void":true}]}"#,
+        )
+        .unwrap();
+        let shapes = read_ifc(&bim_core::ifc::to_ifc(&project, "2026-01-01T00:00:00", 1)).unwrap();
+        assert_eq!(shapes.elements, 1);
+        // One face of the wall is its 6.2 by 3, less the void's metre by a metre.
+        let face: f32 = shapes
+            .positions
+            .chunks_exact(9)
+            .filter(|t| [t[1], t[4], t[7]].iter().all(|y| (y - 0.1).abs() < 1e-3))
+            .map(|t| (((t[3] - t[0]) * (t[8] - t[2]) - (t[5] - t[2]) * (t[6] - t[0])) / 2.0).abs())
+            .sum();
+        assert!((face - (6.2 * 3.0 - 1.0)).abs() < 0.01, "{face}");
+    }
+
+    #[test]
     fn what_is_not_an_ifc_file_is_refused() {
         assert!(read_ifc("hello").is_err());
     }

@@ -204,6 +204,10 @@ export class Editor {
     putType(json: string): void;
     redo(): boolean;
     /**
+     * Find again the boundary of every room placed from its walls. Returns how many changed.
+     */
+    refreshRooms(): number;
+    /**
      * Start over with an empty project.
      */
     reset(): void;
@@ -436,6 +440,7 @@ export interface InitOutput {
     readonly editor_putSystems: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putType: (a: number, b: number, c: number, d: number) => void;
     readonly editor_redo: (a: number) => number;
+    readonly editor_refreshRooms: (a: number) => number;
     readonly editor_reset: (a: number) => void;
     readonly editor_roomBoundaryAt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_rotateBy: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;

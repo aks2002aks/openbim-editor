@@ -261,6 +261,16 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             ));
             contained.push(wall_ref.clone());
 
+            // Where a void extrusion passes through the wall: an opening with nothing in it.
+            for (x0, x1, sill, top) in project.wall_void_cuts(wall) {
+                let frame = w.axis(x0, 0.0, sill, 1.0, 0.0);
+                let void_placement = w.placement(Some(&wall_placement), &frame);
+                let void_shape = w.box_shape(x1 - x0, t + 0.1, top - sill);
+                let id = w.guid();
+                let void = w.add(format!("IFCOPENINGELEMENT('{id}',$,'Void',$,$,{void_placement},{void_shape},$,.OPENING.)"));
+                let id = w.guid();
+                w.add(format!("IFCRELVOIDSELEMENT('{id}',$,$,$,{wall_ref},{void})"));
+            }
             let openings = project.openings.iter().filter(|o| o.wall_id == wall.id);
             for (i, o) in openings.enumerate() {
                 let x0 = (o.offset - o.width / 2.0).max(0.0);

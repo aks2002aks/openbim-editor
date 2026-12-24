@@ -414,14 +414,38 @@ impl Editor {
         let id = self.new_id("room");
         let name = format!("Room {}", self.project.rooms.len() + 1);
         self.checkpoint();
-        self.project.rooms.push(Room { id: id.clone(), level_id: level.into(), name, points, department: None });
+        self.project.rooms.push(Room { id: id.clone(), level_id: level.into(), name, points, seed: None, department: None });
         id
     }
 
     /// Add the room around a point: the loop of walls and separation lines that encloses it.
     pub fn add_room_at(&mut self, level: &str, p: Point) -> Result<String, String> {
         let points = self.project.room_boundary_at(level, p).ok_or("That point is not enclosed: the walls around it do not close. Close the gap, or draw a room separation line across it.")?;
-        Ok(self.add_room(level, points))
+        let id = self.add_room(level, points);
+        // It remembers where it was placed, so that it can follow its walls.
+        if let Some(room) = self.project.rooms.iter_mut().find(|r| r.id == id) {
+            room.seed = Some(p);
+        }
+        Ok(id)
+    }
+
+    /// Find again the boundary of every room that was placed from its walls: after walls move, such a room
+    /// follows them. A room whose walls no longer close keeps the boundary it had. Returns how many changed.
+    /// It is part of whatever change came before it: it makes no undo step of its own.
+    pub fn refresh_rooms(&mut self) -> usize {
+        let found: Vec<(usize, Vec<Point>)> = self
+            .project
+            .rooms
+            .iter()
+            .enumerate()
+            .filter_map(|(i, r)| Some((i, self.project.room_boundary_at(&r.level_id, r.seed?)?)))
+            .filter(|(i, points)| &self.project.rooms[*i].points != points)
+            .collect();
+        let changed = found.len();
+        for (i, points) in found {
+            self.project.rooms[i].points = points;
+        }
+        changed
     }
 
     /// Add a grid line. Lines running up the plan are numbered; lines running across are lettered.
@@ -2269,5 +2293,35 @@ mod tests {
         assert!(braces.windows(2).all(|w| (w[0].offset + w[0].rise - w[1].offset).abs() < 1e-9 && (w[0].bx - w[1].ax).abs() < 1e-9));
         e.undo();
         assert!(e.project.members.is_empty());
+    }
+
+    #[test]
+    fn a_room_placed_from_its_walls_follows_them() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let p = Point::new;
+        for (a, b) in [(p(0.0, 0.0), p(6.0, 0.0)), (p(6.0, 0.0), p(6.0, 4.0)), (p(6.0, 4.0), p(0.0, 4.0)), (p(0.0, 4.0), p(0.0, 0.0))] {
+            e.add_wall(&level, a, b, None);
+        }
+        e.add_room_at(&level, p(3.0, 2.0)).unwrap();
+        let area = |e: &Editor| crate::geometry::polygon_area(&e.project.rooms[0].points);
+        let before = area(&e);
+        assert_eq!(e.refresh_rooms(), 0, "nothing has moved");
+        // The east wall moves two metres out, and the walls that met it are stretched to it.
+        for w in e.project.walls.iter_mut() {
+            for x in [&mut w.ax, &mut w.bx] {
+                if *x == 6.0 {
+                    *x = 8.0;
+                }
+            }
+        }
+        assert_eq!(e.refresh_rooms(), 1);
+        let t = e.project.walls[0].thickness;
+        assert!((area(&e) - before - 2.0 * (4.0 - t)).abs() < 1e-6, "two metres wider: {} from {before}", area(&e));
+        // With a wall gone the room is no longer enclosed: it keeps the boundary it had.
+        e.project.walls.pop();
+        let kept = area(&e);
+        assert_eq!(e.refresh_rooms(), 0);
+        assert_eq!(area(&e), kept);
     }
 }

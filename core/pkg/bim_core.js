@@ -1817,6 +1817,14 @@ export class Editor {
         return ret !== 0;
     }
     /**
+     * Find again the boundary of every room placed from its walls. Returns how many changed.
+     * @returns {number}
+     */
+    refreshRooms() {
+        const ret = wasm.editor_refreshRooms(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
      * Start over with an empty project.
      */
     reset() {

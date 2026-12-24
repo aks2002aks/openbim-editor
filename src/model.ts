@@ -164,6 +164,8 @@ export interface Room {
   points: Point[];
   /** What the room belongs to, for colour-fill plans. */
   department?: string;
+  /** Where it was placed, if it was found from the walls around a point: it follows them when they move. */
+  seed?: Point;
 }
 
 /** A grid line, shown on every level. */
@@ -631,6 +633,8 @@ export class Store {
 
   /** The project changed: snapshot, autosave, tell the views. */
   private changed(): void {
+    // Rooms placed from their walls follow them: found again as part of whatever just changed.
+    this.editor.refreshRooms();
     this.refresh();
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.project));

@@ -280,6 +280,11 @@ impl Editor {
     pub fn room_boundary_at(&self, level: &str, x: f64, y: f64) -> Vec<f64> {
         self.inner.project.room_boundary_at(level, Point::new(x, y)).unwrap_or_default().iter().flat_map(|p| [p.x, p.y]).collect()
     }
+    /// Find again the boundary of every room placed from its walls. Returns how many changed.
+    #[wasm_bindgen(js_name = refreshRooms)]
+    pub fn refresh_rooms(&mut self) -> usize {
+        self.inner.refresh_rooms()
+    }
     #[wasm_bindgen(js_name = addShaft)]
     pub fn add_shaft(&mut self, level: &str, boundary: &[f64]) -> String {
         self.inner.add_shaft(level, points(boundary))

@@ -71,7 +71,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Door, Window | done | hosted, cut openings, slide along the wall |
 | Door and window types, swing direction, flip | done | project-owned types (name, size, sill, leaves, swing/sliding/fixed) with a type editor; hinge side and flip |
 | Component | partial | twenty built-in families plus your own, with size, material and identity fields |
-| In-place extrusion (solid and void) | partial | boundary, start and end, material; a void cuts the walls and slabs it passes and is excluded from IFC; no work planes, sweeps or blends |
+| In-place extrusion (solid and void) | partial | boundary, start and end, material; a void cuts the walls and slabs it passes, in 3D and IFC; no work planes, sweeps or blends |
 | Column (architectural) | done | rectangular |
 | Roof by footprint | partial | flat; hip or gable on rectangles; single peak otherwise; overhang |
 | Roof by extrusion, by face; fascia, gutter, soffit | partial | a section pushed along a rectangle (shed, butterfly, barrel vault, or your own points); fascia boards and gutters along the eaves (3D only); no roof by face, no soffits |
@@ -83,7 +83,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Railing | partial | straight runs with posts, mid and top rail; handrails on a stair's flights and round its landings; not sketched along a path of their own on stairs |
 | Ramp | partial | straight, solid; no landings |
 | Model text, model line, model group | partial | model lines in plan and 3D; no model text or groups |
-| Room, room separator, room tag | done | click inside walls to place a room at their faces; room separation lines; sketch as an alternative; name, department, area, tags. A room does not follow its walls when they move |
+| Room, room separator, room tag | done | click inside walls to place a room at their faces, and it follows those walls when they move; room separation lines; sketch as an alternative; name, department, area, tags |
 | Area and area boundary, colour-fill legends | partial | colour fill by name, department or area band, with a legend; an Area plan kind; rooms serve as areas, no separate area boundaries |
 | Openings: by face, shaft, wall, vertical, dormer | partial | shaft openings through floors, ceilings and flat roofs; empty wall openings (door height or with a sill); no face or dormer openings |
 | Reference planes, work planes | partial | named reference planes as guide lines in plan; no work planes, nothing snaps or locks to them |
@@ -179,7 +179,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Delete | done | |
 | Align, offset, trim/extend to corner, split | partial | walls only; offset also on other lines; no trim to a single boundary |
 | Scale, pin | done | scale about the middle of the selection (lines and boundaries stretch, sections stay); pin in place |
-| Join / unjoin geometry, cut, paint, wall joins | partial | a void extrusion cuts the walls, floors, ceilings, pads and flat roofs it passes (3D; the IFC export keeps them whole); paint; no join |
+| Join / unjoin geometry, cut, paint, wall joins | partial | a void extrusion cuts the walls, floors, ceilings, pads and flat roofs it passes, in 3D and in the IFC export; paint; no join |
 | Copy / paste between levels, match type, create similar | done | copy, cut and paste to the same place on another level; Create similar; Match type |
 | Measure | done | between two points in plan |
 

@@ -293,6 +293,9 @@ pub struct Room {
     pub level_id: String,
     pub name: String,
     pub points: Vec<Point>,
+    /// Where it was placed, if it was found from the walls around a point: it is found again when they move.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed: Option<Point>,
     /// What the room belongs to, for colour-fill plans.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub department: Option<String>,
@@ -1393,6 +1396,51 @@ impl Project {
             });
         }
         out
+    }
+
+    /// Where void extrusions cut through a straight wall: each as (from, to) along its centre line from its
+    /// start, and (bottom, top) above its base.
+    pub fn wall_void_cuts(&self, wall: &Wall) -> Vec<(f64, f64, f64, f64)> {
+        let length = wall.length();
+        let Some(level) = self.level(&wall.level_id) else { return vec![] };
+        if length < 0.001 {
+            return vec![];
+        }
+        let (cax, cay, cbx, cby) = crate::geometry::wall_centre(wall);
+        let (ux, uy) = ((cbx - cax) / length, (cby - cay) / length);
+        let on_line = |x: f64| Point::new(cax + ux * x, cay + uy * x);
+        let wall_base = level.elevation + wall.base_offset.unwrap_or(0.0);
+        let mut cuts = vec![];
+        for void in self.extrusions.iter().filter(|x| x.void && x.points.len() >= 3) {
+            let Some(base) = self.level(&void.level_id).map(|l| l.elevation) else { continue };
+            let (low, high) = (base + void.start.min(void.end) - wall_base, base + void.start.max(void.end) - wall_base);
+            let (sill, top) = (low.max(0.0), high.min(wall.height));
+            if top - sill < 0.01 {
+                continue;
+            }
+            // Where the wall's line crosses the void's boundary, and so which stretches of it are inside.
+            let n = void.points.len();
+            let mut crossings = vec![0.0, length];
+            for i in 0..n {
+                let (a, z) = (void.points[i], void.points[(i + 1) % n]);
+                let den = ux * (z.y - a.y) - uy * (z.x - a.x);
+                if den.abs() < 1e-12 {
+                    continue;
+                }
+                let t = ((a.x - cax) * (z.y - a.y) - (a.y - cay) * (z.x - a.x)) / den;
+                let s = ((a.x - cax) * uy - (a.y - cay) * ux) / den;
+                if (0.0..=1.0).contains(&s) && t > 0.0 && t < length {
+                    crossings.push(t);
+                }
+            }
+            crossings.sort_by(f64::total_cmp);
+            for w in crossings.windows(2) {
+                if w[1] - w[0] > 0.01 && crate::geometry::in_polygon(on_line((w[0] + w[1]) / 2.0), &void.points) {
+                    cuts.push((w[0], w[1], sill, top));
+                }
+            }
+        }
+        cuts
     }
 
     /// A door or window type by id, or the first of that kind.

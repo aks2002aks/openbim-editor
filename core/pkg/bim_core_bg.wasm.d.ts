@@ -86,6 +86,7 @@ export const editor_putSheets: (a: number, b: number, c: number, d: number) => v
 export const editor_putSystems: (a: number, b: number, c: number, d: number) => void;
 export const editor_putType: (a: number, b: number, c: number, d: number) => void;
 export const editor_redo: (a: number) => number;
+export const editor_refreshRooms: (a: number) => number;
 export const editor_reset: (a: number) => void;
 export const editor_roomBoundaryAt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_rotateBy: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
