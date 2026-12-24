@@ -1427,7 +1427,7 @@ export class Store {
   }
 
   /** From a mass: a floor on every level it passes, or walls round it on each. Returns how many were made. */
-  buildFromMass(id: string, what: 'floors' | 'walls'): number {
+  buildFromMass(id: string, what: 'floors' | 'walls' | 'curtain' | 'roof'): number {
     const made = this.editor.buildFromMass(id, what);
     if (made) this.changed();
     return made;

@@ -3655,14 +3655,17 @@ function massRows(x: Extrusion): HTMLElement[] {
   const top = base + Math.abs(x.end - x.start);
   const floors = p.levels.filter((l) => l.elevation >= base - 1e-6 && l.elevation < top - 0.1).length;
   const area = polygonArea(x.points);
-  const make = (what: 'floors' | 'walls') => () => {
+  const make = (what: 'floors' | 'walls' | 'curtain' | 'roof') => () => {
     const made = store.buildFromMass(x.id, what);
-    status(made ? `Made ${made} ${what} from the mass, on the ${floors} level${floors === 1 ? '' : 's'} it passes. One undo takes them back.` : 'The mass passes no level: raise its end, or add levels.', !made);
+    if (what === 'roof') return status(made ? 'Made a flat roof over the top level the mass passes. One undo takes it back.' : 'The mass passes no level: raise its end, or add levels.', !made);
+    status(made ? `Made ${made} ${what === 'curtain' ? 'curtain walls' : what} from the mass, on the ${floors} level${floors === 1 ? '' : 's'} it passes. One undo takes them back.` : 'The mass passes no level: raise its end, or add levels.', !made);
   };
   return [
     note(`Mass floors: ${floors} level${floors === 1 ? '' : 's'}, ${(area * floors).toFixed(1)} m² gross floor area, ${(area * (top - base)).toFixed(0)} m³.`),
     linkButton('Floors from mass', make('floors')),
     linkButton('Walls from mass', make('walls')),
+    linkButton('Curtain system from mass', make('curtain')),
+    linkButton('Roof from mass', make('roof')),
   ];
 }
 

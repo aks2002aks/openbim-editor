@@ -74,7 +74,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | In-place extrusion (solid and void) | partial | boundary, start and end, material; a void cuts the walls and slabs it passes, in 3D and IFC; no work planes, sweeps or blends |
 | Column (architectural) | done | rectangular |
 | Roof by footprint | done | flat; hip on any outline with hips, valleys and ridges; gable ends chosen edge by edge on any outline; overhang; in 3D and the IFC export |
-| Roof by extrusion, by face; fascia, gutter, soffit | partial | a section pushed along a rectangle (shed, butterfly, barrel vault, or your own points); fascia boards, gutters and a soffit under the overhang (3D only); no roof by face |
+| Roof by extrusion, by face; fascia, gutter, soffit | partial | a section pushed along a rectangle (shed, butterfly, barrel vault, or your own points); fascia boards, gutters and a soffit under the overhang (3D only); a flat roof from the top of a mass; no roof on a sloping face |
 | Ceiling | done | boundary and height |
 | Floor | done | boundary by corners or rectangle, layered types; no slope or openings |
 | Sketch aids: rectangle, polygon, circle | partial | for floors, roofs, ceilings, rooms and extrusions; no arcs or splines |
@@ -187,7 +187,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 
 | Feature | Status | Notes |
 |---|---|---|
-| Conceptual mass, mass floors, model by face | partial | an extrusion as a mass, with its mass floors and gross floor area; floors and walls made from the mass on every level it passes; no free-form masses, roofs or curtain systems by face |
+| Conceptual mass, mass floors, model by face | partial | an extrusion as a mass, with its mass floors and gross floor area; floors, walls, a curtain system and a flat roof made from the mass on the levels it passes; no free-form masses |
 | Toposolid / toposurface, building pad, property line | partial | toposurface from points with heights (plan with contour lines, 3D, IFC), building pad that cuts the ground in 3D and in the IFC export, property line; no grading or subregions |
 | Site and parking components | done | tree, car, parking space, bench, lamp post, bollard and cycle stand families, beside the toposurface, building pad and property line tools |
 

@@ -1268,8 +1268,9 @@ impl Editor {
         id
     }
 
-    /// Make building elements from a mass: a floor on every level it passes ("floors"), or walls round
-    /// its boundary on each of those levels ("walls"). One undo step. Returns how many were made.
+    /// Make building elements from a mass: a floor on every level it passes ("floors"), walls round its
+    /// boundary on each of those levels ("walls"), curtain walls round it instead ("curtain"), or a flat
+    /// roof over its top ("roof"). One undo step. Returns how many were made.
     pub fn build_from_mass(&mut self, sel: &Sel, what: &str) -> usize {
         let Some(mass) = self.project.extrusions.iter().find(|x| x.id == sel.id).cloned() else { return 0 };
         let Some(base) = self.project.level(&mass.level_id).map(|l| l.elevation) else { return 0 };
@@ -1282,7 +1283,17 @@ impl Editor {
         let history = self.undo.len();
         let before = self.project.clone();
         let mut made = 0;
-        for (level, elevation, height) in &levels {
+        if what == "roof" {
+            // Over the highest level the mass passes: a flat roof to its outline.
+            if let Some((level, _, _)) = levels.iter().max_by(|a, b| a.1.total_cmp(&b.1)) {
+                let id = self.add_slab(level, "roof", mass.points.clone(), None);
+                if let Some(roof) = self.project.slabs.iter_mut().find(|s| s.id == id) {
+                    roof.pitch = 0.0;
+                }
+                made = 1;
+            }
+        }
+        for (level, elevation, height) in levels.iter().filter(|_| what != "roof") {
             if what == "floors" {
                 self.add_slab(level, "floor", mass.points.clone(), None);
                 made += 1;
@@ -1293,6 +1304,10 @@ impl Editor {
                     // No taller than the mass above this level.
                     if let Some(w) = self.project.walls.iter_mut().find(|w| w.id == id) {
                         w.height = height.min(top - elevation);
+                        // A curtain system on the mass's faces: glass in a grid, in place of solid walls.
+                        if what == "curtain" {
+                            (w.curtain, w.thickness, w.type_id) = (Some(crate::model::Curtain { u: 1.5, v: 1.5, mullion: 0.05, solid: false }), 0.1, None);
+                        }
                     }
                     made += 1;
                 }
@@ -2784,6 +2799,15 @@ mod tests {
         assert_eq!(e.build_from_mass(&sel, "walls"), 12);
         e.undo();
         assert_eq!((e.project.slabs.len(), e.project.walls.len()), (3, 0), "the walls are one step to undo");
+        // A curtain system round it, and a flat roof over its top level.
+        assert_eq!(e.build_from_mass(&sel, "curtain"), 12);
+        assert_eq!(e.project.walls.iter().filter(|w| w.curtain.is_some()).count(), 12);
+        assert_eq!(e.build_from_mass(&sel, "roof"), 1);
+        let roof = e.project.slabs.iter().find(|s| s.kind == "roof").unwrap();
+        assert!(roof.pitch == 0.0 && roof.points.len() == 4);
+        e.undo();
+        e.undo();
+        assert_eq!((e.project.slabs.len(), e.project.walls.len()), (3, 0), "and so are the curtain system and the roof");
         // A void through the ground floor makes a hole in it.
         let void = e.add_extrusion(&ground, vec![Point::new(1.0, 1.0), Point::new(2.0, 1.0), Point::new(2.0, 2.0), Point::new(1.0, 2.0)]);
         let x = e.project.extrusions.iter_mut().find(|x| x.id == void).unwrap();
