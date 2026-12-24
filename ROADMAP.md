@@ -49,7 +49,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Bidirectional associativity across views | partial | plan, 3D, schedules, sheets and properties share one model; dimensions follow the wall ends they are drawn on |
 | Phasing | partial | named phases, created and demolished per element, a phase to view by (existing greyed, demolition red, future hidden); schedules and exports ignore it |
 | Design options | partial | named options; elements assigned in Properties; the views show the main model plus one option; accept an option as the design; no option sets |
-| Worksets / multi-user worksharing | partial | a central project on the worksharing server (`npm run share`, this machine only by default, with an optional password); no worksets, borrowing or element locks |
+| Worksets / multi-user worksharing | partial | a central project on the worksharing server (`npm run share`, a Rust program; this machine only by default, with an optional password); no worksets, borrowing or element locks |
 | Units and project settings | partial | Properties lengths in mm, cm, m, inches or feet (per browser); lists and ribbon fields stay in mm; no feet-and-inches entry |
 | Selection: multi-select, window select | done | shift-click and a selection box; group move, copy, rotate, mirror, delete |
 | Selection filters, select all instances | done | Select all instances on the level by kind and type; a filter that keeps chosen kinds in the selection |

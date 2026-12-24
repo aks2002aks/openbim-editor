@@ -36,7 +36,10 @@ export function writeLink(link: Link): void {
   }
 }
 
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+/** A value as text with its fields in a fixed order, so that two copies that differ only in field order read the same. */
+const canonical = (value: unknown): string =>
+  JSON.stringify(value, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v));
+const same = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
 const hasId = (list: unknown): list is { id: string }[] => Array.isArray(list) && list.every((x) => x && typeof x === 'object' && typeof (x as { id?: unknown }).id === 'string');
 
 /**

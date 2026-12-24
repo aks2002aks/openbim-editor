@@ -16,7 +16,7 @@ fi
 [ -n "${CARGO_HOME:-}" ] && PATH="$CARGO_HOME/bin:$PATH" && export PATH
 
 cd "$root/core"
-cargo test "$@" -p bim-core -p bim-pdf-wasm
+cargo test "$@" -p bim-core -p bim-pdf-wasm -p bim-share
 cargo build "$@" --release -p bim-core-wasm -p bim-pdf-wasm --target wasm32-unknown-unknown
 rm -rf pkg pkg-pdf
 wasm-bindgen target/wasm32-unknown-unknown/release/bim_core_wasm.wasm \
