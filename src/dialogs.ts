@@ -44,6 +44,15 @@ function dialog(title: string, wide: boolean): { box: HTMLDialogElement; body: H
   return { box, body, foot };
 }
 
+/** Hand a text to the browser to save as a file. */
+function saveText(text: string, fileName: string, type: string): void {
+  const link = el('a', { href: URL.createObjectURL(new Blob([text], { type })), download: fileName });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+/** Rows as CSV, with a mark at the start so that spreadsheets read it as Unicode. */
+const csv = (rows: (string | number)[][]): string => `\uFEFF${rows.map((r) => r.map((v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v))).join(',')).join('\r\n')}`;
+
 /** A labelled field. `input` is any form control. */
 const field = (label: string, input: HTMLElement): HTMLElement => el('label', { class: 'field' }, label, input);
 
@@ -570,9 +579,19 @@ export function openClashCheck(store: Store, say: Say): void {
   const first = pick('First group', 'services');
   const second = pick('Second group', 'structure');
   const results = el('div', { class: 'table' });
+  // How far two elements must run into each other to count, and the list as a file.
+  const tolerance = el('input', { type: 'number', min: '0', max: '500', step: '1', value: '5', title: 'Elements that overlap by no more than this are not reported' });
+  tolerance.style.width = '60px';
+  tolerance.addEventListener('change', run);
+  let found: (string | number)[][] = [];
+  const report = el('button', { textContent: 'Save report', title: 'Save this list as a CSV file' });
+  report.addEventListener('click', () => {
+    saveText(csv([['#', 'First', 'Second', 'At height (mm)'], ...found]), 'interference-report.csv', 'text/csv');
+    say(`Interference report saved: ${found.length} row${found.length === 1 ? '' : 's'}.`);
+  });
   body.append(
     el('p', { class: 'note', textContent: 'Finds elements of one group that run into elements of another, on their real shapes: one passing through the other, or lying inside it. Elements that only touch are not reported. Click a row to select the pair.' }),
-    el('div', { class: 'row' }, first, ' against ', second),
+    el('div', { class: 'row' }, first, ' against ', second, ' overlapping by more than ', tolerance, ' mm ', report),
     results,
   );
 
@@ -605,7 +624,8 @@ export function openClashCheck(store: Store, say: Say): void {
     const all = solids();
     const [as, bs] = [all.filter((s) => s.group === first.value), all.filter((s) => s.group === second.value)];
     // Touching does not count: they must overlap by more than a centimetre every way.
-    const overlap = (a: Solid, b: Solid) => [0, 1, 2].every((k) => Math.min(a.max[k], b.max[k]) - Math.max(a.min[k], b.min[k]) > 0.01);
+    const overlap = (a: Solid, b: Solid) => [0, 1, 2].every((k) => Math.min(a.max[k], b.max[k]) - Math.max(a.min[k], b.min[k]) > Math.max(0.001, Number(tolerance.value) / 1000 || 0));
+    const clear = Math.max(0, Number(tolerance.value) || 0) / 1000;
     const seen = new Set<string>();
     const shapes = new Map<string, Float32Array>();
     // An element's triangles, all its parts together.
@@ -626,7 +646,7 @@ export function openClashCheck(store: Store, say: Say): void {
     for (const a of as) {
       for (const b of bs) {
         const key = [a.id, b.id].sort().join('|');
-        if (a.id === b.id || seen.has(key) || !overlap(a, b) || !solidsClash(shape(a), shape(b), 0.005)) continue;
+        if (a.id === b.id || seen.has(key) || !overlap(a, b) || !solidsClash(shape(a), shape(b), clear)) continue;
         seen.add(key);
         clashes.push([a, b]);
       }
@@ -634,8 +654,11 @@ export function openClashCheck(store: Store, say: Say): void {
     const table = el('table');
     table.createTHead().append(el('tr', {}, ...['', 'First', 'Second', 'At height (mm)'].map((h) => el('th', { textContent: h }))));
     const rows = table.createTBody();
+    found = [];
+    report.disabled = !clashes.length;
     clashes.forEach(([a, b], i) => {
       const name = (s: Solid) => store.label({ kind: s.kind, id: s.id }) ?? s.kind;
+      found.push([i + 1, name(a), name(b), Math.round(Math.max(a.min[1], b.min[1]) * 1000)]);
       const tr = el('tr', {}, el('td', { textContent: String(i + 1) }), el('td', { class: 'text', textContent: name(a) }), el('td', { class: 'text', textContent: name(b) }), el('td', { textContent: String(Math.round(Math.max(a.min[1], b.min[1]) * 1000)) }));
       tr.style.cursor = 'pointer';
       tr.title = 'Select these two elements';
@@ -1033,6 +1056,13 @@ export function openIssues(store: Store, say: Say): void {
       del.addEventListener('click', () => put(list.filter((x) => x.id !== issue.id)));
       rows.append(el('tr', {}, el('td', {}, text('title')), el('td', {}, state), el('td', {}, text('note')), el('td', { class: 'row' }, show, attach), el('td', { class: 'text', textContent: issue.created ?? '' }), el('td', {}, del)));
     }
+    // The issues as a list for others: what each is about, by name.
+    const exportIssues = el('button', { textContent: 'Save as CSV', title: 'Save the issues as a CSV file, with the elements each is about', disabled: !list.length });
+    exportIssues.addEventListener('click', () => {
+      const about = (issue: Issue) => (issue.elements ?? []).map((id) => store.find(id)).filter((s): s is NonNullable<typeof s> => !!s).map((s) => store.label(s) ?? s.kind).join('; ');
+      saveText(csv([['Title', 'Status', 'Note', 'Raised', 'About'], ...list.map((i) => [i.title, i.status, i.note ?? '', i.created ?? '', about(i)])]), 'issues.csv', 'text/csv');
+      say(`${list.length} issue${list.length === 1 ? '' : 's'} saved to issues.csv.`);
+    });
     const add = el('button', { textContent: store.allSelected.length ? 'New issue about the selection' : 'New issue' });
     add.addEventListener('click', () =>
       put([...list, { id: newId('issue'), title: `Issue ${list.length + 1}`, status: 'open', note: '', elements: store.allSelected.map((s) => s.id), created: new Date().toISOString().slice(0, 10) }]),
@@ -1040,7 +1070,7 @@ export function openIssues(store: Store, say: Say): void {
     body.replaceChildren(
       el('p', { class: 'note', textContent: 'Issues are saved in the project file. Select elements before opening this to raise an issue about them.' }),
       el('div', { class: 'table' }, list.length ? table : el('div', { class: 'empty', textContent: 'No issues.' })),
-      el('div', { class: 'row' }, add),
+      el('div', { class: 'row' }, add, exportIssues),
     );
     const open = list.filter((i) => i.status !== 'closed').length;
     foot.textContent = `${open} open of ${list.length}.`;

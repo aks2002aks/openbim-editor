@@ -141,6 +141,7 @@ const HINTS: Record<Tool, string> = {
   coord: 'Spot coordinate: click a point. It reads how far east and north of the origin the point is.',
   insulation: 'Insulation: click along its run; Enter or double-click finishes.',
   north: 'North arrow: click its foot, then a point the way north, then press Enter.',
+  symbol: 'Symbol: click its foot, then its tip, then press Enter. Choose which symbol it is in Properties.',
   mirroraxis: 'Mirror: with elements selected, click two points of the line to mirror them across.',
   radial: 'Radial array: with elements selected, click the centre to copy them round.',
   callout: 'Callout: sketch a frame around part of the plan. Add it to a sheet to show it enlarged. Name it in Properties.',
@@ -2108,7 +2109,7 @@ function renderBrowser(): void {
     [branch('Footings', true)],
     onLevel(project.footings).map((t, i) => [`Footing ${i + 1}`, `${lengthText(t.width)} × ${lengthText(t.depth)}`, selection?.id === t.id, () => store.select({ kind: 'footing', id: t.id })]),
   );
-  const DETAIL_NAMES = { insulation: 'Insulation', north: 'North arrow', model: 'Model line', refplane: 'Reference plane', separator: 'Room separator', line: 'Detail line', region: 'Filled region', mask: 'Masking region', cloud: 'Revision cloud', property: 'Property line', callout: 'Callout' };
+  const DETAIL_NAMES = { symbol: 'Symbol', insulation: 'Insulation', north: 'North arrow', model: 'Model line', refplane: 'Reference plane', separator: 'Room separator', line: 'Detail line', region: 'Filled region', mask: 'Masking region', cloud: 'Revision cloud', property: 'Property line', callout: 'Callout' };
   group(
     [branch('Toposurfaces', true)],
     onLevel(project.topos).map((x, i) => [`Toposurface ${i + 1}`, `${x.points.length} points`, selection?.id === x.id, () => store.select({ kind: 'topo', id: x.id })]),
@@ -2247,6 +2248,7 @@ function wallProps(wall: Wall): HTMLElement[] {
     const grid = wall.curtain;
     const set = (key: 'u' | 'v' | 'mullion') => (v: number) => edit((w) => (w.curtain = { ...grid, [key]: v }));
     return [
+      selectField('Panels', [['glass', 'Glass'], ['solid', 'Solid, in the wall\'s material']], grid.solid ? 'solid' : 'glass', (v) => edit((w) => (w.curtain = { u: grid.u, v: grid.v, mullion: grid.mullion, ...(v === 'solid' ? { solid: true } : {}) }))),
       mmField('Vertical grid spacing', grid.u, 200, set('u')),
       mmField('Horizontal grid spacing', grid.v, 200, set('v')),
       mmField('Mullion width', grid.mullion, 10, set('mullion')),
@@ -2604,6 +2606,7 @@ const KIND_ICONS = {
   shaft: 'M4 8l8-4 8 4-8 4zM9 7.5l3-1.5 3 1.5-3 1.5zM4 8v8l8 4 8-4V8',
   detail: 'M4 19l6-9 5 5 5-10',
   north: 'M12 20V3M9 6l3-3 3 3',
+  symbol: 'M3 12h6l2-5 2 10 2-5h6',
   insulation: 'M2 12c2-8 4-8 5 0s3 8 5 0 3-8 5 0 3 8 5 0',
   dimdiameter: 'M6.4 17.6L17.6 6.4',
   coord: 'M4 20V5M4 20h15',
@@ -3282,12 +3285,15 @@ function detailProps(x: Detail): HTMLElement[] {
   if (x.shape === 'refplane') rows.push(textField('Name', x.name ?? 'Reference plane', (v) => edit((d) => (d.name = v))));
   if (x.shape === 'model') return [note('A model line on this level. It shows in plan and in the 3D view. Drag its points to reshape it.'), deleteButton('Delete')];
   if (x.shape === 'callout') rows.push(textField('View name', x.name ?? 'Callout', (v) => edit((d) => (d.name = v))));
+  if (x.shape === 'symbol') {
+    rows.push(selectField('Symbol', [['break', 'Break line'], ['centre', 'Centre line'], ['level', 'Level mark'], ['slope', 'Slope arrow'], ['arrow', 'Arrow']], x.style ?? 'break', (v) => edit((d) => (d.style = v))));
+  }
   if (x.shape === 'line') {
     rows.push(selectField('Line style', [['solid', 'Solid'], ['dashed', 'Dashed'], ['centre', 'Centre line']], x.style ?? 'solid', (v) => edit((d) => (d.style = v))));
   } else if (x.shape === 'region') {
     rows.push(selectField('Fill pattern', [['hatch', 'Diagonal hatch'], ['cross', 'Crosshatch'], ['solid', 'Solid fill']], x.pattern ?? 'hatch', (v) => edit((d) => (d.pattern = v))));
   }
-  const what = { insulation: 'Batt insulation', north: 'A north arrow', model: 'A model line', refplane: 'A reference plane', separator: 'A room separation line', line: 'A detail line', region: 'A filled region', mask: 'A masking region', cloud: 'A revision cloud', property: 'A property line around a plot', callout: 'A callout' }[x.shape];
+  const what = { symbol: 'A drafting symbol', insulation: 'Batt insulation', north: 'A north arrow', model: 'A model line', refplane: 'A reference plane', separator: 'A room separation line', line: 'A detail line', region: 'A filled region', mask: 'A masking region', cloud: 'A revision cloud', property: 'A property line around a plot', callout: 'A callout' }[x.shape];
   const size = x.shape === 'line' ? '' : ` of ${polygonArea(x.points).toFixed(2)} m²`;
   rows.push(note(`${what}${size}. It is drafting on this level's plan: it is not in the 3D view, the schedules or the IFC export. Drag its corners to reshape it.`), deleteButton('Delete'));
   return rows;

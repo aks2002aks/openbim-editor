@@ -355,6 +355,29 @@ mod tests {
     }
 
     #[test]
+    fn the_exported_ground_is_cut_under_a_building_pad() {
+        let ground = |pad: &str| {
+            read_elements(&bim_core::ifc::to_ifc(
+                &bim_core::parse::parse_project(&format!(
+                    r#"{{"version":1,"name":"t","levels":[{{"id":"l","name":"G","elevation":0,"height":3}}],
+                    "topos":[{{"id":"t","levelId":"l","points":[{{"x":0,"y":0}},{{"x":20,"y":0}},{{"x":20,"y":20}},{{"x":0,"y":20}}],"heights":[0,0,2,2]}}]{pad}}}"#
+                ))
+                .unwrap(),
+                "2026-01-01T00:00:00",
+                1,
+            ))
+            .unwrap()
+        };
+        let area = |elements: &[import::Element]| -> f64 {
+            let e = elements.iter().find(|e| e.kind == "IFCGEOGRAPHICELEMENT").unwrap();
+            e.points.chunks_exact(3).map(|t| ((t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[1][1] - t[0][1]) * (t[2][0] - t[0][0])).abs() / 2.0).sum()
+        };
+        assert!((area(&ground("")) - 400.0).abs() < 0.01);
+        let cut = ground(r#","slabs":[{"id":"p","levelId":"l","kind":"pad","points":[{"x":5,"y":5},{"x":11,"y":5},{"x":11,"y":9},{"x":5,"y":9}],"thickness":0.3,"pitch":0}]"#);
+        assert!((area(&cut) - 376.0).abs() < 0.01, "{}", area(&cut));
+    }
+
+    #[test]
     fn what_is_not_an_ifc_file_is_refused() {
         assert!(read_ifc("hello").is_err());
     }

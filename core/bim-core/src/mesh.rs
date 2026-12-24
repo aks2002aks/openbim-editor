@@ -5,7 +5,7 @@
 //! line of facts beside it saying whose it is and how to shade it. Triangles
 //! wind counter-clockwise seen from outside.
 
-use crate::geometry::{delaunay, in_polygon, offset_polygon, roof_faces, roof_height, stair_shape, wall_arc, wall_centre};
+use crate::geometry::{in_polygon, offset_polygon, roof_faces, roof_height, stair_shape, wall_arc, wall_centre};
 use crate::model::{Kind, Point, Project, Sel, Wall};
 use serde::Serialize;
 
@@ -320,7 +320,8 @@ pub fn scene(project: &Project) -> Scene {
                 b.boxed(&frame, g.0, g.1, 0.0, g.2, -0.012, 0.012);
                 b.boxed(&frame, g.0, g.1, g.3, wall.height, -0.012, 0.012);
             }
-            b.item(start, Kind::Wall, &wall.id, &wall.level_id, "glass", false);
+            // Its panels: glass, or solid ones in the wall's own material.
+            b.item(start, Kind::Wall, &wall.id, &wall.level_id, if grid.solid { "wall" } else { "glass" }, grid.solid);
             let start = b.mark();
             let m = grid.mullion / 2.0;
             for x in Wall::grid_lines(length, grid.u) {
@@ -586,25 +587,10 @@ pub fn scene(project: &Project) -> Scene {
     for t in &p.topos {
         let Some(level) = p.level(&t.level_id) else { continue };
         let start = b.mark();
-        // A building pad cuts the ground: its corners are worked into the surface at the ground's own height
-        // there, and what then lies inside it is left out.
-        let pads: Vec<&Vec<Point>> = p.slabs.iter().filter(|s| s.kind == "pad" && s.points.len() >= 3).map(|s| &s.points).collect();
-        let mut points = t.points.clone();
-        let mut heights: Vec<f64> = (0..t.points.len()).map(|i| t.heights.get(i).copied().unwrap_or(0.0)).collect();
-        for corner in pads.iter().flat_map(|pad| pad.iter()) {
-            if points.iter().all(|q| q.distance(*corner) > 0.01) {
-                if let Some(h) = crate::plan::topo_height(t, *corner) {
-                    points.push(*corner);
-                    heights.push(h);
-                }
-            }
-        }
+        // A building pad cuts the ground under it.
+        let (points, heights, triangles) = p.ground(t);
         let at = |i: usize| [points[i].x, level.elevation + heights[i], points[i].y];
-        for [i, j, k] in delaunay(&points) {
-            let middle = Point::new((points[i].x + points[j].x + points[k].x) / 3.0, (points[i].y + points[j].y + points[k].y) / 3.0);
-            if pads.iter().any(|pad| in_polygon(middle, pad)) {
-                continue;
-            }
+        for [i, j, k] in triangles {
             // Seen from above and from below.
             b.tri(at(i), at(k), at(j));
             b.tri(at(i), at(j), at(k));

@@ -135,6 +135,8 @@ impl Project {
             points: d.points.clone(),
             style: match d.shape.as_str() {
                 "line" => d.style.clone().unwrap_or_else(|| "solid".into()),
+                // A symbol says which one it is.
+                "symbol" => d.style.clone().unwrap_or_else(|| "break".into()),
                 "callout" | "refplane" => d.name.clone().unwrap_or_default(),
                 _ => d.pattern.clone().unwrap_or_else(|| "hatch".into()),
             },
@@ -656,5 +658,17 @@ mod tests {
         let sel = crate::model::Sel::new(crate::model::Kind::Dimension, &e.project.dimensions[0].id.clone());
         e.rotate_by(&[sel], 90.0, None);
         assert!(e.project.dimensions[0].a_ref.is_none());
+    }
+
+    #[test]
+    fn a_symbol_is_drawn_as_the_one_it_is() {
+        let p = crate::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "details":[{"id":"a","levelId":"l","shape":"symbol","style":"slope","points":[{"x":0,"y":0},{"x":4,"y":0}]},
+            {"id":"b","levelId":"l","shape":"symbol","points":[{"x":0,"y":1},{"x":4,"y":1}]}]}"#,
+        )
+        .unwrap();
+        let styles: Vec<String> = p.plan("l").into_iter().filter_map(|d| if let Draw::Detail { style, .. } = d { Some(style) } else { None }).collect();
+        assert_eq!(styles, ["slope", "break"]);
     }
 }

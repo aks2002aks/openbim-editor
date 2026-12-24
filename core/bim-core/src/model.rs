@@ -158,6 +158,9 @@ pub struct Curtain {
     pub v: f64,
     /// A mullion's width on the face of the wall.
     pub mullion: f64,
+    /// Its panels are solid, not glass.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub solid: bool,
 }
 
 impl Wall {
@@ -1121,7 +1124,7 @@ impl Element for Shaft {
 impl Detail {
     /// Whether it is an open run of lines, not a closed boundary.
     pub fn open(&self) -> bool {
-        matches!(self.shape.as_str(), "line" | "separator" | "model" | "refplane" | "north" | "insulation")
+        matches!(self.shape.as_str(), "line" | "separator" | "model" | "refplane" | "north" | "insulation" | "symbol")
     }
 }
 impl Element for Detail {
@@ -1475,6 +1478,30 @@ impl Project {
             });
         }
         out
+    }
+
+    /// A toposurface as it is built: its points with any building pad's corners worked in at the ground's
+    /// own height there, their heights above the level, and its triangles with what lies inside a pad left out.
+    pub fn ground(&self, t: &Topo) -> (Vec<Point>, Vec<f64>, Vec<[usize; 3]>) {
+        let pads: Vec<&Vec<Point>> = self.slabs.iter().filter(|s| s.kind == "pad" && s.points.len() >= 3).map(|s| &s.points).collect();
+        let mut points = t.points.clone();
+        let mut heights: Vec<f64> = (0..t.points.len()).map(|i| t.heights.get(i).copied().unwrap_or(0.0)).collect();
+        for corner in pads.iter().flat_map(|pad| pad.iter()) {
+            if points.iter().all(|q| q.distance(*corner) > 0.01) {
+                if let Some(h) = crate::plan::topo_height(t, *corner) {
+                    points.push(*corner);
+                    heights.push(h);
+                }
+            }
+        }
+        let triangles = crate::geometry::delaunay(&points)
+            .into_iter()
+            .filter(|[i, j, k]| {
+                let middle = Point::new((points[*i].x + points[*j].x + points[*k].x) / 3.0, (points[*i].y + points[*j].y + points[*k].y) / 3.0);
+                !pads.iter().any(|pad| crate::geometry::in_polygon(middle, pad))
+            })
+            .collect();
+        (points, heights, triangles)
     }
 
     /// The steel connections of the model: each as (the element's id, "start", "end" or "base", its kind, the

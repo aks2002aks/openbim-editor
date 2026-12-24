@@ -78,7 +78,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Ceiling | done | boundary and height |
 | Floor | done | boundary by corners or rectangle, layered types; no slope or openings |
 | Sketch aids: rectangle, polygon, circle | partial | for floors, roofs, ceilings, rooms and extrusions; no arcs or splines |
-| Curtain wall, curtain grid, mullion | partial | glass with an even grid of mullions; doors and windows stand in it, framed by mullions; no panel types, no per-line grid editing |
+| Curtain wall, curtain grid, mullion | partial | glass or solid panels in an even grid of mullions; doors and windows stand in it, framed by mullions; one panel kind for the whole wall, no per-line grid editing |
 | Stair | partial | straight, straight with a landing, L (quarter turn), U (half turn) and spiral round a post, turning left or right; no winders or sketched stairs, and no handrail on a spiral |
 | Railing | partial | straight runs with posts, mid and top rail; handrails on a stair's flights and round its landings; not sketched along a path of their own on stairs |
 | Ramp | partial | straight, solid; no landings |
@@ -142,7 +142,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Tag by category | partial | reads the element's name, type or family, material or area; no tag families |
 | Tag all, room tag, area tag, material tag, keynotes | partial | Tag all not tagged (doors, windows, rooms, columns, components); material and area tags; no keynotes |
 | Detail line, region (filled, masking), detail component, insulation | partial | detail lines, filled and masking regions, and batt insulation on plans; no detail components |
-| Symbols, revision cloud | partial | revision clouds and a revision table on sheets; a north arrow; no other symbols |
+| Symbols, revision cloud | partial | revision clouds and a revision table on sheets; a north arrow; drafting symbols on plans (break line, centre line, level mark, slope arrow, arrow); no symbols of your own |
 
 ## View tab
 
@@ -188,7 +188,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Conceptual mass, mass floors, model by face | partial | an extrusion as a mass, with its mass floors and gross floor area; floors and walls made from the mass on every level it passes; no free-form masses, roofs or curtain systems by face |
-| Toposolid / toposurface, building pad, property line | partial | toposurface from points with heights (plan with contour lines, 3D, IFC), building pad that cuts the ground in 3D, property line; no grading or subregions, and the IFC export's ground is uncut |
+| Toposolid / toposurface, building pad, property line | partial | toposurface from points with heights (plan with contour lines, 3D, IFC), building pad that cuts the ground in 3D and in the IFC export, property line; no grading or subregions |
 | Site and parking components | partial | tree, car and parking space families; no site-specific tools |
 
 ## Collaborate, Analyze, Manage, Add-ins
@@ -196,7 +196,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Worksharing, sync with central, coordination review | partial | create, open and synchronise with central; element-by-element merge, first to synchronise wins a conflict; what came in from others is named and selected; a notice when someone else synchronises; an optional server password |
-| Clash detection | partial | Interference check between two groups on the elements' real shapes (one passing through the other, or lying inside it; touching is not reported); click a result to select the pair; no saved clash reports or tolerances of your own |
+| Clash detection | partial | Interference check between two groups on the elements' real shapes (one passing through the other, or lying inside it; touching is not reported), with a tolerance you set; click a result to select the pair, or save the list as a CSV report |
 | Energy, daylight, heating and cooling loads, carbon | partial | a steady-state heat-loss estimate: fabric from areas, type layers and material conductivity, plus ventilation from room volume and air changes; embodied carbon of walls and slabs from typical figures; no solar gain, daylight or cooling |
 | Material Browser | partial | project materials with Identity, Graphics, Physical and Thermal properties; search, categories, new, duplicate, delete; no appearance assets or external libraries |
 | Paint | partial | paints whole elements, not single faces |
@@ -205,7 +205,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Purge, transfer project standards, warnings review | done | Purge unused materials and types; transfer materials, types and families from another project file; a warnings review |
 | Visual programming (Dynamo-style) | partial | a Graph editor on the Manage tab: nodes for numbers, ranges, points, grids and circles, wired by clicking, that build walls, columns and floors with the editor's own commands; a run is one undo step; kept in the browser; twelve node kinds, no custom nodes |
 | Scripting API and plug-ins | partial | a script console running JavaScript against the editor's own commands, a run being one undo step; scripts saved under a name in the browser; no plug-in packaging |
-| Issue tracking, mobile and offline field sync | partial | issues with status and note, tied to elements and saved in the project; no mobile or field sync |
+| Issue tracking, mobile and offline field sync | partial | issues with status and note, tied to elements and saved in the project, and saved as a CSV list; no mobile or field sync |
 
 ## Sources
 

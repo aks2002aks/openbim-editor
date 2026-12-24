@@ -753,7 +753,7 @@ impl Editor {
         let id = self.add_wall(level, a, b, None);
         if let Some(w) = self.project.walls.iter_mut().find(|w| w.id == id) {
             w.thickness = 0.1;
-            w.curtain = Some(Curtain { u: 1.5, v: 1.5, mullion: 0.05 });
+            w.curtain = Some(Curtain { u: 1.5, v: 1.5, mullion: 0.05, solid: false });
         }
         id
     }

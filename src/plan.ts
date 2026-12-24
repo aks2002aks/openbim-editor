@@ -16,16 +16,16 @@ type WallTool = 'split' | 'trim' | 'align';
 /** Tools that draw a closed boundary. */
 type AreaTool = SlabKind | 'room' | 'extrusion' | 'shaft' | 'beamsystem' | 'topo' | 'dimangular' | DetailTool;
 /** Tools that draft on the plan: a detail line, a filled region, a masking region, a revision cloud. */
-type DetailTool = 'detail' | 'region' | 'mask' | 'cloud' | 'property' | 'separator' | 'callout' | 'model' | 'refplane' | 'north' | 'insulation';
+type DetailTool = 'detail' | 'region' | 'mask' | 'cloud' | 'property' | 'separator' | 'callout' | 'model' | 'refplane' | 'north' | 'insulation' | 'symbol';
 /** Detail tools that draw an open run of lines, not a boundary. */
-const isOpenDetail = (tool: Tool): boolean => tool === 'detail' || tool === 'separator' || tool === 'model' || tool === 'refplane' || tool === 'north' || tool === 'insulation';
+const isOpenDetail = (tool: Tool): boolean => tool === 'detail' || tool === 'separator' || tool === 'model' || tool === 'refplane' || tool === 'north' || tool === 'insulation' || tool === 'symbol';
 /** The height the Toposurface tool gives the next point, in metres above the level. */
 export const topoTool = { elevation: 0 };
 /** How the Mirror and Radial array tools act: keep the originals when mirroring; how many round the centre, over what angle. */
 export const modifyTool = { copy: true, count: 6, degrees: 360 };
 /** Spacing of the beams the Beam system tool lays, in metres. */
 export const beamSystem = { spacing: 0.6, trussDepth: 1 };
-const isDetail = (tool: Tool): tool is DetailTool => tool === 'detail' || tool === 'region' || tool === 'mask' || tool === 'cloud' || tool === 'property' || tool === 'separator' || tool === 'callout' || tool === 'model' || tool === 'refplane' || tool === 'north' || tool === 'insulation';
+const isDetail = (tool: Tool): tool is DetailTool => tool === 'detail' || tool === 'region' || tool === 'mask' || tool === 'cloud' || tool === 'property' || tool === 'separator' || tool === 'callout' || tool === 'model' || tool === 'refplane' || tool === 'north' || tool === 'insulation' || tool === 'symbol';
 export type Tool =
   | 'select' | LineTool | OpeningKind | AreaTool | WallTool
   | 'column' | 'footing' | 'roomauto' | 'spot' | 'coord' | 'radial' | 'text' | 'tag' | 'component' | 'paint';
@@ -1114,7 +1114,7 @@ export class PlanView {
     });
   }
 
-  private detail(shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator' | 'model' | 'refplane' | 'north' | 'insulation', points: Point[], style: string, lit: boolean): void {
+  private detail(shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator' | 'model' | 'refplane' | 'north' | 'insulation' | 'symbol', points: Point[], style: string, lit: boolean): void {
     const { ctx } = this;
     const screen = points.map((p) => this.toScreen(p.x, p.y));
     const trace = (closed: boolean) => {
@@ -1145,6 +1145,73 @@ export class PlanView {
         }
       }
       ctx.stroke();
+      return;
+    }
+    if (shape === 'symbol') {
+      // A drafting symbol from its foot to its tip: a break line, a centre line, a level mark, a slope or an arrow.
+      const [[x0, y0], [x1, y1]] = [screen[0], screen[screen.length - 1]];
+      const len = Math.hypot(x1 - x0, y1 - y0) || 1;
+      const [ux, uy] = [(x1 - x0) / len, (y1 - y0) / len];
+      ctx.strokeStyle = ctx.fillStyle = css(lit ? '--accent' : '--text');
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1.25;
+      const head = (x: number, y: number) => {
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - ux * 11 - uy * 4.5, y - uy * 11 + ux * 4.5);
+        ctx.lineTo(x - ux * 11 + uy * 4.5, y - uy * 11 - ux * 4.5);
+        ctx.closePath();
+        ctx.fill();
+      };
+      const at = (along: number, across = 0): [number, number] => [x0 + ux * along - uy * across, y0 + uy * along + ux * across];
+      ctx.beginPath();
+      if (style === 'centre') {
+        // Long and short dashes, with CL at its tip.
+        ctx.setLineDash([14, 4, 3, 4]);
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = '700 11px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('CL', x1 + ux * 12, y1 + uy * 12 + 4);
+        ctx.textAlign = 'left';
+      } else if (style === 'level') {
+        // A level mark: a filled triangle standing on its foot, and a shelf to its tip.
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(...at(-6, 10));
+        ctx.lineTo(...at(6, 10));
+        ctx.closePath();
+        ctx.fill();
+      } else if (style === 'slope') {
+        // An arrow the way it falls, with a small right triangle over its middle.
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.moveTo(...at(len / 2 - 10, 5));
+        ctx.lineTo(...at(len / 2 + 10, 5));
+        ctx.lineTo(...at(len / 2 - 10, 11));
+        ctx.closePath();
+        ctx.stroke();
+        head(x1, y1);
+      } else if (style === 'arrow') {
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.stroke();
+        head(x1, y1);
+      } else {
+        // A break line: straight, with a zigzag at its middle.
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(...at(len / 2 - 8));
+        ctx.lineTo(...at(len / 2 - 3, 8));
+        ctx.lineTo(...at(len / 2 + 3, -8));
+        ctx.lineTo(...at(len / 2 + 8));
+        ctx.lineTo(x1, y1);
+        ctx.stroke();
+      }
       return;
     }
     if (shape === 'north') {

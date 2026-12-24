@@ -64,7 +64,7 @@ export interface Wall {
   /** An edited profile: the top edge as points of (distance along the wall, height above its base). */
   profile?: Point[];
   /** Set on a curtain wall: the spacing of its vertical (u) and horizontal (v) mullions, and their width. */
-  curtain?: { u: number; v: number; mullion: number };
+  curtain?: { u: number; v: number; mullion: number; solid?: boolean };
 }
 
 /** A stage of the project's life, such as existing work or new construction. */
@@ -351,7 +351,7 @@ export interface Topo {
 export interface Detail {
   id: string;
   levelId: string;
-  shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator' | 'model' | 'refplane' | 'north' | 'insulation';
+  shape: 'line' | 'region' | 'mask' | 'cloud' | 'property' | 'callout' | 'separator' | 'model' | 'refplane' | 'north' | 'insulation' | 'symbol';
   /** Callouts: the name of the view. */
   name?: string;
   points: Point[];

@@ -333,8 +333,10 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
         for (i, topo) in project.topos.iter().filter(|t| t.level_id == level.id).enumerate() {
             // The ground as a surface of triangles.
             let mut faces: Vec<String> = Vec::new();
-            for t in crate::geometry::delaunay(&topo.points) {
-                let corners: Vec<String> = t.iter().map(|&k| w.point(&[topo.points[k].x, -topo.points[k].y, topo.heights.get(k).copied().unwrap_or(0.0)])).collect();
+            // As it is built: cut where a building pad sits in it.
+            let (points, heights, triangles) = project.ground(topo);
+            for t in triangles {
+                let corners: Vec<String> = t.iter().map(|&k| w.point(&[points[k].x, -points[k].y, heights[k]])).collect();
                 let lp = w.add(format!("IFCPOLYLOOP(({}))", corners.join(",")));
                 let bound = w.add(format!("IFCFACEOUTERBOUND({lp},.T.)"));
                 faces.push(w.add(format!("IFCFACE(({bound}))")));
