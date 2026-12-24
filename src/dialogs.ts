@@ -1242,6 +1242,74 @@ export function openViewTemplates(view: ViewSettings, say: Say): void {
   render();
 }
 
+/** A year of weather for a place: for each of its hours the air's temperature and the sun's strength, direct and from the sky (W/m²). */
+export interface Weather {
+  place: string;
+  latitude: number;
+  temperature: number[];
+  direct: number[];
+  diffuse: number[];
+}
+
+/** Read an EnergyPlus weather file. Throws with the reason if it is not one. */
+export function readEpw(text: string): Weather {
+  const lines = text.split(/\r?\n/);
+  const head = (lines[0] ?? '').split(',');
+  if (head[0] !== 'LOCATION' || head.length < 9) throw new Error('It does not start as a weather file does.');
+  const rows = lines.slice(8).map((l) => l.split(',')).filter((c) => c.length > 15);
+  if (rows.length < 8760) throw new Error(`It holds ${rows.length} hours, not a whole year.`);
+  const column = (i: number) => rows.slice(0, 8760).map((c) => Number(c[i]) || 0);
+  return { place: [head[1], head[3]].filter(Boolean).join(', '), latitude: Number(head[6]) || 0, temperature: column(6), direct: column(14), diffuse: column(15) };
+}
+
+/**
+ * A year, an hour at a time, for a building taken as one zone held between 20 and 24 °C: what it loses for
+ * each kelvin (W/K), the heat its weight stores (J/K), the gains from people by day (W), how much of the sun
+ * its glass lets through, and its windows (glass area, and the way each faces on the plan: east +x, south +y).
+ * Returns the heating and cooling for the year and for each month in kWh, and their peaks in W.
+ */
+export function yearRun(
+  b: { loss: number; capacity: number; people: number; glazing: number; windows: { area: number; nx: number; ny: number }[] },
+  w: Weather,
+): { heating: number; cooling: number; peakHeating: number; peakCooling: number; months: { outside: number; heating: number; cooling: number }[] } {
+  const days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  const months = days.map(() => ({ outside: 0, heating: 0, cooling: 0 }));
+  const monthOf: number[] = days.flatMap((n, m) => Array(n * 24).fill(m));
+  const lat = (w.latitude * Math.PI) / 180;
+  const k = b.capacity > 0 ? 3600 / b.capacity : 0;
+  let [inside, heating, cooling, peakHeating, peakCooling] = [20, 0, 0, 0, 0];
+  for (let h = 0; h < 8760; h++) {
+    const [day, hour] = [Math.floor(h / 24), (h % 24) + 0.5];
+    // Where the sun is: how far it stands north or south of the equator today, and how far round from noon.
+    const tilt = ((23.45 * Math.PI) / 180) * Math.sin((2 * Math.PI * (284 + day + 1)) / 365);
+    const turn = ((hour - 12) * 15 * Math.PI) / 180;
+    const up = Math.sin(lat) * Math.sin(tilt) + Math.cos(lat) * Math.cos(tilt) * Math.cos(turn);
+    const east = -Math.cos(tilt) * Math.sin(turn);
+    const north = Math.sin(tilt) * Math.cos(lat) - Math.cos(tilt) * Math.sin(lat) * Math.cos(turn);
+    // Through each window: the sun's own light by how squarely it meets the glass, and half the sky's.
+    const sun = up > 0 ? b.windows.reduce((t, win) => t + win.area * b.glazing * (w.direct[h] * Math.max(0, win.nx * east - win.ny * north) + w.diffuse[h] * 0.5), 0) : b.windows.reduce((t, win) => t + win.area * b.glazing * w.diffuse[h] * 0.5, 0);
+    const gains = sun + b.people * (h % 24 >= 8 && h % 24 < 18 ? 1 : 0.2);
+    const out = w.temperature[h];
+    // Left alone for the hour; then heated or cooled just enough to stay within 20 to 24.
+    const free = k > 0 ? (inside + k * (b.loss * out + gains)) / (1 + k * b.loss) : out + (b.loss > 0 ? gains / b.loss : 0);
+    const held = Math.min(24, Math.max(20, free));
+    const power = held === free ? 0 : k > 0 ? (held * (1 + k * b.loss) - inside) / k - b.loss * out - gains : b.loss * (held - out) - gains;
+    inside = held;
+    const m = months[monthOf[h]];
+    m.outside += out / (days[monthOf[h]] * 24);
+    if (power > 0) {
+      heating += power / 1000;
+      m.heating += power / 1000;
+      peakHeating = Math.max(peakHeating, power);
+    } else if (power < 0) {
+      cooling -= power / 1000;
+      m.cooling -= power / 1000;
+      peakCooling = Math.max(peakCooling, -power);
+    }
+  }
+  return { heating, cooling, peakHeating, peakCooling, months };
+}
+
 /**
  * One hot day, an hour at a time, for a building taken as one zone. `loss` is what it loses for each kelvin
  * (W/K), `capacity` the heat its weight stores (J/K), `people` the gains inside by day (W), `sun` what a
@@ -1292,6 +1360,21 @@ export function openEnergy(store: Store): void {
   const results = el('div', { class: 'table' });
   const summerResults = el('div', { class: 'table' });
   const dayResults = el('div', { class: 'table' });
+  const yearResults = el('div', { class: 'table' });
+  let weather: Weather | null = null;
+  const epw = el('input', { type: 'file', accept: '.epw' });
+  epw.addEventListener('change', async () => {
+    const file = epw.files?.[0];
+    if (!file) return;
+    try {
+      weather = readEpw(await file.text());
+    } catch (err) {
+      weather = null;
+      yearResults.replaceChildren(el('div', { class: 'empty', textContent: `Could not read ${file.name}. ${(err as Error).message}` }));
+      return;
+    }
+    run();
+  });
   const number = (label: string, key: keyof typeof inputs, step: string) => {
     const input = el('input', { type: 'number', value: String(inputs[key]), step, min: '0' });
     input.style.width = '6em';
@@ -1312,6 +1395,10 @@ export function openEnergy(store: Store): void {
     el('h4', { textContent: 'A summer day, hour by hour' }),
     el('p', { class: 'note', textContent: 'The same building through one hot day, an hour at a time: the outside air swinging 10 K below its peak, the sun moving from east through south to west across each window, people in by day, and the weight of the walls and floors taking up heat and giving it back. It is one zone for the whole building, on a repeating day: a study of when it gets hot and how much the mass helps, not a weather-file simulation.' }),
     dayResults,
+    el('h4', { textContent: 'A whole year, from a weather file' }),
+    el('p', { class: 'note', textContent: 'Load an EnergyPlus weather file (.epw) for the place: every hour of its year is run through the same one-zone building, with the sun worked out for the place and the hour and its measured strength on each window, and the heating and cooling needed to stay between 20 and 24 °C are added up. It is one zone for the whole building, with no blinds, no plant and no schedules beyond people in by day.' }),
+    el('label', { class: 'field' }, 'Weather file (.epw)', epw),
+    yearResults,
   );
 
   function run(): void {
@@ -1408,7 +1495,7 @@ export function openEnergy(store: Store): void {
     const fabricGain = (total + ventilation) * inputs.summer;
     const cooling = fabricGain + solar + internal;
     // The day, hour by hour. Inside is held at 24 degrees for the load; left alone for the free-running temperature.
-    const day = summerDay({
+    const zone = {
       loss: total + ventilation,
       // Half the fabric's weight takes part, at 900 J/kgK; the air and furniture add a little for each square metre.
       capacity: heavy * 0.5 * 900 + floorArea * 50_000,
@@ -1421,7 +1508,21 @@ export function openEnergy(store: Store): void {
         return glassOf > 0 ? [{ area: glassOf, nx: (wall.by - wall.ay) / len, ny: -(wall.bx - wall.ax) / len }] : [];
       }),
       sun: inputs.sun * inputs.glazing,
-    });
+    };
+    const day = summerDay(zone);
+    // A whole year from a weather file, if one has been loaded.
+    if (weather && groups.size && floorArea > 0) {
+      const year = yearRun({ loss: zone.loss, capacity: zone.capacity, people: zone.people, glazing: inputs.glazing, windows: zone.windows }, weather);
+      const t = el('table');
+      t.createTHead().append(el('tr', {}, ...['Month', 'Outside, mean (°C)', 'Heating (kWh)', 'Cooling (kWh)'].map((h, i) => el('th', { textContent: h, class: i ? '' : 'text' }))));
+      const tb = t.createTBody();
+      year.months.forEach((m, i) => tb.append(el('tr', {}, el('td', { class: 'text', textContent: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][i] }), el('td', { textContent: m.outside.toFixed(1) }), el('td', { textContent: m.heating.toFixed(0) }), el('td', { textContent: m.cooling.toFixed(0) }))));
+      t.createTFoot().append(el('tr', {}, el('td', { class: 'text', textContent: 'The year' }), el('td', {}), el('td', { textContent: year.heating.toFixed(0) }), el('td', { textContent: year.cooling.toFixed(0) })));
+      yearResults.replaceChildren(
+        t,
+        el('p', { class: 'note', textContent: `${weather.place}: held between 20 and 24 °C all year it takes ${year.heating.toFixed(0)} kWh of heating (${(year.heating / floorArea).toFixed(0)} kWh/m²) and ${year.cooling.toFixed(0)} kWh of cooling (${(year.cooling / floorArea).toFixed(0)} kWh/m²); the heating peaks at ${(year.peakHeating / 1000).toFixed(1)} kW and the cooling at ${(year.peakCooling / 1000).toFixed(1)} kW.` }),
+      );
+    } else yearResults.replaceChildren(el('div', { class: 'empty', textContent: weather ? 'Needs walls or roofs, and rooms or floors, to run.' : 'No weather file loaded yet.' }));
     if (groups.size && floorArea > 0) {
       const t = el('table');
       t.createTHead().append(el('tr', {}, ...['Hour', 'Outside (°C)', 'Sun through the glass (W)', 'Cooling to hold 24 °C (W)', 'Inside, left alone (°C)'].map((h, i) => el('th', { textContent: h, class: i ? '' : 'text' }))));
