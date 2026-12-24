@@ -348,14 +348,52 @@ pub fn scene(project: &Project) -> Scene {
             continue;
         }
         if let Some(arc) = wall_arc(wall) {
-            // A curved wall: a short straight piece for each step round its arc.
+            // A curved wall: a short straight piece for each step round its arc, left open at its doors and windows.
+            let total = crate::geometry::path_length(&arc);
+            let cuts: Vec<(f64, f64, f64, f64, &crate::model::Opening)> = p
+                .openings
+                .iter()
+                .filter(|o| o.wall_id == wall.id)
+                .map(|o| ((o.offset - o.width / 2.0).max(0.0), (o.offset + o.width / 2.0).min(total), o.sill, (o.sill + o.height).min(wall.height), o))
+                .collect();
             let start = b.mark();
+            let mut before = 0.0;
             for s in arc.windows(2) {
+                let len = s[0].distance(s[1]);
                 let mut piece = Frame::along(s[0], s[1], frame.base);
                 piece.slant = frame.slant;
-                b.boxed(&piece, -0.005, s[0].distance(s[1]) + 0.005, 0.0, wall.height, -half, half);
+                // Where this piece changes between solid wall and an opening.
+                let mut marks = vec![0.0, len];
+                for c in &cuts {
+                    marks.extend([c.0 - before, c.1 - before].into_iter().filter(|x| *x > 1e-6 && *x < len - 1e-6));
+                }
+                marks.sort_by(f64::total_cmp);
+                for m in marks.windows(2) {
+                    let mid = before + (m[0] + m[1]) / 2.0;
+                    // A whisker of overlap closes the joints between pieces.
+                    let (x0, x1) = (m[0] - 0.005, m[1] + 0.005);
+                    match cuts.iter().find(|c| mid > c.0 && mid < c.1) {
+                        Some(c) => {
+                            b.boxed(&piece, m[0], m[1], 0.0, c.2, -half, half);
+                            b.boxed(&piece, m[0], m[1], c.3, wall.height, -half, half);
+                        }
+                        None => b.boxed(&piece, x0, x1, 0.0, wall.height, -half, half),
+                    }
+                }
+                before += len;
             }
             b.item(start, Kind::Wall, &wall.id, &wall.level_id, "wall", true);
+            for c in &cuts {
+                if p.opening_type(&c.4.kind, c.4.type_id.as_deref()).is_some_and(|t| t.style == "void") {
+                    continue;
+                }
+                // The leaf or the glass spans straight across its opening.
+                let (from, to) = (crate::geometry::path_at(&arc, c.0).0, crate::geometry::path_at(&arc, c.1).0);
+                let start = b.mark();
+                let (depth, role) = if c.4.kind == "door" { (0.045, "door") } else { (0.02, "glass") };
+                b.boxed(&Frame::along(from, to, frame.base), 0.0, from.distance(to), c.2, c.3, -depth / 2.0, depth / 2.0);
+                b.item(start, Kind::Opening, &c.4.id, &wall.level_id, role, false);
+            }
             continue;
         }
         // Half the thickness at the top, for a tapered wall, and the height it is reached at.
@@ -404,7 +442,14 @@ pub fn scene(project: &Project) -> Scene {
         let start = b.mark();
         let mut fills = vec![];
         // Past each end by half the thickness, so that walls meeting at a corner close it.
-        let mut cursor = -half;
+        // An end marked as not joining stops square at the wall's line.
+        let (lead, tail) = match wall.unjoined.as_deref() {
+            Some("a") => (0.0, half),
+            Some("b") => (half, 0.0),
+            Some("both") => (0.0, 0.0),
+            _ => (half, half),
+        };
+        let mut cursor = -lead;
         for (x0, x1, sill, top, opening) in cuts {
             if x0 < cursor || x1 <= x0 {
                 continue; // overlaps the one before it
@@ -412,12 +457,13 @@ pub fn scene(project: &Project) -> Scene {
             b.rising(&frame, &p.wall_tops(wall, cursor, x0), 0.0, half, taper);
             b.rising(&frame, &[(x0, x1, sill, sill)], 0.0, half, taper);
             b.rising(&frame, &p.wall_tops(wall, x0, x1), top, half, taper);
-            if let Some(o) = opening {
+            // An opening of a type with nothing in it is left empty.
+            if let Some(o) = opening.filter(|o| p.opening_type(&o.kind, o.type_id.as_deref()).is_none_or(|t| t.style != "void")) {
                 fills.push((o, x0, x1, top));
             }
             cursor = x1;
         }
-        b.rising(&frame, &p.wall_tops(wall, cursor, length + half), 0.0, half, taper);
+        b.rising(&frame, &p.wall_tops(wall, cursor, length + tail), 0.0, half, taper);
         b.item(start, Kind::Wall, &wall.id, &wall.level_id, "wall", true);
 
         // What fills each opening: a door leaf or a pane of glass.
@@ -941,5 +987,31 @@ mod tests {
         assert!(s.items.iter().any(|i| i.id == "d" && i.role == "door"));
         // The solid wall has lost the void's metre by a metre through its thickness.
         assert!((volume("w", "wall") - (6.2 * 3.0 - 1.0) * 0.2).abs() < 1e-3, "{}", volume("w", "wall"));
+    }
+
+    #[test]
+    fn a_curved_wall_is_left_open_at_its_door_and_an_unjoined_end_stops_square() {
+        let p = crate::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"c","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.2,"height":3,"bulge":2},
+                     {"id":"w","levelId":"l","ax":0,"ay":6,"bx":4,"by":6,"thickness":0.2,"height":3,"unjoined":"both"}],
+            "openings":[{"id":"d","wallId":"c","kind":"door","offset":3.14,"width":1,"height":2,"sill":0}]}"#,
+        )
+        .unwrap();
+        let s = scene(&p);
+        let volume = |id: &str| {
+            let item = s.items.iter().find(|i| i.id == id).unwrap();
+            let v = &s.positions[item.start * 3..(item.start + item.count) * 3];
+            v.chunks_exact(9).map(|t| (t[0] * (t[4] * t[8] - t[5] * t[7]) - t[1] * (t[3] * t[8] - t[5] * t[6]) + t[2] * (t[3] * t[7] - t[4] * t[6])) / 6.0).sum::<f32>().abs()
+        };
+        // Half a circle of radius 2, less a door a metre wide and two high. The arc is faceted, so within a few percent.
+        let expected = (std::f32::consts::PI * 2.0 * 3.0 - 1.0 * 2.0) * 0.2;
+        assert!((volume("c") - expected).abs() < expected * 0.05, "{} vs {expected}", volume("c"));
+        assert!(s.items.iter().any(|i| i.id == "d" && i.role == "door"));
+        // A wall that joins at neither end is exactly as long as its line.
+        assert!((volume("w") - 4.0 * 3.0 * 0.2).abs() < 1e-3);
+        // The door sits on the arc, half way round, where the wall runs across the plan.
+        let door = p.plan("l").into_iter().find_map(|d| if let crate::plan::Draw::Opening { x, y, .. } = d { Some((x, y)) } else { None }).unwrap();
+        assert!((door.0 - 2.0).abs() < 0.05 && (door.1 + 2.0).abs() < 0.05, "{door:?}");
     }
 }

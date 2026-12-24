@@ -459,7 +459,7 @@ export function openOpeningTypes(store: Store, say: Say, kind: OpeningKind = 'do
     }
     render();
   };
-  const STYLES: [string, string][] = [['swing', 'Swing'], ['sliding', 'Sliding'], ['fixed', 'Fixed']];
+  const STYLES: [string, string][] = [['swing', 'Swing'], ['sliding', 'Sliding'], ['fixed', 'Fixed'], ['void', 'Empty opening']];
   function render(): void {
     const types = store.project.openingTypes.filter((t) => t.kind === showing);
     const uses = (id: string) => store.project.openings.filter((o) => o.kind === showing && (o.type ?? types[0]?.id) === id).length;

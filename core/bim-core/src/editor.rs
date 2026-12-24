@@ -69,7 +69,8 @@ pub struct Editor {
 
 /// Keep an opening inside its wall.
 pub fn clamp_offset(wall: &Wall, offset: f64, width: f64) -> f64 {
-    let length = wall.length();
+    // Along the wall as it runs: round its arc, if it is curved.
+    let length = crate::geometry::path_length(&crate::geometry::wall_path(wall));
     if width >= length {
         return length / 2.0;
     }
@@ -333,6 +334,7 @@ impl Editor {
             top_offset: None,
             slant: None,
             attach: None,
+            unjoined: None,
             bulge: None,
             taper: None,
             profile: None,

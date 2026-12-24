@@ -132,6 +132,9 @@ pub struct Wall {
     /// Its top follows the underside of the roof over it, instead of stopping level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attach: Option<bool>,
+    /// Which ends are kept from running on to close a corner with the wall they meet: "a", "b" or "both".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unjoined: Option<String>,
     /// A curved wall: how far the middle of its arc stands off the straight line between its ends, to its left.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bulge: Option<f64>,

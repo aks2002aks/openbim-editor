@@ -1726,7 +1726,7 @@ export class PlanView {
         ctx.lineTo(w / 2, t / 2 + leaf);
         ctx.arc(w / 2, t / 2, leaf, Math.PI / 2, Math.PI);
       }
-    } else if (o.kind === 'window') {
+    } else if (o.kind === 'window' && o.style !== 'void') {
       for (const y of [-t / 2, 0, t / 2]) {
         ctx.moveTo(-w / 2, y);
         ctx.lineTo(w / 2, y);

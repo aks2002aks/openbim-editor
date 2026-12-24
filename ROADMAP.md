@@ -66,8 +66,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Attach walls to a roof | partial | a wall can follow the underside of a pitched roof on its level (3D); IFC exports it level-topped; no attach to floors or a chosen roof |
 | Slanted walls | partial | angle from vertical in 3D and IFC; doors and windows lean with the wall; plan shows the base |
 | Tapered walls, wall profile editing | partial | a thickness at the top for a taper; the top edge edited as points along the wall; no cut-outs in the profile |
-| Wall joins and clean-up | partial | walls overlap at corners; joined ends follow when dragged |
-| Curved and elliptical walls, sweeps and reveals, embedded walls | partial | curved walls by a bulge at the middle, in plan, 3D, IFC and room detection; they host no doors or windows; no ellipses, sweeps or reveals |
+| Wall joins and clean-up | partial | walls run on to close corners; either end can be set not to join; joined ends follow when dragged; no mitre or butt choice |
+| Curved and elliptical walls, sweeps and reveals, embedded walls | partial | curved walls by a bulge at the middle, in plan, 3D, IFC and room detection, hosting doors and windows round the arc; no ellipses, sweeps or reveals |
 | Door, Window | done | hosted, cut openings, slide along the wall |
 | Door and window types, swing direction, flip | done | project-owned types (name, size, sill, leaves, swing/sliding/fixed) with a type editor; hinge side and flip |
 | Component | partial | twenty built-in families plus your own, with size, material and identity fields |
@@ -85,7 +85,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Model text, model line, model group | partial | model lines in plan and 3D; no model text or groups |
 | Room, room separator, room tag | done | click inside walls to place a room at their faces; room separation lines; sketch as an alternative; name, department, area, tags. A room does not follow its walls when they move |
 | Area and area boundary, colour-fill legends | partial | colour fill by name, department or area band, with a legend; an Area plan kind; rooms serve as areas, no separate area boundaries |
-| Openings: by face, shaft, wall, vertical, dormer | partial | shaft openings through floors, ceilings and flat roofs, in 3D and IFC; no face, wall or dormer openings |
+| Openings: by face, shaft, wall, vertical, dormer | partial | shaft openings through floors, ceilings and flat roofs; empty wall openings (door height or with a sill); no face or dormer openings |
 | Reference planes, work planes | partial | named reference planes as guide lines in plan; no work planes, nothing snaps or locks to them |
 
 ## Structure tab

@@ -137,7 +137,7 @@ mod tests {
         let mut p = new_project("level-1");
         p.walls.push(crate::model::Wall {
             id: "w".into(), level_id: "level-1".into(), ax: 0.0, ay: 0.0, bx: 4.0, by: 0.0, thickness: 0.23, height: 3.0,
-            type_id: Some("brick230".into()), material_id: None, location: Some(1), base_offset: Some(0.5), structural: None, top_level: None, top_offset: None, slant: None, attach: None, bulge: None, taper: None, profile: None, curtain: None,
+            type_id: Some("brick230".into()), material_id: None, location: Some(1), base_offset: Some(0.5), structural: None, top_level: None, top_offset: None, slant: None, attach: None, unjoined: None, bulge: None, taper: None, profile: None, curtain: None,
         });
         let json = serde_json::to_string(&p).unwrap();
         assert!(json.contains(r#""levelId":"level-1""#) && json.contains(r#""type":"brick230""#));

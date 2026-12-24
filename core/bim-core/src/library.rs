@@ -153,12 +153,14 @@ pub fn default_opening_types() -> Vec<OpeningType> {
         opening("door-double-1500", "door", "Double flush 1500 × 2100", 1.5, 2.1, 0.0, 2, "swing"),
         opening("door-double-1800", "door", "Double glass 1800 × 2400", 1.8, 2.4, 0.0, 2, "swing"),
         opening("door-sliding-1800", "door", "Sliding 1800 × 2100", 1.8, 2.1, 0.0, 2, "sliding"),
-        opening("door-opening-1000", "door", "Opening 1000 × 2100", 1.0, 2.1, 0.0, 1, "fixed"),
+        // An opening with nothing in it.
+        opening("door-opening-1000", "door", "Opening 1000 × 2100", 1.0, 2.1, 0.0, 1, "void"),
         opening("window-1200", "window", "Fixed 1200 × 1200", 1.2, 1.2, 0.9, 1, "fixed"),
         opening("window-600", "window", "Fixed 600 × 600", 0.6, 0.6, 1.5, 1, "fixed"),
         opening("window-casement-1200", "window", "Casement 1200 × 1500", 1.2, 1.5, 0.75, 2, "swing"),
         opening("window-sliding-1800", "window", "Sliding 1800 × 1200", 1.8, 1.2, 0.9, 2, "sliding"),
         opening("window-full-1500", "window", "Full height 1500 × 2400", 1.5, 2.4, 0.0, 1, "fixed"),
+        opening("window-opening-1000", "window", "Wall opening 1000 × 1000", 1.0, 1.0, 1.0, 1, "void"),
     ]
 }
 

@@ -88,6 +88,49 @@ pub fn wall_arc(wall: &Wall) -> Option<Vec<Point>> {
     Some((0..=steps).map(|i| turned(a, sign * 2.0 * half_angle * i as f64 / steps as f64)).collect())
 }
 
+/// A wall's centre line as a run of points: its arc if it is curved, else its two ends.
+pub fn wall_path(wall: &Wall) -> Vec<Point> {
+    wall_arc(wall).unwrap_or_else(|| {
+        let (ax, ay, bx, by) = wall_centre(wall);
+        vec![Point { x: ax, y: ay }, Point { x: bx, y: by }]
+    })
+}
+
+/// How long a run of points is.
+pub fn path_length(path: &[Point]) -> f64 {
+    path.windows(2).map(|s| s[0].distance(s[1])).sum()
+}
+
+/// The point `s` metres along a run of points, and the direction the run is heading there, in radians.
+pub fn path_at(path: &[Point], s: f64) -> (Point, f64) {
+    let mut left = s.max(0.0);
+    for w in path.windows(2) {
+        let len = w[0].distance(w[1]);
+        if left <= len || std::ptr::eq(w, path.windows(2).last().unwrap_or(w)) {
+            let t = if len > 0.0 { (left / len).min(1.0) } else { 0.0 };
+            return (Point { x: w[0].x + (w[1].x - w[0].x) * t, y: w[0].y + (w[1].y - w[0].y) * t }, (w[1].y - w[0].y).atan2(w[1].x - w[0].x));
+        }
+        left -= len;
+    }
+    (path.first().copied().unwrap_or(Point { x: 0.0, y: 0.0 }), 0.0)
+}
+
+/// The nearest place on a run of points to `p`: how far along the run it is, and how far from `p`.
+pub fn path_project(path: &[Point], p: Point) -> (f64, f64) {
+    let (mut best, mut before) = ((0.0, f64::MAX), 0.0);
+    for w in path.windows(2) {
+        let (dx, dy) = (w[1].x - w[0].x, w[1].y - w[0].y);
+        let len = dx.hypot(dy);
+        let t = if len > 0.0 { (((p.x - w[0].x) * dx + (p.y - w[0].y) * dy) / (len * len)).clamp(0.0, 1.0) } else { 0.0 };
+        let d = p.distance(Point { x: w[0].x + dx * t, y: w[0].y + dy * t });
+        if d < best.1 {
+            best = (before + t * len, d);
+        }
+        before += len;
+    }
+    best
+}
+
 /// The steps of a stair with a run of `length` climbing `rise`: how many, and
 /// each one's going and riser.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -720,7 +763,7 @@ mod tests {
     fn a_face_located_wall_runs_half_a_thickness_from_its_line() {
         let mut wall = Wall {
             id: "w".into(), level_id: "l".into(), ax: 0.0, ay: 0.0, bx: 4.0, by: 0.0, thickness: 0.2, height: 3.0,
-            type_id: None, material_id: None, location: None, base_offset: None, structural: None, top_level: None, top_offset: None, slant: None, attach: None, bulge: None, taper: None, profile: None, curtain: None,
+            type_id: None, material_id: None, location: None, base_offset: None, structural: None, top_level: None, top_offset: None, slant: None, attach: None, unjoined: None, bulge: None, taper: None, profile: None, curtain: None,
         };
         assert_eq!(wall_centre(&wall), (0.0, 0.0, 4.0, 0.0));
         wall.location = Some(1); // the line is the exterior face, which is on the left (up the screen)

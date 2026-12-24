@@ -168,15 +168,15 @@ impl Project {
         }
         for o in &self.openings {
             let Some(w) = walls.iter().find(|w| w.id == o.wall_id) else { continue };
-            let (a, b) = body(w);
-            let t = o.offset / if w.length() > 0.0 { w.length() } else { 1.0 };
+            // Where it is along the wall, and which way the wall runs there: round the arc of a curved wall.
+            let (at, angle) = crate::geometry::path_at(&crate::geometry::wall_path(w), o.offset);
             let ty = self.opening_type(&o.kind, o.type_id.as_deref());
             out.push(Draw::Opening {
                 id: o.id.clone(),
                 kind: o.kind.clone(),
-                x: a.x + (b.x - a.x) * t,
-                y: a.y + (b.y - a.y) * t,
-                angle: (b.y - a.y).atan2(b.x - a.x),
+                x: at.x,
+                y: at.y,
+                angle,
                 width: o.width,
                 thickness: w.thickness,
                 leaves: ty.map_or(1, |t| t.leaves),
@@ -288,24 +288,14 @@ impl Project {
     /// The wall a door or window of `width` dropped at `p` would sit in, and where along it.
     pub fn host(&self, level: &str, p: Point, width: f64, reach: f64) -> Option<Host> {
         let mut best: Option<(Host, f64)> = None;
-        // A curved wall hosts no doors or windows.
-        for w in self.walls.iter().filter(|w| w.level_id == level && w.length() >= 0.05 && w.bulge.is_none_or(|s| s.abs() < 1e-4)) {
-            let (a, b) = body(w);
-            let length = w.length();
-            let (ux, uy) = ((b.x - a.x) / length, (b.y - a.y) / length);
-            let t = ((p.x - a.x) * ux + (p.y - a.y) * uy).clamp(0.0, length);
-            let dist = p.distance(Point::new(a.x + ux * t, a.y + uy * t));
+        for w in self.walls.iter().filter(|w| w.level_id == level && w.length() >= 0.05) {
+            // Along the wall as it runs: a curved wall is followed round its arc.
+            let path = crate::geometry::wall_path(w);
+            let (along, dist) = crate::geometry::path_project(&path, p);
             if dist < best.as_ref().map_or(reach, |(_, d)| *d) {
-                let offset = clamp_offset(w, (t / 0.05).round() * 0.05, width);
-                let host = Host {
-                    wall_id: w.id.clone(),
-                    offset,
-                    x: a.x + ux * offset,
-                    y: a.y + uy * offset,
-                    angle: uy.atan2(ux),
-                    thickness: w.thickness,
-                };
-                best = Some((host, dist));
+                let offset = clamp_offset(w, (along / 0.05).round() * 0.05, width);
+                let (at, angle) = crate::geometry::path_at(&path, offset);
+                best = Some((Host { wall_id: w.id.clone(), offset, x: at.x, y: at.y, angle, thickness: w.thickness }, dist));
             }
         }
         best.map(|(host, _)| host)
@@ -353,11 +343,7 @@ impl Project {
         }
         for o in &self.openings {
             let Some(w) = self.walls.iter().find(|w| w.id == o.wall_id && here(&w.level_id)) else { continue };
-            let (a, b) = body(w);
-            let length = if w.length() > 0.0 { w.length() } else { 1.0 };
-            let (ux, uy) = ((b.x - a.x) / length, (b.y - a.y) / length);
-            let along = (p.x - a.x) * ux + (p.y - a.y) * uy;
-            let across = (-(p.x - a.x) * uy + (p.y - a.y) * ux).abs();
+            let (along, across) = crate::geometry::path_project(&crate::geometry::wall_path(w), p);
             if (along - o.offset).abs() <= o.width / 2.0 && across <= (w.thickness / 2.0).max(near) {
                 return Some(Sel::new(Kind::Opening, &o.id));
             }

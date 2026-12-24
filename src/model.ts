@@ -55,6 +55,8 @@ export interface Wall {
   slant?: number;
   /** Its top follows the underside of the pitched roof over it. */
   attach?: boolean;
+  /** Which ends are kept from running on to close a corner: 'a', 'b' or 'both'. */
+  unjoined?: 'a' | 'b' | 'both';
   /** A curved wall: how far the middle of its arc stands off the straight line between its ends, to its left. */
   bulge?: number;
   /** A tapered wall: its thickness at the top. */
@@ -346,7 +348,7 @@ export interface OpeningType {
   sill: number;
   /** One leaf or two. */
   leaves: number;
-  style: 'swing' | 'sliding' | 'fixed';
+  style: 'swing' | 'sliding' | 'fixed' | 'void';
 }
 
 /** An in-place extrusion (a solid, a void that cuts the slabs it passes, or a conceptual mass): a boundary pushed up from `start` to `end` above its level. */

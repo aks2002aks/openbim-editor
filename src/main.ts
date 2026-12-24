@@ -1835,6 +1835,12 @@ function wallProps(wall: Wall): HTMLElement[] {
     wall.topLevel
       ? mmField('Top offset', wall.topOffset ?? 0, -20000, (v) => edit((w) => (w.topOffset = v)))
       : mmField('Unconnected height', wall.height, 100, (v) => edit((w) => (w.height = v))),
+    selectField('Wall joins', [['', 'Both ends join'], ['a', 'Start does not join'], ['b', 'End does not join'], ['both', 'Neither end joins']], wall.unjoined ?? '', (v) =>
+      edit((w) => {
+        if (v) w.unjoined = v as Wall['unjoined'];
+        else delete w.unjoined;
+      }),
+    ),
     mmField('Curve: bulge at the middle', wall.bulge ?? 0, -500000, (v) =>
       edit((w) => {
         if (Math.abs(v) >= 0.001) w.bulge = v;
