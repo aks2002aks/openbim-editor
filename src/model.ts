@@ -301,6 +301,23 @@ export class Store {
     this.changed(true);
   }
 
+  /**
+   * A change made in many small moves, such as a drag, as one undoable step:
+   * beginChange once, applyChange for each move, endChange when it is over.
+   */
+  beginChange(): void {
+    this.undoStack.push(JSON.stringify(this.project));
+    if (this.undoStack.length > 200) this.undoStack.shift();
+    this.redoStack = [];
+  }
+  applyChange(change: (p: Project) => void): void {
+    change(this.project);
+    this.changed(false);
+  }
+  endChange(): void {
+    this.changed(true);
+  }
+
   private swap(from: string[], to: string[]): void {
     const snapshot = from.pop();
     if (!snapshot) return;

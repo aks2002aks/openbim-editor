@@ -28,7 +28,7 @@ const plan = new PlanView($<HTMLCanvasElement>('plan'), store);
 const view3d = new View3D($<HTMLCanvasElement>('view3d'), store);
 
 const HINTS: Record<Tool, string> = {
-  select: 'Select: click an element in the plan, the 3D view or the browser. Delete removes it.',
+  select: 'Modify: click to select. Drag an element to move it, or drag a handle to stretch it; walls that meet stay joined. Alt turns snapping off. Delete removes it.',
   wall: 'Wall: click to start, click again to place. Type a length in mm and press Enter. Alt frees the angle. Esc stops.',
   door: 'Door: move over a wall and click to place. Esc returns to Select.',
   window: 'Window: move over a wall and click to place. Esc returns to Select.',

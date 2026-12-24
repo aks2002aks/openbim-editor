@@ -5,6 +5,7 @@ import {
   OPENING_DEFAULTS,
   OpeningKind,
   Point,
+  Project,
   pointInPolygon,
   polygonArea,
   Selection,
@@ -29,6 +30,24 @@ const isArea = (tool: Tool): tool is AreaTool =>
 
 const GRID = 0.1; // metres
 const SNAP_PX = 10;
+
+/** A line's start or end, a boundary's corner by index, or the whole element. */
+type Part = 'a' | 'b' | 'body' | number;
+type Ends = { id: string; ax: number; ay: number; bx: number; by: number };
+
+/** An element being dragged in the plan. */
+interface Drag {
+  sel: NonNullable<Selection>;
+  part: Part;
+  /** Where the pointer went down, in the plan and on screen. */
+  from: Point;
+  screen: Point;
+  /** The project as it was when the drag began; every move is worked out from it. */
+  base: Project;
+  /** Ends of other walls that sat on a dragged wall end, and so follow it. */
+  links: { wallId: string; end: 'a' | 'b'; follows: 'a' | 'b' }[];
+  moved: boolean;
+}
 
 const css = (name: string): string =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -59,6 +78,9 @@ export class PlanView {
   private poly: Point[] = [];
   /** Edges of a reference model, four numbers a segment (x1, y1, x2, y2), or null. */
   private underlay: Float32Array | null = null;
+  private drag: Drag | null = null;
+  /** Set when a press landed on the selected area: a click without a drag picks the next area under it. */
+  private cycle: Point | null = null;
   onToolChange: () => void = () => {};
   /** Called with the cursor's plan position in metres. */
   onCursor: (x: number, y: number) => void = () => {};
@@ -73,7 +95,8 @@ export class PlanView {
     new ResizeObserver(() => this.draw()).observe(canvas);
     canvas.addEventListener('pointerdown', (e) => this.down(e));
     canvas.addEventListener('pointermove', (e) => this.move(e));
-    canvas.addEventListener('pointerup', () => (this.pan = null));
+    canvas.addEventListener('pointerup', () => this.up());
+    canvas.addEventListener('pointercancel', () => this.up());
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
     store.subscribe(() => this.draw());
@@ -202,9 +225,10 @@ export class PlanView {
   }
 
   /** Snap to a wall end if one is near, else to the grid; lock to 45° steps from `from` unless `free`. */
-  private snap(p: Point, free: boolean, from: Point | null = this.start): Point {
+  private snap(p: Point, free: boolean, from: Point | null = this.start, skip?: Set<string>): Point {
     const reach = SNAP_PX / this.scale;
     for (const w of this.levelWalls()) {
+      if (skip?.has(w.id)) continue; // a wall being dragged must not snap to itself
       for (const [x, y] of [
         [w.ax, w.ay],
         [w.bx, w.by],
@@ -273,13 +297,13 @@ export class PlanView {
     if (e.button === 1 || e.button === 2) {
       if (e.button === 2 && (this.start || this.poly.length)) return this.cancel();
       this.pan = { x: e.clientX, y: e.clientY };
-      this.canvas.setPointerCapture(e.pointerId);
+      this.capture(e);
       return;
     }
     const tool = this.tool;
     const world = this.world(e);
     if (tool === 'select') {
-      this.store.select(this.hit(world));
+      this.press(world, e);
     } else if (isLine(tool)) {
       const p = this.snap(world, e.altKey);
       this.cursor = p;
@@ -310,6 +334,7 @@ export class PlanView {
     }
     const tool = this.tool;
     const world = this.world(e);
+    if (this.drag) this.dragTo(world, e);
     if (tool === 'select') return this.onCursor(world.x, world.y);
     if (isOpening(tool)) {
       this.ghost = this.host(world, tool);
@@ -330,6 +355,161 @@ export class PlanView {
     this.cy += before.y - after.y;
     this.onZoom(Math.round((this.scale / 60) * 100));
     this.draw();
+  }
+
+  // ---- dragging ---------------------------------------------------------
+
+  /** Keep receiving this pointer's moves outside the canvas, where the browser allows it. */
+  private capture(e: PointerEvent): void {
+    try {
+      this.canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // The pointer is already gone; moves over the canvas still arrive.
+    }
+  }
+
+  /** The points an element can be stretched by: a line's ends or a boundary's corners. */
+  private handles(sel: Selection, project = this.store.project): { part: Part; at: Point }[] {
+    if (!sel) return [];
+    if (sel.kind === 'slab' || sel.kind === 'room') {
+      const list: { id: string; points: Point[] }[] = sel.kind === 'slab' ? project.slabs : project.rooms;
+      return (list.find((x) => x.id === sel.id)?.points ?? []).map((at, part) => ({ part, at }));
+    }
+    const line = this.line(sel, project);
+    if (!line) return [];
+    return [
+      { part: 'a', at: { x: line.ax, y: line.ay } },
+      { part: 'b', at: { x: line.bx, y: line.by } },
+    ];
+  }
+
+  /** A wall, stair or grid line by selection. */
+  private line(sel: NonNullable<Selection>, project: Project): Ends | null {
+    const list: Ends[] | null =
+      sel.kind === 'wall' ? project.walls : sel.kind === 'stair' ? project.stairs : sel.kind === 'grid' ? project.grids : null;
+    return list?.find((x) => x.id === sel.id) ?? null;
+  }
+
+  /** A press with the select tool: pick what is under it and get ready to drag it. */
+  private press(world: Point, e: PointerEvent): void {
+    const reach = SNAP_PX / this.scale;
+    const current = this.store.selection;
+    // A handle of what is already selected wins over whatever else is under the pointer.
+    const handle = this.handles(current).find((h) => Math.hypot(h.at.x - world.x, h.at.y - world.y) < reach);
+    let sel = current;
+    let part: Part = 'body';
+    this.cycle = null;
+    if (handle && current) part = handle.part;
+    else {
+      const area =
+        current && (current.kind === 'slab' || current.kind === 'room')
+          ? this.handles(current).map((h) => h.at)
+          : null;
+      const first = this.hit(world, false);
+      if (area && pointInPolygon(world, area) && (!first || first.kind === 'slab' || first.kind === 'room')) {
+        this.cycle = world; // stay on it for a drag; a plain click moves on to the next area
+      } else {
+        sel = first;
+        this.store.select(sel);
+      }
+    }
+    if (!sel) return;
+    const base = structuredClone(this.store.project);
+    const links: Drag['links'] = [];
+    if (sel.kind === 'wall') {
+      const wall = base.walls.find((w) => w.id === sel!.id);
+      for (const follows of part === 'body' ? (['a', 'b'] as const) : wall && typeof part === 'string' ? [part as 'a' | 'b'] : []) {
+        const px = wall![`${follows}x`];
+        const py = wall![`${follows}y`];
+        for (const other of base.walls) {
+          if (other.id === wall!.id || other.levelId !== wall!.levelId) continue;
+          for (const end of ['a', 'b'] as const) {
+            if (Math.hypot(other[`${end}x`] - px, other[`${end}y`] - py) < 1e-6) {
+              links.push({ wallId: other.id, end, follows });
+            }
+          }
+        }
+      }
+    }
+    this.drag = { sel, part, from: world, screen: { x: e.clientX, y: e.clientY }, base, links, moved: false };
+    this.capture(e);
+  }
+
+  /** Move what is being dragged so that the pointer, at `world`, still holds it. */
+  private dragTo(world: Point, e: PointerEvent): void {
+    const drag = this.drag!;
+    if (!drag.moved) {
+      if (Math.hypot(e.clientX - drag.screen.x, e.clientY - drag.screen.y) < 4) return;
+      drag.moved = true;
+      this.store.beginChange();
+    }
+    const { sel, part, base } = drag;
+    const step = (v: number) => (e.altKey ? v : Math.round(v / GRID) * GRID);
+    const dx = step(world.x - drag.from.x);
+    const dy = step(world.y - drag.from.y);
+    const skip = new Set([sel.id, ...drag.links.map((l) => l.wallId)]);
+    const corner = () => (e.altKey ? world : this.snap(world, true, null, skip));
+
+    this.store.applyChange((p) => {
+      if (sel.kind === 'opening') {
+        const o = p.openings.find((x) => x.id === sel.id);
+        const wall = o && p.walls.find((w) => w.id === o.wallId);
+        if (!o || !wall) return;
+        const length = wallLength(wall) || 1;
+        const along = ((world.x - wall.ax) * (wall.bx - wall.ax) + (world.y - wall.ay) * (wall.by - wall.ay)) / length;
+        o.offset = clampOffset(wall, e.altKey ? along : Math.round(along / 0.05) * 0.05, o.width);
+      } else if (sel.kind === 'column') {
+        const c = p.columns.find((x) => x.id === sel.id);
+        const was = base.columns.find((x) => x.id === sel.id);
+        if (c && was) (c.x = was.x + dx), (c.y = was.y + dy);
+      } else if (sel.kind === 'slab' || sel.kind === 'room') {
+        const find = (q: Project) => (sel.kind === 'slab' ? q.slabs : q.rooms).find((x) => x.id === sel.id);
+        const item = find(p);
+        const was = find(base);
+        if (!item || !was) return;
+        if (typeof part === 'number') item.points[part] = corner();
+        else item.points = was.points.map((q) => ({ x: q.x + dx, y: q.y + dy }));
+      } else {
+        const item = this.line(sel, p);
+        const was = this.line(sel, base);
+        if (!item || !was) return;
+        if (part === 'body') {
+          item.ax = was.ax + dx;
+          item.ay = was.ay + dy;
+          item.bx = was.bx + dx;
+          item.by = was.by + dy;
+        } else if (part === 'a' || part === 'b') {
+          const to = corner();
+          const other = part === 'a' ? 'b' : 'a';
+          if (Math.hypot(to.x - was[`${other}x`], to.y - was[`${other}y`]) < 0.05) return; // would collapse it
+          item[`${part}x`] = to.x;
+          item[`${part}y`] = to.y;
+        }
+        if (sel.kind !== 'wall') return;
+        // Walls that met a dragged end keep meeting it, and doors and windows stay inside their walls.
+        for (const link of drag.links) {
+          const wall = p.walls.find((w) => w.id === link.wallId);
+          const wasWall = base.walls.find((w) => w.id === link.wallId);
+          if (!wall || !wasWall) continue;
+          wall[`${link.end}x`] = wasWall[`${link.end}x`] + item[`${link.follows}x`] - was[`${link.follows}x`];
+          wall[`${link.end}y`] = wasWall[`${link.end}y`] + item[`${link.follows}y`] - was[`${link.follows}y`];
+        }
+        for (const o of p.openings) {
+          if (!skip.has(o.wallId)) continue;
+          const wall = p.walls.find((w) => w.id === o.wallId);
+          if (wall) o.offset = clampOffset(wall, o.offset, o.width);
+        }
+      }
+    });
+  }
+
+  private up(): void {
+    this.pan = null;
+    const drag = this.drag;
+    this.drag = null;
+    if (drag?.moved) this.store.endChange();
+    else if (this.cycle) this.store.select(this.hit(this.cycle));
+    this.cycle = null;
   }
 
   /** The wall a door or window dropped at `p` would sit in, and where along it. */
@@ -353,7 +533,7 @@ export class PlanView {
   }
 
   /** What a click at `p` selects: small things first, then lines, then areas. */
-  private hit(p: Point): Selection {
+  private hit(p: Point, cycle = true): Selection {
     const { project } = this.store;
     const near = 6 / this.scale;
     const walls = new Map(this.levelWalls().map((w) => [w.id, w]));
@@ -400,7 +580,7 @@ export class PlanView {
         .filter((s) => pointInPolygon(p, s.points))
         .map((s) => ({ kind: 'slab' as const, id: s.id })),
     ];
-    const current = under.findIndex((s) => s.id === this.store.selection?.id);
+    const current = cycle ? under.findIndex((s) => s.id === this.store.selection?.id) : -1;
     return under[(current + 1) % under.length] ?? null;
   }
 
@@ -464,6 +644,17 @@ export class PlanView {
     for (const r of rooms) this.roomLabel(r.name, r.points);
     for (const g of project.grids) this.gridLine(g.ax, g.ay, g.bx, g.by, g.label, g.id === selectedId);
 
+    if (this.tool === 'select') {
+      // Handles: drag one to stretch a line or move a boundary's corner.
+      ctx.fillStyle = css('--plan-bg');
+      ctx.strokeStyle = css('--accent');
+      ctx.lineWidth = 1.5;
+      for (const { at } of this.handles(this.store.selection)) {
+        const [x, y] = this.toScreen(at.x, at.y);
+        ctx.fillRect(x - 4, y - 4, 8, 8);
+        ctx.strokeRect(x - 4, y - 4, 8, 8);
+      }
+    }
     this.preview();
   }
 
