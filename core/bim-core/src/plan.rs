@@ -36,7 +36,7 @@ pub enum Draw {
     Footing { id: String, x: f64, y: f64, width: f64, depth: f64 },
     /// A section line and its name. The view looks to the left of its direction.
     Section { id: String, ax: f64, ay: f64, bx: f64, by: f64, name: String },
-    Column { id: String, x: f64, y: f64, width: f64, depth: f64 },
+    Column { id: String, x: f64, y: f64, width: f64, depth: f64, rotation: f64 },
     /// A room's name and area, at its middle.
     RoomLabel { id: String, name: String, area: f64, x: f64, y: f64 },
     Grid { id: String, ax: f64, ay: f64, bx: f64, by: f64, label: String },
@@ -195,7 +195,7 @@ impl Project {
             out.push(Draw::Component { id: c.id.clone(), x: c.x, y: c.y, rotation: c.rotation, width: c.width, depth: c.depth, label: label.into() });
         }
         for c in self.columns.iter().filter(|c| here(&c.level_id)) {
-            out.push(Draw::Column { id: c.id.clone(), x: c.x, y: c.y, width: c.width, depth: c.depth });
+            out.push(Draw::Column { id: c.id.clone(), x: c.x, y: c.y, width: c.width, depth: c.depth, rotation: c.rotation });
         }
         for m in self.members.iter().filter(|m| here(&m.level_id)) {
             out.push(Draw::Member { id: m.id.clone(), role: m.role.clone(), ax: m.ax, ay: m.ay, bx: m.bx, by: m.by, width: m.width });

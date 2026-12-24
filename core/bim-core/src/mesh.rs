@@ -452,7 +452,7 @@ pub fn scene(project: &Project) -> Scene {
     for c in &p.columns {
         let Some(level) = p.level(&c.level_id) else { continue };
         let start = b.mark();
-        let frame = Frame::new(Point::new(c.x, c.y), level.elevation, 0.0);
+        let frame = Frame::new(Point::new(c.x, c.y), level.elevation, c.rotation.to_radians());
         b.boxed(&frame, -c.width / 2.0, c.width / 2.0, 0.0, c.height, -c.depth / 2.0, c.depth / 2.0);
         b.item(start, Kind::Column, &c.id, &c.level_id, "structure", true);
     }

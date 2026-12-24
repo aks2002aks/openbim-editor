@@ -10,7 +10,7 @@ import { allFamilies, OpeningKind, Part, Point, Selection, SlabKind, Store } fro
 import { fillLegend, fillValue, planCategory, selectionCategory, ViewSettings } from './visibility';
 
 /** Tools that draw from one point to another. */
-type LineTool = 'dimlinear' | 'dimradial' | 'measure' | 'wall' | 'curtain' | 'stair' | 'grid' | 'dimension' | 'railing' | 'ramp' | 'beam' | 'duct' | 'pipe' | 'tray' | 'conduit' | 'section';
+type LineTool = 'mirroraxis' | 'dimlinear' | 'dimradial' | 'measure' | 'wall' | 'curtain' | 'stair' | 'grid' | 'dimension' | 'railing' | 'ramp' | 'beam' | 'duct' | 'pipe' | 'tray' | 'conduit' | 'section';
 /** Tools that act on walls already drawn. */
 type WallTool = 'split' | 'trim' | 'align';
 /** Tools that draw a closed boundary. */
@@ -21,15 +21,17 @@ type DetailTool = 'detail' | 'region' | 'mask' | 'cloud' | 'property' | 'separat
 const isOpenDetail = (tool: Tool): boolean => tool === 'detail' || tool === 'separator' || tool === 'model' || tool === 'refplane';
 /** The height the Toposurface tool gives the next point, in metres above the level. */
 export const topoTool = { elevation: 0 };
+/** How the Mirror and Radial array tools act: keep the originals when mirroring; how many round the centre, over what angle. */
+export const modifyTool = { copy: true, count: 6, degrees: 360 };
 /** Spacing of the beams the Beam system tool lays, in metres. */
 export const beamSystem = { spacing: 0.6 };
 const isDetail = (tool: Tool): tool is DetailTool => tool === 'detail' || tool === 'region' || tool === 'mask' || tool === 'cloud' || tool === 'property' || tool === 'separator' || tool === 'callout' || tool === 'model' || tool === 'refplane';
 export type Tool =
   | 'select' | LineTool | OpeningKind | AreaTool | WallTool
-  | 'column' | 'footing' | 'roomauto' | 'spot' | 'text' | 'tag' | 'component' | 'paint';
+  | 'column' | 'footing' | 'roomauto' | 'spot' | 'radial' | 'text' | 'tag' | 'component' | 'paint';
 
 const isLine = (tool: Tool): tool is LineTool =>
-  ['dimlinear', 'dimradial', 'measure', 'wall', 'curtain', 'stair', 'grid', 'dimension', 'railing', 'ramp', 'beam', 'duct', 'pipe', 'tray', 'conduit', 'section'].includes(tool);
+  ['mirroraxis', 'dimlinear', 'dimradial', 'measure', 'wall', 'curtain', 'stair', 'grid', 'dimension', 'railing', 'ramp', 'beam', 'duct', 'pipe', 'tray', 'conduit', 'section'].includes(tool);
 const isWallTool = (tool: Tool): tool is WallTool => tool === 'split' || tool === 'trim' || tool === 'align';
 const isOpening = (tool: Tool): tool is OpeningKind => tool === 'door' || tool === 'window';
 const isArea = (tool: Tool): tool is AreaTool =>
@@ -326,7 +328,11 @@ export class PlanView {
     this.typed = '';
     if (Math.hypot(end.x - s.x, end.y - s.y) < 0.01) return;
     this.start = tool === 'wall' || tool === 'curtain' || tool === 'railing' ? end : null;
-    if (tool === 'measure') {
+    if (tool === 'mirroraxis') {
+      const made = this.store.mirrorAbout(s, end, modifyTool.copy);
+      this.setTool('select');
+      this.onMessage(made ? `Mirrored ${made} element${made === 1 ? '' : 's'} across the line${modifyTool.copy ? ', keeping the originals' : ''}.` : 'Select what to mirror first, then draw the mirror line.', !made);
+    } else if (tool === 'measure') {
       // Measuring changes nothing in the model: the line stays on screen until the next one or another tool.
       this.measured = [s, end];
       this.onMessage(
@@ -403,6 +409,11 @@ export class PlanView {
     } else if (isOpening(tool)) {
       this.ghost = this.store.host(world, tool, Math.max(0.4, 24 / this.scale));
       if (this.ghost) this.store.addOpening(this.ghost.wallId, tool, this.ghost.offset);
+    } else if (tool === 'radial') {
+      const centre = this.snap(world, e.altKey, null);
+      const made = this.store.arrayRadial(centre, modifyTool.count, modifyTool.degrees);
+      this.setTool('select');
+      this.onMessage(made ? `Made ${made} cop${made === 1 ? 'y' : 'ies'} round the centre.` : 'Select what to copy first, then click the centre.', !made);
     } else if (tool === 'spot') {
       // The height at the point, with its label up and to the right.
       const p = this.snap(world, true, null);
@@ -496,7 +507,7 @@ export class PlanView {
       this.ghost = this.store.host(world, tool, Math.max(0.4, 24 / this.scale));
       this.cursor = world;
     } else if (isLine(tool)) this.cursor = this.snap(world, e.altKey);
-    else if (tool === 'roomauto' || tool === 'spot') this.cursor = world;
+    else if (tool === 'roomauto' || tool === 'spot' || tool === 'radial') this.cursor = world;
     else if (tool === 'column' || tool === 'footing' || tool === 'component') this.cursor = this.snap(world, true, null);
     else if (isArea(tool) && this.areaShape !== 'line') this.cursor = this.snap(world, true, null);
     else if (tool === 'text' || tool === 'tag' || tool === 'paint' || isWallTool(tool)) this.cursor = world;
@@ -766,6 +777,7 @@ export class PlanView {
       case 'component':
         return this.component(item, lit);
       case 'column':
+        if (item.rotation) return this.columnTurned(item, lit);
         return this.column(item.x, item.y, item.width, item.depth, lit);
       case 'member':
         return this.member(item, lit);
@@ -1176,6 +1188,20 @@ export class PlanView {
     ctx.font = '11px system-ui, sans-serif';
     ctx.fillText(`${area.toFixed(1)} m²`, x, y + 12);
     ctx.textAlign = 'left';
+  }
+
+  /** A column turned from the plan's axes. */
+  private columnTurned(c: { x: number; y: number; width: number; depth: number; rotation: number }, lit: boolean): void {
+    const { ctx } = this;
+    const [sx, sy] = this.toScreen(c.x, c.y);
+    const w = Math.max(4, c.width * this.scale);
+    const d = Math.max(4, c.depth * this.scale);
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate((c.rotation * Math.PI) / 180);
+    ctx.fillStyle = css(lit ? '--accent' : '--wall');
+    ctx.fillRect(-w / 2, -d / 2, w, d);
+    ctx.restore();
   }
 
   private column(x: number, y: number, width: number, depth: number, lit: boolean): void {

@@ -65,6 +65,10 @@ export class Editor {
     anchor(kind_word: string, id: string): Float64Array | undefined;
     array(selection: string, count: number, dx: number, dy: number): void;
     /**
+     * Copies round a centre; returns the copies, as JSON.
+     */
+    arrayRadial(selection: string, cx: number, cy: number, count: number, degrees: number): string;
+    /**
      * The extent of a level's elements as `[minX, minY, maxX, maxY]`.
      */
     bounds(level: string): Float64Array | undefined;
@@ -146,6 +150,10 @@ export class Editor {
      */
     materialUses(id: string): Uint32Array;
     /**
+     * Mirror across the line through two points; returns what was mirrored, as JSON.
+     */
+    mirrorAbout(selection: string, ax: number, ay: number, bx: number, by: number, copy: boolean): string;
+    /**
      * A new editor on an empty project. `session` makes its ids unlike any other session's.
      */
     constructor(session: string);
@@ -198,6 +206,11 @@ export class Editor {
      * The boundary a room placed at a point would get, as `[x, y, …]`; empty if it is not enclosed.
      */
     roomBoundaryAt(level: string, x: number, y: number): Float64Array;
+    /**
+     * Turn by any angle about a point, or about the selection's middle when no point is given.
+     */
+    rotateBy(selection: string, degrees: number, cx?: number | null, cy?: number | null): void;
+    scaleBy(selection: string, factor: number): void;
     /**
      * The whole model as triangles for the 3D view.
      */
@@ -361,6 +374,7 @@ export interface InitOutput {
     readonly editor_alignWalls: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_anchor: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_array: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+    readonly editor_arrayRadial: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_bounds: (a: number, b: number, c: number, d: number) => void;
     readonly editor_buildFromMass: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly editor_canRedo: (a: number) => number;
@@ -388,6 +402,7 @@ export interface InitOutput {
     readonly editor_load: (a: number, b: number, c: number, d: number) => void;
     readonly editor_material: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_materialUses: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_mirrorAbout: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
     readonly editor_new: (a: number, b: number) => number;
     readonly editor_offset: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly editor_paint: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
@@ -410,6 +425,8 @@ export interface InitOutput {
     readonly editor_redo: (a: number) => number;
     readonly editor_reset: (a: number) => void;
     readonly editor_roomBoundaryAt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly editor_rotateBy: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
+    readonly editor_scaleBy: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly editor_scene: (a: number) => number;
     readonly editor_setData: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_setName: (a: number, b: number, c: number) => void;

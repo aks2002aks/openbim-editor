@@ -784,6 +784,41 @@ export class Editor {
         }
     }
     /**
+     * Copies round a centre; returns the copies, as JSON.
+     * @param {string} selection
+     * @param {number} cx
+     * @param {number} cy
+     * @param {number} count
+     * @param {number} degrees
+     * @returns {string}
+     */
+    arrayRadial(selection, cx, cy, count, degrees) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(selection, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_arrayRadial(retptr, this.__wbg_ptr, ptr0, len0, cx, cy, count, degrees);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            var ptr2 = r0;
+            var len2 = r1;
+            if (r3) {
+                ptr2 = 0; len2 = 0;
+                throw takeObject(r2);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
      * The extent of a level's elements as `[minX, minY, maxX, maxY]`.
      * @param {string} level
      * @returns {Float64Array | undefined}
@@ -1321,6 +1356,42 @@ export class Editor {
         }
     }
     /**
+     * Mirror across the line through two points; returns what was mirrored, as JSON.
+     * @param {string} selection
+     * @param {number} ax
+     * @param {number} ay
+     * @param {number} bx
+     * @param {number} by
+     * @param {boolean} copy
+     * @returns {string}
+     */
+    mirrorAbout(selection, ax, ay, bx, by, copy) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(selection, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_mirrorAbout(retptr, this.__wbg_ptr, ptr0, len0, ax, ay, bx, by, copy);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            var ptr2 = r0;
+            var len2 = r1;
+            if (r3) {
+                ptr2 = 0; len2 = 0;
+                throw takeObject(r2);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
      * A new editor on an empty project. `session` makes its ids unlike any other session's.
      * @param {string} session
      */
@@ -1735,6 +1806,47 @@ export class Editor {
             var v2 = getArrayF64FromWasm0(r0, r1).slice();
             wasm.__wbindgen_export3(r0, r1 * 8, 8);
             return v2;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * Turn by any angle about a point, or about the selection's middle when no point is given.
+     * @param {string} selection
+     * @param {number} degrees
+     * @param {number | null} [cx]
+     * @param {number | null} [cy]
+     */
+    rotateBy(selection, degrees, cx, cy) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(selection, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_rotateBy(retptr, this.__wbg_ptr, ptr0, len0, degrees, !isLikeNone(cx), isLikeNone(cx) ? 0 : cx, !isLikeNone(cy), isLikeNone(cy) ? 0 : cy);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeObject(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * @param {string} selection
+     * @param {number} factor
+     */
+    scaleBy(selection, factor) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(selection, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_scaleBy(retptr, this.__wbg_ptr, ptr0, len0, factor);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeObject(r0);
+            }
         } finally {
             wasm.__wbindgen_add_to_stack_pointer(16);
         }

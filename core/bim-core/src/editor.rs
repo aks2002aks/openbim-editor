@@ -397,7 +397,7 @@ impl Editor {
         let id = self.new_id("column");
         let height = self.level_height(level);
         self.checkpoint();
-        self.project.columns.push(Column { id: id.clone(), level_id: level.into(), x: at.x, y: at.y, width: 0.3, depth: 0.3, height, material_id: None });
+        self.project.columns.push(Column { id: id.clone(), level_id: level.into(), x: at.x, y: at.y, width: 0.3, depth: 0.3, height, rotation: 0.0, material_id: None });
         id
     }
 
@@ -1241,6 +1241,97 @@ impl Editor {
         }
     }
 
+    /// Where a selection's middle is: the mean of its elements' anchors.
+    fn middle_of(&self, sels: &[Sel]) -> Option<Point> {
+        let anchors: Vec<Point> = sels.iter().filter_map(|s| self.project.anchor(s)).collect();
+        let n = anchors.len() as f64;
+        (!anchors.is_empty()).then(|| Point::new(anchors.iter().map(|p| p.x).sum::<f64>() / n, anchors.iter().map(|p| p.y).sum::<f64>() / n))
+    }
+
+    /// Turn elements by any angle (degrees, clockwise on the plan) about a point, or about their own middle.
+    pub fn rotate_by(&mut self, sels: &[Sel], degrees: f64, about: Option<Point>) {
+        let sels = &self.free(sels)[..];
+        let Some(c) = about.or_else(|| self.middle_of(sels)) else { return };
+        self.checkpoint();
+        self.turn(sels, degrees, c);
+    }
+
+    fn turn(&mut self, sels: &[Sel], degrees: f64, c: Point) {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let f = move |q: Point| Point::new(c.x + (q.x - c.x) * cos - (q.y - c.y) * sin, c.y + (q.x - c.x) * sin + (q.y - c.y) * cos);
+        for sel in sels {
+            self.project.list_mut(sel.kind).transform(&sel.id, &f, false);
+            // What has a direction of its own turns with it.
+            match sel.kind {
+                Kind::Column => self.project.columns.iter_mut().filter(|x| x.id == sel.id).for_each(|x| x.rotation = (x.rotation + degrees).rem_euclid(360.0)),
+                Kind::Component => self.project.components.iter_mut().filter(|x| x.id == sel.id).for_each(|x| x.rotation = (x.rotation + degrees).rem_euclid(360.0)),
+                _ => {}
+            }
+        }
+        let walls: Vec<String> = sels.iter().filter(|s| s.kind == Kind::Wall).map(|s| s.id.clone()).collect();
+        walls.iter().for_each(|id| self.project.clamp_openings_of(id));
+    }
+
+    /// Mirror elements across the line through `a` and `b`. With `copy`, the originals stay and copies are mirrored. Returns what was mirrored.
+    pub fn mirror_about(&mut self, sels: &[Sel], a: Point, b: Point, copy: bool) -> Vec<Sel> {
+        let sels = self.free(sels);
+        let len2 = (b.x - a.x).powi(2) + (b.y - a.y).powi(2);
+        if sels.is_empty() || len2 < 1e-9 {
+            return vec![];
+        }
+        self.checkpoint();
+        let targets: Vec<Sel> = if copy { sels.iter().filter_map(|s| self.duplicate_one(s, 0.0, 0.0)).collect() } else { sels };
+        let f = move |q: Point| {
+            let t = ((q.x - a.x) * (b.x - a.x) + (q.y - a.y) * (b.y - a.y)) / len2;
+            let foot = Point::new(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y));
+            Point::new(2.0 * foot.x - q.x, 2.0 * foot.y - q.y)
+        };
+        let axis = (b.y - a.y).atan2(b.x - a.x).to_degrees();
+        for sel in &targets {
+            self.project.list_mut(sel.kind).transform(&sel.id, &f, false);
+            match sel.kind {
+                Kind::Column => self.project.columns.iter_mut().filter(|x| x.id == sel.id).for_each(|x| x.rotation = (2.0 * axis - x.rotation).rem_euclid(360.0)),
+                Kind::Component => self.project.components.iter_mut().filter(|x| x.id == sel.id).for_each(|x| x.rotation = (2.0 * axis - x.rotation).rem_euclid(360.0)),
+                _ => {}
+            }
+        }
+        targets
+    }
+
+    /// Make elements bigger or smaller about their shared middle: lines and boundaries stretch; thicknesses and sections stay.
+    pub fn scale_by(&mut self, sels: &[Sel], factor: f64) {
+        let sels = &self.free(sels)[..];
+        let Some(c) = self.middle_of(sels) else { return };
+        if !(factor > 0.001) {
+            return;
+        }
+        self.checkpoint();
+        let f = move |q: Point| Point::new(c.x + (q.x - c.x) * factor, c.y + (q.y - c.y) * factor);
+        for sel in sels {
+            self.project.list_mut(sel.kind).transform(&sel.id, &f, false);
+        }
+        let walls: Vec<String> = sels.iter().filter(|s| s.kind == Kind::Wall).map(|s| s.id.clone()).collect();
+        walls.iter().for_each(|id| self.project.clamp_openings_of(id));
+    }
+
+    /// Copy elements round a centre: `count` in all, the original included, spread over `degrees`. Returns the copies.
+    pub fn array_radial(&mut self, sels: &[Sel], centre: Point, count: u32, degrees: f64) -> Vec<Sel> {
+        let sels = self.free(sels);
+        if sels.is_empty() || count < 2 {
+            return vec![];
+        }
+        self.checkpoint();
+        // A full circle is shared out evenly; less than one runs from the original to the last copy.
+        let step = if (degrees.abs() - 360.0).abs() < 1e-9 { degrees / f64::from(count) } else { degrees / f64::from(count - 1) };
+        let mut made = vec![];
+        for i in 1..count {
+            let copies: Vec<Sel> = sels.iter().filter_map(|s| self.duplicate_one(s, 0.0, 0.0)).collect();
+            self.turn(&copies, step * f64::from(i), centre);
+            made.extend(copies);
+        }
+        made
+    }
+
     /// Copy line elements (walls, railings and the like) `distance` metres to their left. Returns the copies.
     pub fn offset(&mut self, sels: &[Sel], distance: f64) -> Vec<Sel> {
         self.checkpoint();
@@ -2057,5 +2148,33 @@ mod tests {
         (x.void, x.start, x.end) = (true, -0.5, 0.5);
         let holes: Vec<usize> = e.project.slabs.iter().map(|s| e.project.slab_holes(s).len()).collect();
         assert_eq!(holes.iter().sum::<usize>(), 1);
+    }
+
+    #[test]
+    fn elements_turn_mirror_scale_and_array_round_a_centre() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let wall = Sel::new(Kind::Wall, &e.add_wall(&level, Point::new(0.0, 0.0), Point::new(4.0, 0.0), None));
+        let column = Sel::new(Kind::Column, &e.add_column(&level, Point::new(2.0, 0.0)));
+        let near = |p: Point, x: f64, y: f64| (p.x - x).abs() < 1e-9 && (p.y - y).abs() < 1e-9;
+        e.rotate_by(&[wall.clone(), column.clone()], 30.0, Some(Point::new(0.0, 0.0)));
+        assert!(near(e.project.walls[0].b(), 4.0 * 30f64.to_radians().cos(), 2.0));
+        assert_eq!(e.project.columns[0].rotation, 30.0);
+        e.undo();
+        e.scale_by(&[wall.clone()], 2.0);
+        assert!(near(e.project.walls[0].a(), -2.0, 0.0) && near(e.project.walls[0].b(), 6.0, 0.0));
+        e.undo();
+        // Mirrored across the line y = 1, keeping the original.
+        let made = e.mirror_about(&[wall.clone()], Point::new(0.0, 1.0), Point::new(5.0, 1.0), true);
+        assert_eq!((made.len(), e.project.walls.len()), (1, 2));
+        assert!(near(e.project.walls[1].a(), 0.0, 2.0));
+        e.undo();
+        // Four columns round a centre: the three copies are a quarter turn apart.
+        let copies = e.array_radial(&[column], Point::new(0.0, 0.0), 4, 360.0);
+        assert_eq!(copies.len(), 3);
+        assert!(near(Point::new(e.project.columns[1].x, e.project.columns[1].y), 0.0, 2.0));
+        assert!(near(Point::new(e.project.columns[2].x, e.project.columns[2].y), -2.0, 0.0));
+        e.undo();
+        assert_eq!(e.project.columns.len(), 1);
     }
 }

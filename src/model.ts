@@ -132,6 +132,8 @@ export interface Column {
   depth: number;
   height: number;
   materialId?: string;
+  /** Degrees, clockwise as seen in plan. */
+  rotation?: number;
 }
 
 /** A straight stair from its start up to its end, rising one level height. */
@@ -1115,6 +1117,38 @@ export class Store {
     const made = this.editor.buildFromMass(id, what);
     if (made) this.changed();
     return made;
+  }
+
+  /** Turn everything selected by an angle (degrees, clockwise on the plan), about a point or its own middle. */
+  rotateBy(degrees: number, about?: Point): void {
+    if (!this.selection) return;
+    this.editor.rotateBy(this.picked, degrees, about?.x, about?.y);
+    this.changed();
+  }
+
+  /** Mirror everything selected across the line through two points, keeping the originals if `copy`. */
+  mirrorAbout(a: Point, b: Point, copy: boolean): number {
+    if (!this.selection) return 0;
+    const made = JSON.parse(this.editor.mirrorAbout(this.picked, a.x, a.y, b.x, b.y, copy)) as Picked[];
+    if (!made.length) return 0;
+    this.changed();
+    this.selectMany(made);
+    return made.length;
+  }
+
+  /** Make everything selected bigger or smaller about its middle. */
+  scaleBy(factor: number): void {
+    if (!this.selection) return;
+    this.editor.scaleBy(this.picked, factor);
+    this.changed();
+  }
+
+  /** Copy everything selected round a centre: `count` in all, spread over `degrees`. Returns how many copies. */
+  arrayRadial(centre: Point, count: number, degrees: number): number {
+    if (!this.selection) return 0;
+    const made = JSON.parse(this.editor.arrayRadial(this.picked, centre.x, centre.y, count, degrees)) as Picked[];
+    if (made.length) this.changed();
+    return made.length;
   }
 
   /** Add a shaft: an opening through the floors it passes. */

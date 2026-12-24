@@ -307,6 +307,30 @@ impl Editor {
     pub fn build_from_mass(&mut self, id: &str, what: &str) -> usize {
         self.inner.build_from_mass(&Sel::new(bim_core::model::Kind::Extrusion, id), what)
     }
+    /// Turn by any angle about a point, or about the selection's middle when no point is given.
+    #[wasm_bindgen(js_name = rotateBy)]
+    pub fn rotate_by(&mut self, selection: &str, degrees: f64, cx: Option<f64>, cy: Option<f64>) -> Result<(), JsError> {
+        self.inner.rotate_by(&sels(selection)?, degrees, cx.zip(cy).map(|(x, y)| Point::new(x, y)));
+        Ok(())
+    }
+    /// Mirror across the line through two points; returns what was mirrored, as JSON.
+    #[wasm_bindgen(js_name = mirrorAbout)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn mirror_about(&mut self, selection: &str, ax: f64, ay: f64, bx: f64, by: f64, copy: bool) -> Result<String, JsError> {
+        let made = self.inner.mirror_about(&sels(selection)?, Point::new(ax, ay), Point::new(bx, by), copy);
+        Ok(serde_json::to_string(&made).unwrap_or_else(|_| "[]".into()))
+    }
+    #[wasm_bindgen(js_name = scaleBy)]
+    pub fn scale_by(&mut self, selection: &str, factor: f64) -> Result<(), JsError> {
+        self.inner.scale_by(&sels(selection)?, factor);
+        Ok(())
+    }
+    /// Copies round a centre; returns the copies, as JSON.
+    #[wasm_bindgen(js_name = arrayRadial)]
+    pub fn array_radial(&mut self, selection: &str, cx: f64, cy: f64, count: u32, degrees: f64) -> Result<String, JsError> {
+        let made = self.inner.array_radial(&sels(selection)?, Point::new(cx, cy), count, degrees);
+        Ok(serde_json::to_string(&made).unwrap_or_else(|_| "[]".into()))
+    }
     #[wasm_bindgen(js_name = putSystems)]
     pub fn put_systems(&mut self, json: &str) -> Result<(), JsError> {
         self.inner.put_systems(json).map_err(refused)

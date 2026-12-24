@@ -251,6 +251,9 @@ pub struct Column {
     pub width: f64,
     pub depth: f64,
     pub height: f64,
+    /// Degrees, clockwise as seen in plan.
+    #[serde(default)]
+    pub rotation: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material_id: Option<String>,
 }

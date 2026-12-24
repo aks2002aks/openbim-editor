@@ -254,6 +254,15 @@
             <button class="tool" data-modify="rotate" title="Rotate the selected element a quarter turn"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-3-6.2M20 4v5h-5" /></svg><span>Rotate</span></button>
             <button class="tool" data-modify="mirror-x" title="Mirror the selected element left to right"><svg viewBox="0 0 24 24"><path d="M12 3v18M9 7l-5 5 5 5zM15 7l5 5-5 5" /></svg><span>Mirror ↔</span></button>
             <button class="tool" data-modify="mirror-y" title="Mirror the selected element top to bottom"><svg viewBox="0 0 24 24"><path d="M3 12h18M7 9l5-5 5 5zM7 15l5 5 5-5" /></svg><span>Mirror ↕</span></button>
+            <div class="inline">
+              <label>Angle (°) <input id="rotate-angle" type="number" step="5" value="45" /></label>
+              <label>Scale × <input id="scale-factor" type="number" step="0.1" min="0.01" value="2" /></label>
+            </div>
+            <button class="tool" data-modify="rotate-by" title="Rotate the selection by the angle, clockwise, about its middle"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-3-6.2M20 4v5h-5" /><path d="M12 12l4-3" /></svg><span>Rotate by angle</span></button>
+            <button class="tool" data-modify="scale" title="Scale the selection about its middle: lines and boundaries stretch, thicknesses stay"><svg viewBox="0 0 24 24"><path d="M4 20V10h10v10zM14 10l6-6M15 4h5v5" /></svg><span>Scale</span></button>
+            <button class="tool" data-tool="mirroraxis" title="Mirror: select elements, then draw the line to mirror them across"><svg viewBox="0 0 24 24"><path d="M12 3v18" stroke-dasharray="3 2" /><path d="M9 7L4 17h5zM15 7l5 10h-5z" /></svg><span>Mirror: draw axis</span></button>
+            <label class="inline"><input id="mirror-copy" type="checkbox" checked /> Keep original</label>
+            <button class="tool" data-modify="match-type" title="Match type: give the other selected elements the type of the first one selected"><svg viewBox="0 0 24 24"><path d="M4 6h8v5H4zM12 8h4v10M13 18h6" /></svg><span>Match type</span></button>
             <button class="tool" data-modify="select-similar" title="Select all instances: everything on this level of the same kind and type as the selection"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" /></svg><span>Select all instances</span></button>
             <button class="tool" data-modify="create-similar" title="Create similar: start the tool that draws another of the selected element, with its type"><svg viewBox="0 0 24 24"><path d="M4 4h9v9H4zM17 14v6M14 17h6" /></svg><span>Create similar</span></button>
             <button class="tool" data-modify="delete" title="Delete the selected element (Delete)"><svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13" /></svg><span>Delete</span></button>
@@ -287,6 +296,11 @@
               <label>Direction <select id="array-direction"><option value="x">Right</option><option value="-x">Left</option><option value="-y">Up</option><option value="y">Down</option></select></label>
             </div>
             <button class="tool" data-modify="array" title="Copy the selected element in a row"><svg viewBox="0 0 24 24"><path d="M3 9h4v6H3zM10 9h4v6h-4zM17 9h4v6h-4z" /></svg><span>Array</span></button>
+            <div class="inline">
+              <label>Round <input id="radial-count" type="number" min="2" max="72" value="6" /></label>
+              <label>Over (°) <input id="radial-angle" type="number" step="15" value="360" /></label>
+            </div>
+            <button class="tool" data-tool="radial" title="Radial array: select elements, then click the centre to copy them round"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="1.5" /><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" /></svg><span>Radial array</span></button>
           </div>
           <div class="caption">Array</div>
         </div>

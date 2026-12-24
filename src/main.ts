@@ -43,7 +43,7 @@ import { fillLegend, PLAN_TYPES, ViewSettings } from './visibility';
 import { readDxf } from './dxf';
 import { fetchCentral, merge, readLink, sendCentral, watchCentral, writeLink } from './share';
 import { currentUnit, fromUnit, setUnit, toUnit, Unit, UNIT_NAMES, unitStep } from './units';
-import { beamSystem, PlanView, Tool, topoTool } from './plan';
+import { beamSystem, modifyTool, PlanView, Tool, topoTool } from './plan';
 import { buildSchedule, coreVersion, scheduleCsv, SCHEDULES, toIfc } from './core';
 import { View3D, ViewName, VisualStyle } from './view3d';
 
@@ -96,6 +96,8 @@ const HINTS: Record<Tool, string> = {
   spot: 'Spot elevation: click a point. It reads the level\'s height, plus the ground\'s where a toposurface is under it.',
   model: 'Model line: click along a run of lines; Enter or double-click finishes. It is part of the building and shows in 3D.',
   refplane: 'Reference plane: click its two ends, then Enter. Name it in Properties.',
+  mirroraxis: 'Mirror: with elements selected, click two points of the line to mirror them across.',
+  radial: 'Radial array: with elements selected, click the centre to copy them round.',
   callout: 'Callout: sketch a frame around part of the plan. Add it to a sheet to show it enlarged. Name it in Properties.',
   detail: 'Detail line: click along a run of lines; Enter or double-click finishes. It is drafting, not part of the building.',
   region: 'Filled region: sketch its boundary; Enter or double-click finishes. Set its pattern in Properties.',
@@ -123,7 +125,8 @@ function showTool(): void {
   for (const b of toolButtons) b.setAttribute('aria-pressed', String(b.dataset.tool === plan.tool));
   status(HINTS[plan.tool]);
   // Starting a drawing tool lets go of the selection, so Properties can show the tool's options.
-  if (plan.tool !== 'select' && store.selection) store.select(null);
+  // The tools that act on the selection keep it.
+  if (plan.tool !== 'select' && plan.tool !== 'mirroraxis' && plan.tool !== 'radial' && store.selection) store.select(null);
   else renderProps();
 }
 plan.onToolChange = showTool;
@@ -830,6 +833,38 @@ for (const b of modifyButtons) {
   b.addEventListener('click', () => {
     const action = b.dataset.modify!;
     if (!store.selection) return status('Select an element first.', true);
+    if (action === 'rotate-by') {
+      const degrees = Number($<HTMLInputElement>('rotate-angle').value);
+      if (!Number.isFinite(degrees) || !degrees) return status('Give an angle to rotate by, in degrees.', true);
+      store.rotateBy(degrees);
+      return status(`Rotated ${Math.abs(degrees)}° ${degrees > 0 ? 'clockwise' : 'anticlockwise'} about the middle of the selection.`);
+    }
+    if (action === 'scale') {
+      const factor = Number($<HTMLInputElement>('scale-factor').value);
+      if (!(factor > 0.01)) return status('The scale factor must be above 0.01.', true);
+      store.scaleBy(factor);
+      return status(`Scaled by ${factor} about the middle of the selection. Thicknesses and sections kept their size.`);
+    }
+    if (action === 'match-type') {
+      // The first element selected gives its type to the others of its kind.
+      const [source, ...others] = store.allSelected;
+      const from = findElement(store.project, source) as { type?: string; kind?: string } | undefined;
+      const same = others.filter((o) => o.kind === source.kind && (findElement(store.project, o) as { kind?: string } | undefined)?.kind === from?.kind);
+      if (!from || !same.length) return status('Select the element to copy the type from, then Shift-click others of the same kind.', true);
+      for (const sel of same) {
+        store.change(sel, (item) => {
+          if (from.type === undefined) return;
+          const target = item as { type?: string; thickness?: number; width?: number; height?: number; sill?: number };
+          target.type = from.type;
+          // A type brings its size with it: a wall's or floor's thickness, a door's or window's opening.
+          if (sel.kind === 'wall' || sel.kind === 'slab') target.thickness = typeThickness(assemblyType(store.project, sel.kind === 'wall' ? 'wall' : 'floor', from.type));
+          const opening = sel.kind === 'opening' && store.project.openingTypes.find((t) => t.id === from.type);
+          if (opening) Object.assign(target, { width: opening.width, height: opening.height, sill: opening.sill });
+        });
+      }
+      store.selectMany([source, ...same]);
+      return status(`${same.length} element${same.length === 1 ? ' now has' : 's now have'} the type of ${store.label(source)}.`);
+    }
     if (action === 'select-similar') return selectSimilar();
     if (action === 'create-similar') return createSimilar();
     if (action === 'copy') store.duplicateSelection();
@@ -1019,6 +1054,9 @@ sunOn.addEventListener('change', () => {
 });
 sunHour.addEventListener('input', applySun);
 
+$('mirror-copy').addEventListener('change', (e) => (modifyTool.copy = (e.target as HTMLInputElement).checked));
+$('radial-count').addEventListener('change', (e) => (modifyTool.count = Math.min(72, Math.max(2, Math.round(Number((e.target as HTMLInputElement).value) || 2)))));
+$('radial-angle').addEventListener('change', (e) => (modifyTool.degrees = Number((e.target as HTMLInputElement).value) || 360));
 $('plan-fit').addEventListener('click', () => plan.fit());
 $('fit-all').addEventListener('click', () => {
   plan.fit();
@@ -1826,6 +1864,7 @@ function columnProps(column: Column): HTMLElement[] {
     mmField('Width', column.width, 50, (v) => edit((c) => (c.width = v))),
     mmField('Depth', column.depth, 50, (v) => edit((c) => (c.depth = v))),
     mmField('Height', column.height, 100, (v) => edit((c) => (c.height = v))),
+    numField('Rotation (°)', column.rotation ?? 0, -360, 360, (v) => edit((c) => (c.rotation = v))),
     deleteButton('Delete column'),
   ];
 }

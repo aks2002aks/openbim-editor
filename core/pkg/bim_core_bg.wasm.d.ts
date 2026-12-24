@@ -35,6 +35,7 @@ export const editor_addWallFoundations: (a: number, b: number, c: number, d: num
 export const editor_alignWalls: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_anchor: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_array: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+export const editor_arrayRadial: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
 export const editor_bounds: (a: number, b: number, c: number, d: number) => void;
 export const editor_buildFromMass: (a: number, b: number, c: number, d: number, e: number) => number;
 export const editor_canRedo: (a: number) => number;
@@ -62,6 +63,7 @@ export const editor_label: (a: number, b: number, c: number, d: number, e: numbe
 export const editor_load: (a: number, b: number, c: number, d: number) => void;
 export const editor_material: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_materialUses: (a: number, b: number, c: number, d: number) => void;
+export const editor_mirrorAbout: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
 export const editor_new: (a: number, b: number) => number;
 export const editor_offset: (a: number, b: number, c: number, d: number, e: number) => void;
 export const editor_paint: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
@@ -84,6 +86,8 @@ export const editor_putType: (a: number, b: number, c: number, d: number) => voi
 export const editor_redo: (a: number) => number;
 export const editor_reset: (a: number) => void;
 export const editor_roomBoundaryAt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+export const editor_rotateBy: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
+export const editor_scaleBy: (a: number, b: number, c: number, d: number, e: number) => void;
 export const editor_scene: (a: number) => number;
 export const editor_setData: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
 export const editor_setName: (a: number, b: number, c: number) => void;

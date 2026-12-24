@@ -100,7 +100,7 @@ export type PlanItem =
   | { t: 'ramp'; id: string; ax: number; ay: number; bx: number; by: number; width: number }
   | { t: 'railing'; id: string; ax: number; ay: number; bx: number; by: number }
   | { t: 'component'; id: string; x: number; y: number; rotation: number; width: number; depth: number; label: string }
-  | { t: 'column'; id: string; x: number; y: number; width: number; depth: number }
+  | { t: 'column'; id: string; x: number; y: number; width: number; depth: number; rotation: number }
   | { t: 'member'; id: string; role: 'beam' | 'strip' | 'duct' | 'pipe' | 'tray' | 'conduit'; ax: number; ay: number; bx: number; by: number; width: number }
   | { t: 'footing'; id: string; x: number; y: number; width: number; depth: number }
   | { t: 'section'; id: string; ax: number; ay: number; bx: number; by: number; name: string }

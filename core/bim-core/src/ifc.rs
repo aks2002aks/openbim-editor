@@ -371,7 +371,8 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
         }
 
         for (i, column) in project.columns.iter().filter(|c| c.level_id == level.id).enumerate() {
-            let frame = w.axis(column.x, -column.y, 0.0, 1.0, 0.0);
+            let turn = column.rotation.to_radians();
+            let frame = w.axis(column.x, -column.y, 0.0, turn.cos(), -turn.sin());
             let column_placement = w.placement(Some(&storey_placement), &frame);
             let profile = w.rectangle(0.0, 0.0, column.width, column.depth);
             let solid = w.extrude(&profile, column.height, None);
