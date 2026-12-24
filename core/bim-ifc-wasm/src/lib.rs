@@ -262,7 +262,7 @@ mod tests {
     #[test]
     fn an_export_comes_back_as_the_elements_it_was_made_from() {
         let made: serde_json::Value = serde_json::from_str(&import_ifc(&sample(), "Back").unwrap()).unwrap();
-        assert_eq!(made["made"], serde_json::json!({ "levels": 1, "walls": 4, "doors": 1, "windows": 0, "slabs": 1, "shafts": 0, "roofs": 0, "stairs": 0, "beams": 0, "columns": 0, "wallTypes": 1, "names": 6 }));
+        assert_eq!(made["made"], serde_json::json!({ "levels": 1, "walls": 4, "doors": 1, "windows": 0, "slabs": 1, "shafts": 0, "roofs": 0, "stairs": 0, "ramps": 0, "railings": 0, "footings": 0, "beams": 0, "columns": 0, "wallTypes": 1, "names": 6 }));
         // It is a sound project, and the editor reads it.
         let project = bim_core::parse::parse_project(&made["project"].to_string()).unwrap();
         assert_eq!((project.walls.len(), project.openings.len(), project.slabs.len()), (4, 1, 1));
@@ -430,6 +430,27 @@ mod tests {
             let (volume, top) = volume_and_top(&shape);
             assert!(volume < solid * 0.5 && volume > solid * 0.05 && (top - 3.0).abs() < 1e-3, "{section}: {volume} {top}");
         }
+    }
+
+    #[test]
+    fn ramps_railings_and_pad_footings_come_back_too() {
+        let source = bim_core::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"g","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"a","levelId":"g","ax":0,"ay":0,"bx":6,"by":0,"thickness":0.2,"height":3}],
+            "ramps":[{"id":"r","levelId":"g","ax":0,"ay":4,"bx":6,"by":4,"width":1.2,"rise":0.5}],
+            "railings":[{"id":"h","levelId":"g","ax":0,"ay":8,"bx":3,"by":8,"height":1}],
+            "footings":[{"id":"f","levelId":"g","x":10,"y":2,"width":1.2,"depth":1.0,"thickness":0.4}]}"#,
+        )
+        .unwrap();
+        let made: serde_json::Value = serde_json::from_str(&import_ifc(&bim_core::ifc::to_ifc(&source, "2026-01-01T00:00:00", 1), "Back").unwrap()).unwrap();
+        assert_eq!(made["left"], serde_json::json!({}), "{}", made["made"]);
+        let back = bim_core::parse::parse_project(&made["project"].to_string()).unwrap();
+        let ramp = &back.ramps[0];
+        assert!((ramp.ax - 0.0).abs() < 0.01 && (ramp.bx - 6.0).abs() < 0.01 && (ramp.width - 1.2).abs() < 0.01 && (ramp.rise - 0.5).abs() < 0.01, "{ramp:?}");
+        let rail = &back.railings[0];
+        assert!(((rail.bx - rail.ax).abs() - 3.0).abs() < 0.06 && (rail.height - 1.0).abs() < 0.01, "{rail:?}");
+        let pad = &back.footings[0];
+        assert!((pad.x - 10.0).abs() < 0.01 && (pad.width - 1.2).abs() < 0.01 && (pad.thickness - 0.4).abs() < 0.01, "{pad:?}");
     }
 
     #[test]

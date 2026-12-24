@@ -284,6 +284,11 @@ fn fit_roof(points: &[P3]) -> Option<RoofFit> {
 
 /// A straight flight of stairs from its shape: the line up its middle from its foot to its head, and its width.
 fn fit_stair(points: &[P3]) -> Option<((f64, f64), (f64, f64), f64, f64)> {
+    fit_climb(points, 0.1)
+}
+
+/// The same for anything that climbs along a line, given the least slope that counts: a ramp is far shallower than a stair.
+fn fit_climb(points: &[P3], least: f64) -> Option<((f64, f64), (f64, f64), f64, f64)> {
     // The way it climbs is the way its height grows across the plan, by least squares.
     let n = points.len() as f64;
     let mean = |k: usize| points.iter().map(|p| p[k]).sum::<f64>() / n;
@@ -300,7 +305,7 @@ fn fit_stair(points: &[P3]) -> Option<((f64, f64), (f64, f64), f64, f64)> {
     let det = xx * yy - xy * xy;
     let (gx, gy) = if det.abs() > 1e-9 { ((xz * yy - yz * xy) / det, (yz * xx - xz * xy) / det) } else if xx > yy { (xz / xx.max(1e-9), 0.0) } else { (0.0, yz / yy.max(1e-9)) };
     let steep = gx.hypot(gy);
-    if steep < 0.1 {
+    if steep < least {
         return None;
     }
     let (mut dx, mut dy) = (gx / steep, gy / steep);
@@ -567,6 +572,43 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
         name(&id, e);
         stairs.push(serde_json::json!({ "id": id, "levelId": level_id(under(foot)), "ax": round(a.0), "ay": round(a.1), "bx": round(b.0), "by": round(b.1), "width": round(width) }));
     }
+    // A ramp is measured like a stair: the way it climbs, its width, and how high it goes.
+    let mut ramps: Vec<serde_json::Value> = vec![];
+    for e in elements.iter().filter(|e| matches!(e.kind.as_str(), "IFCRAMP" | "IFCRAMPFLIGHT")) {
+        let (z0, z1) = range(e.points.iter().map(|p| p[2]));
+        let Some((a, b, width, foot)) = fit_climb(&e.points, 0.01).filter(|_| z1 - z0 > 0.02) else {
+            leave(&e.kind);
+            continue;
+        };
+        let id = format!("ifc-ramp-{}", ramps.len() + 1);
+        name(&id, e);
+        ramps.push(serde_json::json!({ "id": id, "levelId": level_id(under(foot)), "ax": round(a.0), "ay": round(a.1), "bx": round(b.0), "by": round(b.1), "width": round(width), "rise": round(z1 - z0) }));
+    }
+    // A railing is a line and a height; a pad footing a box under the floor.
+    let mut railings: Vec<serde_json::Value> = vec![];
+    for e in elements.iter().filter(|e| e.kind == "IFCRAILING") {
+        let Some(rail) = fit_wall(&e.points).filter(|r| r.thickness <= 0.4 && r.height <= 2.0) else {
+            leave(&e.kind);
+            continue;
+        };
+        let id = format!("ifc-railing-{}", railings.len() + 1);
+        name(&id, e);
+        railings.push(serde_json::json!({ "id": id, "levelId": level_id(under(rail.base)), "ax": round(rail.a.0), "ay": round(rail.a.1), "bx": round(rail.b.0), "by": round(rail.b.1), "height": round(rail.height) }));
+    }
+    let mut footings: Vec<serde_json::Value> = vec![];
+    for e in elements.iter().filter(|e| e.kind == "IFCFOOTING") {
+        let (x0, x1) = range(e.points.iter().map(|p| p[0]));
+        let (y0, y1) = range(e.points.iter().map(|p| p[1]));
+        let (z0, z1) = range(e.points.iter().map(|p| p[2]));
+        // A pad is about as long as it is wide; a strip under a wall is left for now.
+        if x1 - x0 < 0.05 || y1 - y0 < 0.05 || z1 - z0 < 0.05 || (x1 - x0).max(y1 - y0) > 4.0 * (x1 - x0).min(y1 - y0) {
+            leave(&e.kind);
+            continue;
+        }
+        let id = format!("ifc-footing-{}", footings.len() + 1);
+        name(&id, e);
+        footings.push(serde_json::json!({ "id": id, "levelId": level_id(level_of(z1)), "x": round((x0 + x1) / 2.0), "y": round((y0 + y1) / 2.0), "width": round(x1 - x0), "depth": round(y1 - y0), "thickness": round(z1 - z0) }));
+    }
     let mut members: Vec<serde_json::Value> = vec![];
     for e in elements.iter().filter(|e| e.kind == "IFCBEAM") {
         // A beam is measured like a wall: its line along the middle of its body, its width across and its depth.
@@ -599,7 +641,7 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
         }));
     }
     for e in elements {
-        if !matches!(e.kind.as_str(), "IFCWALL" | "IFCWALLSTANDARDCASE" | "IFCSLAB" | "IFCDOOR" | "IFCWINDOW" | "IFCCOLUMN" | "IFCROOF" | "IFCSTAIR" | "IFCSTAIRFLIGHT" | "IFCBEAM") {
+        if !matches!(e.kind.as_str(), "IFCWALL" | "IFCWALLSTANDARDCASE" | "IFCSLAB" | "IFCDOOR" | "IFCWINDOW" | "IFCCOLUMN" | "IFCROOF" | "IFCSTAIR" | "IFCSTAIRFLIGHT" | "IFCBEAM" | "IFCRAMP" | "IFCRAMPFLIGHT" | "IFCRAILING" | "IFCFOOTING") {
             leave(&e.kind);
         }
     }
@@ -609,7 +651,7 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
         .collect();
     let mut project = serde_json::json!({
         "version": 1, "name": project_name, "levels": level_json, "walls": wall_json, "openings": openings, "slabs": slab_json,
-        "columns": columns, "stairs": stairs, "members": members, "shafts": shafts, "types": types,
+        "columns": columns, "stairs": stairs, "ramps": ramps, "railings": railings, "footings": footings, "members": members, "shafts": shafts, "types": types,
     });
     if !names.is_empty() {
         project["parameters"] = serde_json::json!([{ "id": "ifc-name", "name": "IFC name", "category": "all", "kind": "text" }]);
@@ -617,7 +659,7 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
     }
     serde_json::json!({
         "project": project,
-        "made": { "levels": levels.len(), "walls": walls.len(), "doors": doors, "windows": windows, "slabs": slabs.len(), "shafts": shafts.len(), "roofs": roofs, "stairs": stairs.len(), "beams": members.len(), "columns": columns.len(), "wallTypes": types.len(), "names": names.len() },
+        "made": { "levels": levels.len(), "walls": walls.len(), "doors": doors, "windows": windows, "slabs": slabs.len(), "shafts": shafts.len(), "roofs": roofs, "stairs": stairs.len(), "ramps": ramps.len(), "railings": railings.len(), "footings": footings.len(), "beams": members.len(), "columns": columns.len(), "wallTypes": types.len(), "names": names.len() },
         "left": left,
     })
     .to_string()

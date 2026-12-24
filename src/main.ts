@@ -1988,7 +1988,7 @@ async function importIfcFile(bytes: Uint8Array, fileName: string): Promise<strin
   plan.fit();
   view3d.fit();
   const count = (n: number, one: string, many = `${one}s`) => (n ? `${n} ${n === 1 ? one : many}` : '');
-  const got = [count(made.walls, 'wall'), count(made.slabs, 'floor slab'), count(made.roofs, 'roof'), count(made.doors, 'door'), count(made.windows, 'window'), count(made.columns, 'column'), count(made.stairs, 'stair'), count(made.beams, 'beam')].filter(Boolean).join(', ');
+  const got = [count(made.walls, 'wall'), count(made.slabs, 'floor slab'), count(made.roofs, 'roof'), count(made.doors, 'door'), count(made.windows, 'window'), count(made.columns, 'column'), count(made.stairs, 'stair'), count(made.ramps, 'ramp'), count(made.railings, 'railing'), count(made.footings, 'footing'), count(made.beams, 'beam')].filter(Boolean).join(', ');
   const left = Object.entries(result.left);
   const missed = left.reduce((sum, [, n]) => sum + n, 0);
   const kinds = left.slice(0, 4).map(([kind, n]) => `${n} ${kind.replace(/^IFC/, '').toLowerCase()}`).join(', ');
