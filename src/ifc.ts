@@ -6,7 +6,8 @@
  * Lengths are metres.
  */
 
-import { Project, stairSteps, wallLength } from './model';
+import { componentParts, FAMILIES } from './library';
+import { Project, stairSteps, wallCentre, wallLength, wallType } from './model';
 import { roofTriangles } from './roof';
 
 const GUID_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$';
@@ -118,15 +119,16 @@ export function toIfc(project: Project): string {
     walls.forEach((wall, wallIndex) => {
       const length = wallLength(wall);
       const t = wall.thickness;
+      const centre = wallCentre(wall);
       // The wall's frame: x along it from its start, y to its left, z up.
       const wallPlacement = placement(
         storeyPlacement,
-        axis(wall.ax, -wall.ay, 0, (wall.bx - wall.ax) / length, -(wall.by - wall.ay) / length),
+        axis(centre.ax, -centre.ay, wall.baseOffset ?? 0, (wall.bx - wall.ax) / length, -(wall.by - wall.ay) / length),
       );
       // Half a thickness longer at each end, so that walls meeting at a corner close it.
       const wallShape = shape(extrude(rectangle(length / 2, 0, length + t, t), wall.height), 'SweptSolid');
       const wallRef = add(
-        `IFCWALL('${guid()}',$,${str(`Wall ${wallIndex + 1}`)},$,$,${wallPlacement},${wallShape},$,.NOTDEFINED.)`,
+        `IFCWALL('${guid()}',$,${str(`Wall ${wallIndex + 1}`)},$,${str(wallType(project, wall).name)},${wallPlacement},${wallShape},$,.NOTDEFINED.)`,
       );
       contained.push(wallRef);
 
@@ -271,6 +273,26 @@ export function toIfc(project: Project): string {
           add(
             `IFCRAMP('${guid()}',$,${str(`Ramp ${i + 1}`)},$,$,${rampPlacement},` +
               `${shape(solid, 'SweptSolid')},$,.STRAIGHT_RUN_RAMP.)`,
+          ),
+        );
+      });
+
+    project.components
+      .filter((c) => c.levelId === level.id)
+      .forEach((c, i) => {
+        const family = FAMILIES.find((f) => f.id === c.family);
+        const turn = (c.rotation * Math.PI) / 180;
+        // Its own frame: x across its width, y toward its back (plan y is flipped), z up.
+        const componentPlacement = placement(storeyPlacement, axis(c.x, -c.y, 0, Math.cos(turn), -Math.sin(turn)));
+        const boxes = componentParts(c.family, c.width, c.depth, c.height).map((part) =>
+          add(
+            `IFCEXTRUDEDAREASOLID(${rectangle(part.x, -part.z, part.sx, part.sz)},${axis(0, 0, part.y - part.sy / 2)},${up},${num(part.sy)})`,
+          ),
+        );
+        contained.push(
+          add(
+            `IFCFURNISHINGELEMENT('${guid()}',$,${str(`${family?.name ?? 'Component'} ${i + 1}`)},$,${str(family?.category ?? '')},` +
+              `${componentPlacement},${shape(boxes.join(','), 'SweptSolid')},$)`,
           ),
         );
       });

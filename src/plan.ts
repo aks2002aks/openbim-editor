@@ -1,7 +1,12 @@
 /** The 2D plan view: draws the active level and handles the drawing and select tools. */
 
+import { FAMILIES, Pattern } from './library';
 import {
+  centred,
   clampOffset,
+  Component,
+  elementMaterial,
+  paint,
   Dimension,
   elementAnchor,
   elementLabel,
@@ -31,7 +36,9 @@ type LineTool = 'wall' | 'stair' | 'grid' | 'dimension' | 'railing' | 'ramp';
 type WallTool = 'split' | 'trim' | 'align';
 /** Tools that draw a closed boundary. */
 type AreaTool = SlabKind | 'room';
-export type Tool = 'select' | LineTool | OpeningKind | AreaTool | WallTool | 'column' | 'text' | 'tag';
+export type Tool =
+  | 'select' | LineTool | OpeningKind | AreaTool | WallTool
+  | 'column' | 'text' | 'tag' | 'component' | 'paint';
 
 const isLine = (tool: Tool): tool is LineTool =>
   tool === 'wall' || tool === 'stair' || tool === 'grid' || tool === 'dimension' || tool === 'railing' || tool === 'ramp';
@@ -121,6 +128,11 @@ export class PlanView {
   private first: { wallId: string; at: Point } | null = null;
   /** Set while drawing onto a sheet instead of the screen: its size in pixels. */
   private paper: { w: number; h: number } | null = null;
+  /** How a floor, roof, ceiling or room boundary is sketched: corner by corner, or as a rectangle from two corners. */
+  areaShape: 'line' | 'rect' = 'line';
+  /** The material the Paint tool applies. */
+  paintMaterial = '';
+  private patterns = new Map<string, CanvasPattern | null>();
   /** Called with something the user should be told, such as why a tool did nothing. */
   onMessage: (text: string, isError?: boolean) => void = () => {};
   onToolChange: () => void = () => {};
@@ -173,7 +185,7 @@ export class PlanView {
     for (const s of [...project.slabs, ...project.rooms]) {
       if (s.levelId === activeLevelId) for (const q of s.points) add(q.x, q.y);
     }
-    for (const c of [...project.columns, ...project.texts, ...project.tags]) {
+    for (const c of [...project.columns, ...project.components, ...project.texts, ...project.tags]) {
       if (c.levelId === activeLevelId) add(c.x, c.y);
     }
     const lines = [project.walls, project.stairs, project.railings, project.ramps, project.dimensions].flat();
@@ -297,6 +309,11 @@ export class PlanView {
     };
   }
 
+  /** The level's walls as they are drawn: each on the centre of its body, wherever its location line is. */
+  private drawnWalls(): Wall[] {
+    return this.levelWalls().map(centred);
+  }
+
   private levelWalls(): Wall[] {
     return this.store.project.walls.filter((w) => w.levelId === this.store.activeLevelId);
   }
@@ -402,6 +419,15 @@ export class PlanView {
       this.store.addColumn(p.x, p.y);
     } else if (isWallTool(tool)) {
       this.wallTool(tool, world);
+    } else if (tool === 'component') {
+      const p = this.snap(world, true, null);
+      this.store.addComponent(p.x, p.y);
+    } else if (tool === 'paint') {
+      const target = this.hit(world, false);
+      let painted = false;
+      if (target) this.store.edit((p) => (painted = paint(p, target, this.paintMaterial)));
+      if (target && !painted) this.store.undo();
+      if (!painted) this.onMessage('Click a wall, floor, roof, ceiling, column, stair, ramp, railing or component to paint it.', true);
     } else if (tool === 'text') {
       const id = this.store.addText(world.x, world.y);
       this.setTool('select');
@@ -412,6 +438,16 @@ export class PlanView {
       const target = this.hit(world, false);
       const taggable = target && target.kind !== 'tag' && target.kind !== 'text' && target.kind !== 'dimension';
       if (taggable) this.store.addTag(target, world.x + 28 / this.scale, world.y - 28 / this.scale);
+    } else if (this.areaShape === 'rect') {
+      // Two opposite corners make the boundary.
+      const p = this.snap(world, true, null);
+      this.cursor = p;
+      const a = this.poly[0];
+      if (!a) this.poly = [p];
+      else if (Math.abs(p.x - a.x) > 0.01 && Math.abs(p.y - a.y) > 0.01) {
+        this.poly = [a, { x: p.x, y: a.y }, p, { x: a.x, y: p.y }];
+        this.closePoly();
+      }
     } else {
       const p = this.polySnap(world, e.altKey);
       this.cursor = p;
@@ -441,8 +477,9 @@ export class PlanView {
       this.ghost = this.host(world, tool);
       this.cursor = world;
     } else if (isLine(tool)) this.cursor = this.snap(world, e.altKey);
-    else if (tool === 'column') this.cursor = this.snap(world, true, null);
-    else if (tool === 'text' || tool === 'tag' || isWallTool(tool)) this.cursor = world;
+    else if (tool === 'column' || tool === 'component') this.cursor = this.snap(world, true, null);
+    else if (isArea(tool) && this.areaShape === 'rect') this.cursor = this.snap(world, true, null);
+    else if (tool === 'text' || tool === 'tag' || tool === 'paint' || isWallTool(tool)) this.cursor = world;
     else this.cursor = this.polySnap(world, e.altKey);
     this.onCursor(this.cursor.x, this.cursor.y);
     this.draw();
@@ -585,13 +622,13 @@ export class PlanView {
         const length = wallLength(wall) || 1;
         const along = ((world.x - wall.ax) * (wall.bx - wall.ax) + (world.y - wall.ay) * (wall.by - wall.ay)) / length;
         o.offset = clampOffset(wall, e.altKey ? along : Math.round(along / 0.05) * 0.05, o.width);
-      } else if (sel.kind === 'column' || sel.kind === 'text' || sel.kind === 'tag') {
+      } else if (sel.kind === 'column' || sel.kind === 'text' || sel.kind === 'tag' || sel.kind === 'component') {
         const find = (q: Project): (Point & { id: string }) | undefined =>
-          (sel.kind === 'column' ? q.columns : sel.kind === 'text' ? q.texts : q.tags).find((x) => x.id === sel.id);
+          (sel.kind === 'column' ? q.columns : sel.kind === 'component' ? q.components : sel.kind === 'text' ? q.texts : q.tags).find((x) => x.id === sel.id);
         const c = find(p);
         const was = find(base);
         // Annotations move freely; a column keeps to the grid.
-        const free = sel.kind !== 'column';
+        const free = sel.kind === 'text' || sel.kind === 'tag';
         if (c && was) {
           c.x = was.x + (free ? world.x - drag.from.x : dx);
           c.y = was.y + (free ? world.y - drag.from.y : dy);
@@ -648,6 +685,7 @@ export class PlanView {
       ...p.openings.filter((o) => walls.has(o.wallId)).map((o) => ({ kind: 'opening' as const, id: o.id })),
       ...here('slab', p.slabs),
       ...here('column', p.columns),
+      ...here('component', p.components),
       ...here('stair', p.stairs),
       ...here('room', p.rooms),
       ...here('railing', p.railings),
@@ -665,7 +703,7 @@ export class PlanView {
   private wallAt(p: Point): Wall | null {
     let best: Wall | null = null;
     let bestDist = Infinity;
-    for (const w of this.levelWalls()) {
+    for (const w of this.drawnWalls()) {
       const d = toSegment(p, w.ax, w.ay, w.bx, w.by);
       if (d < Math.max(w.thickness / 2, 8 / this.scale) && d < bestDist) {
         best = w;
@@ -767,7 +805,7 @@ export class PlanView {
   private host(p: Point, kind: OpeningKind): { wall: Wall; offset: number } | null {
     let best: { wall: Wall; offset: number } | null = null;
     let bestDist = Math.max(0.4, 24 / this.scale);
-    for (const wall of this.levelWalls()) {
+    for (const wall of this.drawnWalls()) {
       const length = wallLength(wall);
       if (length < 0.05) continue;
       const ux = (wall.bx - wall.ax) / length;
@@ -787,7 +825,7 @@ export class PlanView {
   private hit(p: Point, cycle = true): Selection {
     const { project } = this.store;
     const near = 6 / this.scale;
-    const walls = new Map(this.levelWalls().map((w) => [w.id, w]));
+    const walls = new Map(this.drawnWalls().map((w) => [w.id, w]));
 
     // Annotations sit on top of the model, so they are picked first.
     for (const tag of this.onLevel(project.tags)) {
@@ -819,6 +857,15 @@ export class PlanView {
       const across = Math.abs(-(p.x - wall.ax) * uy + (p.y - wall.ay) * ux);
       if (Math.abs(along - o.offset) <= o.width / 2 && across <= Math.max(wall.thickness / 2, near)) {
         return { kind: 'opening', id: o.id };
+      }
+    }
+    for (const c of this.onLevel(project.components)) {
+      // The point in the component's own frame, undoing its rotation.
+      const turn = (-c.rotation * Math.PI) / 180;
+      const lx = (p.x - c.x) * Math.cos(turn) - (p.y - c.y) * Math.sin(turn);
+      const ly = (p.x - c.x) * Math.sin(turn) + (p.y - c.y) * Math.cos(turn);
+      if (Math.abs(lx) <= Math.max(c.width / 2, near) && Math.abs(ly) <= Math.max(c.depth / 2, near)) {
+        return { kind: 'component', id: c.id };
       }
     }
     for (const c of this.onLevel(project.columns)) {
@@ -909,12 +956,12 @@ export class PlanView {
       .sort((a, b) => b.elevation - a.elevation)[0];
     if (below) {
       for (const wall of project.walls) {
-        if (wall.levelId === below.id) this.wall(wall, css('--wall-below'));
+        if (wall.levelId === below.id) this.wall(centred(wall), css('--wall-below'), false);
       }
     }
-    const walls = new Map(this.levelWalls().map((x) => [x.id, x]));
+    const walls = new Map(this.drawnWalls().map((x) => [x.id, x]));
     for (const wall of walls.values()) {
-      this.wall(wall, css(selected.has(wall.id) ? '--accent' : '--wall'));
+      this.wall(wall, css(selected.has(wall.id) ? '--accent' : '--wall'), true);
     }
     for (const o of project.openings) {
       const wall = walls.get(o.wallId);
@@ -923,6 +970,7 @@ export class PlanView {
     for (const t of this.onLevel(project.stairs)) this.stair(t, level.height, selected.has(t.id));
     for (const r of this.onLevel(project.ramps)) this.ramp(r, selected.has(r.id));
     for (const r of this.onLevel(project.railings)) this.railing(r, selected.has(r.id));
+    for (const c of this.onLevel(project.components)) this.component(c, selected.has(c.id));
     for (const c of this.onLevel(project.columns)) this.column(c.x, c.y, c.width, c.depth, selected.has(c.id));
     for (const s of slabs) if (s.kind !== 'floor') this.area(s.points, s.kind, selected.has(s.id), true);
     for (const r of rooms) this.roomLabel(r.name, r.points);
@@ -990,17 +1038,76 @@ export class PlanView {
     ctx.stroke();
   }
 
-  private wall(wall: Wall, colour: string): void {
+  /** A cut pattern as a canvas fill, in a colour. Null for patterns drawn solid or empty. */
+  private pattern(kind: Pattern, colour: string): CanvasPattern | null {
+    const key = `${kind}:${colour}`;
+    if (this.patterns.has(key)) return this.patterns.get(key)!;
+    let made: CanvasPattern | null = null;
+    if (kind !== 'solid' && kind !== 'none') {
+      const tile = document.createElement('canvas');
+      tile.width = tile.height = 8;
+      const t = tile.getContext('2d')!;
+      t.strokeStyle = t.fillStyle = colour;
+      t.lineWidth = 1;
+      t.beginPath();
+      if (kind === 'diagonal' || kind === 'crosshatch') {
+        // Drawn past the tile's edges so the lines join from tile to tile.
+        t.moveTo(-2, 10);
+        t.lineTo(10, -2);
+        t.moveTo(-2, 2);
+        t.lineTo(2, -2);
+        t.moveTo(6, 10);
+        t.lineTo(10, 6);
+      }
+      if (kind === 'crosshatch') {
+        t.moveTo(-2, -2);
+        t.lineTo(10, 10);
+        t.moveTo(6, -2);
+        t.lineTo(10, 2);
+        t.moveTo(-2, 6);
+        t.lineTo(2, 10);
+      }
+      if (kind === 'horizontal') {
+        t.moveTo(0, 4.5);
+        t.lineTo(8, 4.5);
+      }
+      if (kind === 'vertical') {
+        t.moveTo(4.5, 0);
+        t.lineTo(4.5, 8);
+      }
+      t.stroke();
+      if (kind === 'dots') {
+        t.fillRect(1, 1, 1.5, 1.5);
+        t.fillRect(5, 5, 1.5, 1.5);
+      }
+      made = this.ctx.createPattern(tile, 'repeat');
+    }
+    this.patterns.set(key, made);
+    return made;
+  }
+
+  /** A wall in plan. With `hatched`, a wall wide enough on screen shows its material's cut pattern. */
+  private wall(wall: Wall, colour: string, hatched: boolean): void {
     const { ctx } = this;
     const [ax, ay] = this.toScreen(wall.ax, wall.ay);
     const [bx, by] = this.toScreen(wall.bx, wall.by);
-    ctx.strokeStyle = colour;
-    ctx.lineWidth = Math.max(2, wall.thickness * this.scale);
-    ctx.lineCap = 'square';
-    ctx.beginPath();
-    ctx.moveTo(ax, ay);
-    ctx.lineTo(bx, by);
-    ctx.stroke();
+    const width = Math.max(2, wall.thickness * this.scale);
+    const cut = hatched ? (elementMaterial(this.store.project, 'wall', wall)?.cutPattern ?? 'solid') : 'solid';
+    const stroke = (style: string | CanvasPattern, w: number) => {
+      ctx.strokeStyle = style;
+      ctx.lineWidth = w;
+      ctx.lineCap = 'square';
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+    };
+    stroke(colour, width);
+    if (cut === 'solid' || width < 7) return;
+    // An outline, cleared inside, then the pattern over the clearing.
+    stroke(css('--plan-bg'), width - 2.5);
+    const fill = this.pattern(cut, colour);
+    if (fill) stroke(fill, width - 2.5);
   }
 
   /** A filled floor or room, or the dashed outline of a roof or ceiling. */
@@ -1047,6 +1154,36 @@ export class PlanView {
     const d = Math.max(4, depth * this.scale);
     ctx.fillStyle = css(lit ? '--accent' : '--wall');
     ctx.fillRect(sx - w / 2, sy - d / 2, w, d);
+  }
+
+  /** A component: its outline in plan, its back edge drawn heavy to show which way it faces. */
+  private component(c: Component, lit: boolean): void {
+    const { ctx } = this;
+    const [x, y] = this.toScreen(c.x, c.y);
+    const w = c.width * this.scale;
+    const d = c.depth * this.scale;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate((c.rotation * Math.PI) / 180);
+    ctx.fillStyle = css('--component');
+    ctx.fillRect(-w / 2, -d / 2, w, d);
+    ctx.strokeStyle = css(lit ? '--accent' : '--wall');
+    ctx.lineWidth = lit ? 1.75 : 1;
+    ctx.strokeRect(-w / 2, -d / 2, w, d);
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'butt';
+    ctx.beginPath();
+    ctx.moveTo(-w / 2, -d / 2 + 1.5);
+    ctx.lineTo(w / 2, -d / 2 + 1.5);
+    ctx.stroke();
+    if (w > 46 && c.id) {
+      ctx.fillStyle = css(lit ? '--accent' : '--muted');
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(FAMILIES.find((f) => f.id === c.family)?.name.split(',')[0] ?? '', 0, 4);
+      ctx.textAlign = 'left';
+    }
+    ctx.restore();
   }
 
   /** A stair: its outline, a line per tread, and an arrow pointing up the flight. */
@@ -1296,8 +1433,16 @@ export class PlanView {
       return;
     }
     if (tool === 'column') return this.column(this.cursor.x, this.cursor.y, 0.3, 0.3, true);
-    if (tool === 'text' || tool === 'tag' || isWallTool(tool)) return;
-    if (isArea(tool) && this.poly.length) this.area([...this.poly, this.cursor], tool, true, false);
+    if (tool === 'text' || tool === 'tag' || tool === 'paint' || isWallTool(tool)) return;
+    if (tool === 'component') {
+      const f = FAMILIES.find((x) => x.id === this.store.family) ?? FAMILIES[0];
+      return this.component({ ...f, id: '', levelId: '', family: f.id, x: this.cursor.x, y: this.cursor.y, rotation: 0 }, true);
+    }
+    if (isArea(tool) && this.areaShape === 'rect' && this.poly.length === 1) {
+      const a = this.poly[0];
+      const c = this.cursor;
+      this.area([a, { x: c.x, y: a.y }, c, { x: a.x, y: c.y }], tool, true, true);
+    } else if (isArea(tool) && this.poly.length) this.area([...this.poly, this.cursor], tool, true, false);
 
     const end = isLine(tool) && this.start ? this.endPoint() : this.cursor;
     const [ex, ey] = this.toScreen(end.x, end.y);

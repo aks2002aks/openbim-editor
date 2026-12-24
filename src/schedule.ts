@@ -1,8 +1,11 @@
 /** Schedules: the model as tables of elements with their quantities. */
 
-import { elementLabel, polygonArea, Project, stairSteps, wallLength, wallType } from './model';
+import { FAMILIES } from './library';
+import { elementLabel, elementMaterial, polygonArea, Project, stairSteps, wallLength, wallType } from './model';
 
-export const SCHEDULES = ['Walls', 'Doors', 'Windows', 'Rooms', 'Columns', 'Floors, roofs and ceilings', 'Stairs'] as const;
+export const SCHEDULES = [
+  'Walls', 'Doors', 'Windows', 'Rooms', 'Columns', 'Floors, roofs and ceilings', 'Stairs', 'Components', 'Materials',
+] as const;
 export type ScheduleName = (typeof SCHEDULES)[number];
 
 export interface Schedule {
@@ -24,8 +27,8 @@ export function buildSchedule(p: Project, name: ScheduleName): Schedule {
   let summed: number[];
 
   if (name === 'Walls') {
-    columns = ['Name', 'Level', 'Type', 'Length (mm)', 'Thickness (mm)', 'Height (mm)', 'Net area (m²)', 'Volume (m³)'];
-    summed = [3, 6, 7];
+    columns = ['Name', 'Level', 'Type', 'Function', 'Structural usage', 'Length (mm)', 'Thickness (mm)', 'Height (mm)', 'Net area (m²)', 'Volume (m³)'];
+    summed = [5, 8, 9];
     rows = p.walls.map((w) => {
       const length = wallLength(w);
       // Net of the door and window openings.
@@ -33,7 +36,8 @@ export function buildSchedule(p: Project, name: ScheduleName): Schedule {
         .filter((o) => o.wallId === w.id)
         .reduce((sum, o) => sum + o.width * Math.min(o.height, w.height - o.sill), 0);
       const area = Math.max(0, length * w.height - openings);
-      return [label('wall', w.id), level(w.levelId), wallType(w).name, mm(length), mm(w.thickness), mm(w.height), round(area), round(area * w.thickness, 3)];
+      const type = wallType(p, w);
+      return [label('wall', w.id), level(w.levelId), type.name, type.function, w.structural ?? 'Non-bearing', mm(length), mm(w.thickness), mm(w.height), round(area), round(area * w.thickness, 3)];
     });
   } else if (name === 'Doors' || name === 'Windows') {
     const kind = name === 'Doors' ? 'door' : 'window';
@@ -59,6 +63,42 @@ export function buildSchedule(p: Project, name: ScheduleName): Schedule {
     columns = ['Name', 'Level', 'Width (mm)', 'Depth (mm)', 'Height (mm)', 'Volume (m³)'];
     summed = [5];
     rows = p.columns.map((c) => [label('column', c.id), level(c.levelId), mm(c.width), mm(c.depth), mm(c.height), round(c.width * c.depth * c.height, 3)]);
+  } else if (name === 'Components') {
+    columns = ['Name', 'Level', 'Family', 'Category', 'Material', 'Width (mm)', 'Depth (mm)', 'Height (mm)', 'Mark', 'Manufacturer', 'Model'];
+    summed = [];
+    rows = p.components.map((c) => {
+      const family = FAMILIES.find((f) => f.id === c.family);
+      return [
+        label('component', c.id), level(c.levelId), family?.name ?? c.family, family?.category ?? '',
+        elementMaterial(p, 'component', c)?.name ?? '', mm(c.width), mm(c.depth), mm(c.height), c.mark ?? '', c.manufacturer ?? '', c.model ?? '',
+      ];
+    });
+  } else if (name === 'Materials') {
+    // A take-off: the volume of each material in the walls and floors, layer by layer.
+    columns = ['Material', 'Category', 'Volume (m³)', 'Mass (kg)', 'Cost'];
+    summed = [2, 3, 4];
+    const volumes = new Map<string, number>();
+    const add = (materialId: string | undefined, volume: number) => {
+      if (materialId) volumes.set(materialId, (volumes.get(materialId) ?? 0) + volume);
+    };
+    for (const w of p.walls) {
+      const openings = p.openings
+        .filter((o) => o.wallId === w.id)
+        .reduce((sum, o) => sum + o.width * Math.min(o.height, w.height - o.sill), 0);
+      const area = Math.max(0, wallLength(w) * w.height - openings);
+      if (w.materialId) add(w.materialId, area * w.thickness);
+      else for (const l of wallType(p, w).layers) add(l.materialId, area * l.thickness);
+    }
+    for (const s of p.slabs) {
+      if (s.kind !== 'floor') continue;
+      const type = p.types.find((t) => t.id === s.type);
+      if (s.materialId || !type) add(s.materialId ?? 'concrete', polygonArea(s.points) * s.thickness);
+      else for (const l of type.layers) add(l.materialId, polygonArea(s.points) * l.thickness);
+    }
+    rows = [...volumes].map(([id, volume]) => {
+      const m = p.materials.find((x) => x.id === id);
+      return [m?.name ?? id, m?.category ?? '', round(volume, 3), Math.round(volume * (m?.density ?? 0)), round(volume * (m?.cost ?? 0))];
+    });
   } else if (name === 'Stairs') {
     columns = ['Name', 'Level', 'Width (mm)', 'Run (mm)', 'Risers', 'Riser (mm)', 'Going (mm)'];
     summed = [];

@@ -1,3 +1,5 @@
+import { AssemblyType, DEFAULT_MATERIALS, DEFAULT_TYPES, FAMILIES, Material, typeThickness } from './library';
+
 /** The project: plain data, metres throughout. Plan x runs right, y runs down the screen. */
 
 export interface Level {
@@ -18,20 +20,88 @@ export interface Wall {
   by: number;
   thickness: number;
   height: number;
-  /** A WALL_TYPES id; walls without one are the generic type. */
+  /** The id of a wall type in the project; walls without one are the first wall type. */
   type?: string;
+  /** A material that overrides the type's, as when a wall is painted. */
+  materialId?: string;
+  /** Which face the drawn line is: 0 the centreline, 1 the exterior face, 2 the interior face. */
+  location?: 0 | 1 | 2;
+  /** Height of the wall's base above its level. */
+  baseOffset?: number;
+  /** One of STRUCTURAL_USAGES. */
+  structural?: string;
 }
 
-/** The wall types on offer: each sets a thickness and the colour it is drawn in 3D. */
-export const WALL_TYPES = [
-  { id: 'generic230', name: 'Generic 230', thickness: 0.23, color: 0xd9d4cb },
-  { id: 'brick230', name: 'Brick 230', thickness: 0.23, color: 0xb5654a },
-  { id: 'brick115', name: 'Brick partition 115', thickness: 0.115, color: 0xc07a5e },
-  { id: 'concrete200', name: 'Concrete 200', thickness: 0.2, color: 0x9da3a8 },
-  { id: 'block150', name: 'Concrete block 150', thickness: 0.15, color: 0xbfc3c7 },
-  { id: 'timber100', name: 'Timber stud 100', thickness: 0.1, color: 0xc9a26b },
-] as const;
-export const wallType = (wall: Wall) => WALL_TYPES.find((t) => t.id === wall.type) ?? WALL_TYPES[0];
+/** A project's wall or floor type by id, or its first of that kind. */
+export function assemblyType(p: Project, kind: 'wall' | 'floor', id: string | undefined): AssemblyType {
+  const ofKind = p.types.filter((t) => t.kind === kind);
+  return ofKind.find((t) => t.id === id) ?? ofKind[0] ?? DEFAULT_TYPES.find((t) => t.kind === kind)!;
+}
+export const wallType = (p: Project, wall: Wall): AssemblyType => assemblyType(p, 'wall', wall.type);
+export const materialOf = (p: Project, id: string | undefined): Material | undefined =>
+  p.materials.find((m) => m.id === id);
+
+/**
+ * Where a wall's body runs: its drawn line moved half a thickness when that
+ * line is one of its faces. The exterior is to the left of the wall's direction.
+ */
+export function wallCentre(wall: Wall): { ax: number; ay: number; bx: number; by: number } {
+  const { ax, ay, bx, by } = wall;
+  if (!wall.location) return { ax, ay, bx, by };
+  const len = Math.hypot(bx - ax, by - ay) || 1;
+  const shift = (wall.location === 1 ? -1 : 1) * (wall.thickness / 2);
+  const nx = ((by - ay) / len) * shift;
+  const ny = (-(bx - ax) / len) * shift;
+  return { ax: ax + nx, ay: ay + ny, bx: bx + nx, by: by + ny };
+}
+/** A wall as drawn: the same wall with its ends on the centre of its body. */
+export const centred = (wall: Wall): Wall => ({ ...wall, ...wallCentre(wall) });
+
+/** The material an element shows: its own if it has one, else its type's outermost layer. */
+export function elementMaterial(
+  p: Project,
+  kind: SelectionKind,
+  item: { materialId?: string; type?: string; kind?: string; family?: string },
+): Material | undefined {
+  if (item.materialId) return materialOf(p, item.materialId);
+  if (kind === 'wall') return materialOf(p, assemblyType(p, 'wall', item.type).layers[0]?.materialId);
+  if (kind === 'slab' && item.kind === 'floor' && item.type) {
+    return materialOf(p, assemblyType(p, 'floor', item.type).layers[0]?.materialId);
+  }
+  if (kind === 'component') return materialOf(p, FAMILIES.find((f) => f.id === item.family)?.materialId);
+  return undefined;
+}
+
+/** Give every wall and floor of a type the thickness of its layers, after they change. */
+export function syncTypeThickness(p: Project, typeId: string): void {
+  const type = p.types.find((t) => t.id === typeId);
+  if (!type) return;
+  const thickness = typeThickness(type);
+  if (type.kind === 'wall') {
+    const first = p.types.find((t) => t.kind === 'wall')?.id;
+    for (const w of p.walls) if ((w.type ?? first) === typeId) w.thickness = thickness;
+  } else for (const s of p.slabs) if (s.kind === 'floor' && s.type === typeId) s.thickness = thickness;
+}
+
+/** A placed component: a piece of furniture, casework or a fixture, from a family. */
+export interface Component {
+  id: string;
+  levelId: string;
+  /** A FAMILIES id. */
+  family: string;
+  x: number;
+  y: number;
+  /** Degrees, clockwise as seen in plan. */
+  rotation: number;
+  width: number;
+  depth: number;
+  height: number;
+  materialId?: string;
+  mark?: string;
+  manufacturer?: string;
+  model?: string;
+  url?: string;
+}
 
 export type OpeningKind = 'door' | 'window';
 
@@ -73,6 +143,9 @@ export interface Slab {
   pitch: number;
   /** Ceilings only: height of the underside above the level. */
   height?: number;
+  /** Floors only: the id of a floor type in the project. */
+  type?: string;
+  materialId?: string;
 }
 
 /** A rectangular column, centred on a point. */
@@ -84,6 +157,7 @@ export interface Column {
   width: number;
   depth: number;
   height: number;
+  materialId?: string;
 }
 
 /** A straight stair from its start up to its end, rising one level height. */
@@ -95,6 +169,7 @@ export interface Stair {
   bx: number;
   by: number;
   width: number;
+  materialId?: string;
 }
 
 /** A named room, drawn as a boundary. */
@@ -124,6 +199,7 @@ export interface Railing {
   bx: number;
   by: number;
   height: number;
+  materialId?: string;
 }
 
 /** A straight ramp from its foot up to its top, climbing `rise` metres. */
@@ -136,6 +212,7 @@ export interface Ramp {
   by: number;
   width: number;
   rise: number;
+  materialId?: string;
 }
 
 /** A dimension between two points, its line drawn `offset` metres to one side. */
@@ -190,11 +267,15 @@ export interface Project {
   tags: Tag[];
   railings: Railing[];
   ramps: Ramp[];
+  components: Component[];
+  /** The project's own materials and wall and floor types, seeded from the library. */
+  materials: Material[];
+  types: AssemblyType[];
 }
 
 export type SelectionKind =
   | 'wall' | 'opening' | 'slab' | 'column' | 'stair' | 'room' | 'grid'
-  | 'dimension' | 'text' | 'tag' | 'railing' | 'ramp';
+  | 'dimension' | 'text' | 'tag' | 'railing' | 'ramp' | 'component';
 export type Selection = { kind: SelectionKind; id: string } | null;
 
 /** Where each kind of element is kept in the project. */
@@ -211,6 +292,7 @@ const LISTS = {
   tag: 'tags',
   railing: 'railings',
   ramp: 'ramps',
+  component: 'components',
 } as const satisfies Record<SelectionKind, keyof Project>;
 
 /** Area of a boundary in square metres. */
@@ -258,6 +340,9 @@ export function emptyProject(): Project {
     tags: [],
     railings: [],
     ramps: [],
+    components: [],
+    materials: structuredClone(DEFAULT_MATERIALS),
+    types: structuredClone(DEFAULT_TYPES),
   };
 }
 
@@ -305,8 +390,11 @@ export function parseProject(data: unknown): Project {
       s.points.every((q) => q && num(q.x) && num(q.y));
     if (!ok) throw new Error('The project has a damaged floor or roof.');
   }
+  // Projects saved before materials and types existed get the library's.
+  if (!Array.isArray(p.materials) || !p.materials.length) p.materials = structuredClone(DEFAULT_MATERIALS);
+  if (!Array.isArray(p.types) || !p.types.some((t) => t.kind === 'wall')) p.types = structuredClone(DEFAULT_TYPES);
   // Projects saved before these existed have none.
-  for (const key of ['columns', 'stairs', 'rooms', 'grids', 'dimensions', 'texts', 'tags', 'railings', 'ramps'] as const) {
+  for (const key of ['columns', 'stairs', 'rooms', 'grids', 'dimensions', 'texts', 'tags', 'railings', 'ramps', 'components'] as const) {
     if (p[key] === undefined) (p[key] as unknown[]) = [];
     if (!Array.isArray(p[key])) throw new Error(`The project has damaged ${key}.`);
   }
@@ -323,7 +411,10 @@ export function parseProject(data: unknown): Project {
     p.texts.every((t) => onLevel(t) && typeof t.text === 'string' && [t.x, t.y, t.size].every(num)) &&
     p.tags.every((t) => onLevel(t) && typeof t.target?.id === 'string' && [t.x, t.y].every(num)) &&
     p.railings.every((r) => onLevel(r) && [r.ax, r.ay, r.bx, r.by, r.height].every(num)) &&
-    p.ramps.every((r) => onLevel(r) && [r.ax, r.ay, r.bx, r.by, r.width, r.rise].every(num));
+    p.ramps.every((r) => onLevel(r) && [r.ax, r.ay, r.bx, r.by, r.width, r.rise].every(num)) &&
+    p.components.every((c) => onLevel(c) && [c.x, c.y, c.rotation, c.width, c.depth, c.height].every(num)) &&
+    p.materials.every((m) => typeof m.id === 'string' && typeof m.name === 'string' && num(m.color)) &&
+    p.types.every((t) => typeof t.id === 'string' && Array.isArray(t.layers) && t.layers.every((l) => num(l.thickness)));
   if (!fine) throw new Error('The project has a damaged column, stair, room, grid or annotation.');
   return p;
 }
@@ -398,7 +489,7 @@ export function transformElement(
 ): void {
   if (sel.kind === 'opening') return;
   const item = (p[LISTS[sel.kind]] as { id: string }[]).find((x) => x.id === sel.id) as
-    | { points?: Point[]; ax?: number; ay?: number; bx?: number; by?: number; x?: number; y?: number; width?: number; depth?: number }
+    | { points?: Point[]; ax?: number; ay?: number; bx?: number; by?: number; x?: number; y?: number; width?: number; depth?: number; rotation?: number }
     | undefined;
   if (!item) return;
   if (item.points) item.points = item.points.map(f);
@@ -409,6 +500,7 @@ export function transformElement(
   } else if (item.x !== undefined) {
     Object.assign(item, f({ x: item.x, y: item.y! }));
     if (quarterTurn && sel.kind === 'column') Object.assign(item, { width: item.depth, depth: item.width });
+    if (quarterTurn && sel.kind === 'component') item.rotation = ((item.rotation ?? 0) + 90) % 360;
   }
 }
 
@@ -468,6 +560,15 @@ export function splitWall(p: Project, wallId: string, distance: number): Wall | 
     } else o.offset = clampOffset(wall, o.offset, o.width);
   }
   return second;
+}
+
+/** Give an element a material, if its kind can take one. */
+export function paint(p: Project, sel: NonNullable<Selection>, materialId: string): boolean {
+  const paintable: SelectionKind[] = ['wall', 'slab', 'column', 'stair', 'ramp', 'railing', 'component'];
+  const item = findElement(p, sel) as { materialId?: string } | undefined;
+  if (!item || !paintable.includes(sel.kind)) return false;
+  item.materialId = materialId;
+  return true;
 }
 
 /** Keep an opening inside its wall. */
@@ -717,6 +818,94 @@ export class Store {
     return made.length;
   }
 
+  /** The family the Component tool places, and the types the Wall and Floor tools draw with. */
+  family = FAMILIES[0].id;
+  wallTypeId: string | undefined;
+  floorTypeId: string | undefined;
+
+  addComponent(x: number, y: number): void {
+    const f = FAMILIES.find((x) => x.id === this.family) ?? FAMILIES[0];
+    const levelId = this.activeLevelId;
+    this.edit((p) =>
+      p.components.push({ id: newId('component'), levelId, family: f.id, x, y, rotation: 0, width: f.width, depth: f.depth, height: f.height }),
+    );
+  }
+
+  /** Give everything selected a material, where it can take one. Returns how many took it. */
+  paintSelection(materialId: string): number {
+    let painted = 0;
+    const all = this.allSelected;
+    this.edit((p) => {
+      for (const sel of all) if (paint(p, sel, materialId)) painted++;
+    });
+    if (!painted) this.undo();
+    return painted;
+  }
+
+  /** Turn a wall end for end, which swaps its exterior and interior sides. */
+  flipWall(id: string): void {
+    this.edit((p) => {
+      const w = p.walls.find((x) => x.id === id);
+      if (!w) return;
+      const length = wallLength(w);
+      Object.assign(w, { ax: w.bx, ay: w.by, bx: w.ax, by: w.ay });
+      for (const o of p.openings) if (o.wallId === id) o.offset = length - o.offset;
+    });
+  }
+
+  private clipboard: { kind: SelectionKind; item: { id: string }; openings: Opening[] }[] = [];
+  private clipboardLevel = '';
+  private pastes = 0;
+
+  /** Copy what is selected to the clipboard. Doors, windows and tags go with their wall or element, not alone. */
+  copySelection(): number {
+    const p = this.project;
+    this.clipboard = this.allSelected
+      .filter((sel) => sel.kind !== 'opening' && sel.kind !== 'tag')
+      .flatMap((sel) => {
+        const item = findElement(p, sel);
+        if (!item) return [];
+        const openings = sel.kind === 'wall' ? p.openings.filter((o) => o.wallId === sel.id) : [];
+        return [structuredClone({ kind: sel.kind, item, openings })];
+      });
+    this.clipboardLevel = this.activeLevelId;
+    this.pastes = 0;
+    return this.clipboard.length;
+  }
+
+  cutSelection(): number {
+    const count = this.copySelection();
+    if (count) this.deleteSelection();
+    return count;
+  }
+
+  /**
+   * Paste the clipboard onto the active level and select what was pasted. On
+   * the level it came from each paste steps aside; on another level it lands
+   * in the same place, which is how a floor is repeated upward.
+   */
+  paste(): number {
+    if (!this.clipboard.length) return 0;
+    const levelId = this.activeLevelId;
+    const step = levelId === this.clipboardLevel ? 0.5 * ++this.pastes : 0;
+    const made: NonNullable<Selection>[] = [];
+    this.edit((p) => {
+      for (const entry of structuredClone(this.clipboard)) {
+        const item = entry.item as { id: string; levelId?: string };
+        const oldId = item.id;
+        item.id = newId(entry.kind);
+        if (item.levelId !== undefined) item.levelId = levelId;
+        (p[LISTS[entry.kind]] as { id: string }[]).push(item);
+        const sel = { kind: entry.kind, id: item.id };
+        transformElement(p, sel, (q) => ({ x: q.x + step, y: q.y + step }));
+        for (const o of entry.openings) if (o.wallId === oldId) p.openings.push({ ...o, id: newId(o.kind), wallId: item.id });
+        made.push(sel);
+      }
+    });
+    this.selectMany(made);
+    return made.length;
+  }
+
   addRailing(ax: number, ay: number, bx: number, by: number): void {
     const levelId = this.activeLevelId;
     this.edit((p) => p.railings.push({ id: newId('railing'), levelId, ax, ay, bx, by, height: 1 }));
@@ -779,14 +968,16 @@ export class Store {
   addSlab(kind: SlabKind, points: Point[]): void {
     const levelId = this.activeLevelId;
     const height = kind === 'ceiling' ? Math.max(2, this.activeLevel.height - 0.3) : undefined;
+    const floorType = kind === 'floor' ? assemblyType(this.project, 'floor', this.floorTypeId) : null;
     this.edit((p) =>
       p.slabs.push({
         id: newId(kind),
         levelId,
         kind,
         points,
-        thickness: kind === 'floor' ? 0.15 : kind === 'roof' ? 0.2 : 0.02,
+        thickness: floorType ? typeThickness(floorType) : kind === 'roof' ? 0.2 : 0.02,
         pitch: 0,
+        ...(floorType ? { type: floorType.id } : {}),
         ...(height === undefined ? {} : { height }),
       }),
     );
@@ -811,6 +1002,7 @@ export class Store {
 
   addWall(ax: number, ay: number, bx: number, by: number): void {
     const level = this.activeLevel;
+    const type = assemblyType(this.project, 'wall', this.wallTypeId);
     this.edit((p) =>
       p.walls.push({
         id: newId('wall'),
@@ -819,8 +1011,9 @@ export class Store {
         ay,
         bx,
         by,
-        thickness: 0.23,
+        thickness: typeThickness(type),
         height: level.height,
+        type: type.id,
       }),
     );
   }

@@ -37,6 +37,7 @@
         <button role="tab" data-tab="annotate" aria-selected="false">Annotate</button>
         <button role="tab" data-tab="insert" aria-selected="false">Insert</button>
         <button role="tab" data-tab="view" aria-selected="false">View</button>
+        <button role="tab" data-tab="manage" aria-selected="false">Manage</button>
         <button role="tab" data-tab="modify" aria-selected="false">Modify</button>
       </div>
 
@@ -56,6 +57,7 @@
             <button class="tool" data-tool="floor" title="Floor (F)"><svg viewBox="0 0 24 24"><path d="M3 11l9-5 9 5-9 5zM3 11v2l9 5 9-5v-2" /></svg><span>Floor</span></button>
             <button class="tool" data-tool="ceiling" title="Ceiling: draw its boundary"><svg viewBox="0 0 24 24"><path d="M3 6h18M5 6v3M12 6v3M19 6v3M3 9h18M9 9v9l3 2 3-2V9" /></svg><span>Ceiling</span></button>
             <button class="tool" data-tool="column" title="Column (C)"><svg viewBox="0 0 24 24"><path d="M7 3h10v3H7zM9 6v12M15 6v12M7 18h10v3H7z" /></svg><span>Column</span></button>
+            <button class="tool" data-tool="component" title="Component: place furniture, casework and fixtures; choose the family in Properties"><svg viewBox="0 0 24 24"><path d="M4 11h16v3H4zM6 14v6M18 14v6M7 11V5h10v6" /></svg><span>Component</span></button>
           </div>
           <div class="caption">Build</div>
         </div>
@@ -164,6 +166,12 @@
         </div>
         <div class="group">
           <div class="tools">
+            <button class="tool" data-tool="paint" title="Paint: click elements to give them the material chosen in Properties"><svg viewBox="0 0 24 24"><path d="M4 4h12v6H4zM16 7h4v6h-8v3M12 16v5" /></svg><span>Paint</span></button>
+          </div>
+          <div class="caption">Geometry</div>
+        </div>
+        <div class="group">
+          <div class="tools">
             <div class="inline">
               <label>Copies <input id="array-count" type="number" min="1" max="50" value="3" /></label>
               <label>Spacing (mm) <input id="array-spacing" type="number" min="10" step="100" value="1000" /></label>
@@ -172,6 +180,22 @@
             <button class="tool" data-modify="array" title="Copy the selected element in a row"><svg viewBox="0 0 24 24"><path d="M3 9h4v6H3zM10 9h4v6h-4zM17 9h4v6h-4z" /></svg><span>Array</span></button>
           </div>
           <div class="caption">Array</div>
+        </div>
+      </div>
+
+      <div class="tabpanel" data-panel="manage" hidden>
+        <div class="group">
+          <div class="tools">
+            <button class="tool big" data-tool="select" title="Modify: select and edit elements (V)"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-2 6z" /></svg><span>Modify</span></button>
+          </div>
+          <div class="caption">Select</div>
+        </div>
+        <div class="group">
+          <div class="tools">
+            <button class="tool" id="open-materials" title="Material Browser: the project's materials and their properties"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 000 16M4 12h16" /></svg><span>Materials</span></button>
+            <button class="tool" id="open-types" title="Edit Assembly: the layers of the project's wall and floor types"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 9h16M4 13h16M4 19h16" /><path d="M4 15.5h16" opacity=".5" /></svg><span>Wall &amp; floor types</span></button>
+          </div>
+          <div class="caption">Settings</div>
         </div>
       </div>
 
@@ -203,6 +227,16 @@
           </div>
           <div class="caption">Create</div>
         </div>
+        <div class="group">
+          <div class="tools">
+            <div class="inline checks">
+              <label><input type="checkbox" id="ui-props" checked /> Properties</label>
+              <label><input type="checkbox" id="ui-browser" checked /> Project Browser</label>
+              <label><input type="checkbox" id="ui-status" checked /> Status bar</label>
+            </div>
+          </div>
+          <div class="caption">User Interface</div>
+        </div>
       </div>
     </nav>
 
@@ -233,6 +267,7 @@
             <footer>
               <span id="plan-title">Floor Plan</span>
               <span id="plan-zoom" title="Zoom">100%</span>
+              <select id="sketch-shape" aria-label="Boundary sketch shape" title="How floor, roof, ceiling and room boundaries are sketched"><option value="line">Sketch: corner by corner</option><option value="rect">Sketch: rectangle</option></select>
               <button id="plan-fit" title="Zoom the plan to the model"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg></button>
               <span class="spacer"></span>
               <span id="coords">X 0  Y 0 mm</span>

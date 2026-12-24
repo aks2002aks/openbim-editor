@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { Opening, stairSteps, Store, WALL_TYPES, wallLength, wallType } from './model';
+import { componentParts, Material } from './library';
+import { elementMaterial, Opening, SelectionKind, stairSteps, Store, wallCentre, wallLength } from './model';
 
 /** The 3D view's camera: perspective, or a flat view from above or from one side. */
 export type ViewName = '3d' | 'top' | 'south' | 'north' | 'east' | 'west';
@@ -27,10 +28,23 @@ export class View3D {
   private controls: OrbitControls;
   private group = new THREE.Group();
   private wallMaterial = new THREE.MeshStandardMaterial({ color: 0xd9d4cb, roughness: 0.9 });
-  /** One material per wall type, by its id. */
-  private typeMaterials = new Map<string, THREE.Material>(
-    WALL_TYPES.map((t) => [t.id, new THREE.MeshStandardMaterial({ color: t.color, roughness: 0.9 })]),
-  );
+  /** One drawing material per colour and transparency a project material uses. */
+  private shades = new Map<string, THREE.Material>();
+  private shade(m: Material): THREE.Material {
+    const key = `${m.color}:${m.transparency}`;
+    let made = this.shades.get(key);
+    if (!made) {
+      made = new THREE.MeshStandardMaterial({
+        color: m.color,
+        roughness: 0.9,
+        transparent: m.transparency > 0,
+        opacity: 1 - Math.min(m.transparency, 95) / 100,
+        side: THREE.DoubleSide,
+      });
+      this.shades.set(key, made);
+    }
+    return made;
+  }
   private ortho = new THREE.OrthographicCamera(-10, 10, 10, -10, -2000, 2000);
   /** The camera in use: `camera` for 3D, `ortho` for the flat views. */
   private active: THREE.Camera = this.camera;
@@ -141,6 +155,11 @@ export class View3D {
     this.group.clear();
     const { project, activeLevelId } = this.store;
     const isLit = (id: string) => !this.exporting && this.store.isSelected(id);
+    /** The shading for an element: its material's, or `fallback` when it has none. */
+    const look = (kind: SelectionKind, item: { materialId?: string }, fallback: THREE.Material): THREE.Material => {
+      const m = elementMaterial(project, kind, item);
+      return m ? this.shade(m) : fallback;
+    };
     const elevation = new Map(project.levels.map((l) => [l.id, l.elevation]));
     const hosted = new Map<string, Opening[]>();
     for (const o of project.openings) {
@@ -155,11 +174,12 @@ export class View3D {
       const material = wallSelected
         ? this.selectedMaterial
         : wall.levelId === activeLevelId || this.exporting
-          ? (this.typeMaterials.get(wallType(wall).id) ?? this.wallMaterial)
+          ? look('wall', wall, this.wallMaterial)
           : this.fadedMaterial;
+      const centre = wallCentre(wall);
       // The wall's own frame: x along it from its start, y up, z across it.
       const frame = new THREE.Group();
-      frame.position.set(wall.ax, elevation.get(wall.levelId) ?? 0, wall.ay);
+      frame.position.set(centre.ax, (elevation.get(wall.levelId) ?? 0) + (wall.baseOffset ?? 0), centre.ay);
       frame.rotation.y = -Math.atan2(wall.by - wall.ay, wall.bx - wall.ax);
       const box = (
         x0: number,
@@ -207,11 +227,7 @@ export class View3D {
       const isFloor = slab.kind === 'floor';
       const material = lit
         ? this.selectedMaterial
-        : isFloor
-          ? this.floorMaterial
-          : slab.kind === 'ceiling'
-            ? this.ceilingMaterial
-            : this.roofMaterial;
+        : look('slab', slab, isFloor ? this.floorMaterial : slab.kind === 'ceiling' ? this.ceilingMaterial : this.roofMaterial);
       // A floor's top is at the level; a roof sits on the level's walls; a ceiling hangs below them.
       const base =
         level.elevation +
@@ -239,7 +255,7 @@ export class View3D {
       const level = levels.get(column.levelId);
       if (!level) continue;
       const lit = isLit(column.id);
-      const mesh = new THREE.Mesh(this.unit, lit ? this.selectedMaterial : this.structureMaterial);
+      const mesh = new THREE.Mesh(this.unit, lit ? this.selectedMaterial : look('column', column, this.structureMaterial));
       mesh.scale.set(column.width, column.height, column.depth);
       mesh.position.set(column.x, level.elevation + column.height / 2, column.y);
       mesh.userData.columnId = column.id;
@@ -250,7 +266,7 @@ export class View3D {
       const level = levels.get(stair.levelId);
       if (!level) continue;
       const lit = isLit(stair.id);
-      const material = lit ? this.selectedMaterial : this.structureMaterial;
+      const material = lit ? this.selectedMaterial : look('stair', stair, this.structureMaterial);
       const { count, going, riser } = stairSteps(stair, level.height);
       const flight = new THREE.Group();
       flight.position.set(stair.ax, level.elevation, stair.ay);
@@ -271,7 +287,7 @@ export class View3D {
       const level = levels.get(railing.levelId);
       const length = Math.hypot(railing.bx - railing.ax, railing.by - railing.ay);
       if (!level || length < 0.01) continue;
-      const material = isLit(railing.id) ? this.selectedMaterial : this.structureMaterial;
+      const material = isLit(railing.id) ? this.selectedMaterial : look('railing', railing, this.structureMaterial);
       const run = new THREE.Group();
       run.position.set(railing.ax, level.elevation, railing.ay);
       run.rotation.y = -Math.atan2(railing.by - railing.ay, railing.bx - railing.ax);
@@ -301,11 +317,28 @@ export class View3D {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(faces.flat(), 3));
       geometry.computeVertexNormals();
-      const mesh = new THREE.Mesh(geometry, isLit(ramp.id) ? this.selectedMaterial : this.rampMaterial);
+      const mesh = new THREE.Mesh(geometry, isLit(ramp.id) ? this.selectedMaterial : look('ramp', ramp, this.rampMaterial));
       mesh.position.set(ramp.ax, level.elevation, ramp.ay);
       mesh.rotation.y = -Math.atan2(ramp.by - ramp.ay, ramp.bx - ramp.ax);
       mesh.userData.sel = { kind: 'ramp', id: ramp.id };
       this.group.add(mesh);
+    }
+
+    for (const c of project.components) {
+      const level = levels.get(c.levelId);
+      if (!level) continue;
+      const material = isLit(c.id) ? this.selectedMaterial : look('component', c, this.structureMaterial);
+      const body = new THREE.Group();
+      body.position.set(c.x, level.elevation, c.y);
+      body.rotation.y = (-c.rotation * Math.PI) / 180;
+      for (const part of componentParts(c.family, c.width, c.depth, c.height)) {
+        const mesh = new THREE.Mesh(this.unit, material);
+        mesh.scale.set(part.sx, part.sy, part.sz);
+        mesh.position.set(part.x, part.y, part.z);
+        mesh.userData.sel = { kind: 'component', id: c.id };
+        body.add(mesh);
+      }
+      this.group.add(body);
     }
 
     if (!this.exporting && this.style !== 'shaded') this.applyStyle();
@@ -369,7 +402,8 @@ export class View3D {
     const data = hits.find((h) => (h.object as THREE.Mesh).isMesh)?.object.userData ?? {};
     const { project } = this.store;
     if (data.sel) {
-      const levelId = (project[data.sel.kind === 'railing' ? 'railings' : 'ramps'] as { id: string; levelId: string }[]).find((x) => x.id === data.sel.id)?.levelId;
+      const list = { railing: project.railings, ramp: project.ramps, component: project.components }[data.sel.kind as 'railing' | 'ramp' | 'component'];
+      const levelId = list?.find((x) => x.id === data.sel.id)?.levelId;
       if (levelId && levelId !== this.store.activeLevelId) this.store.setActiveLevel(levelId);
       return this.store.select(data.sel, e.shiftKey);
     }

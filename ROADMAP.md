@@ -4,6 +4,8 @@ The goal is an original, open-source web BIM editor that covers what Autodesk Re
 
 Status: **done** works today · **partial** works with stated limits · **todo** not started · **blocked** needs something outside this codebase.
 
+The feature reference supplied for this project (tutorial walkthroughs plus Autodesk Help summaries on materials, wall behaviour, worksharing and linked models) is folded into the tables below.
+
 Sources for the feature set: Autodesk's Revit feature pages and product help (links at the end), plus the feature list supplied for this project.
 
 ## Platform
@@ -19,7 +21,10 @@ Sources for the feature set: Autodesk's Revit feature pages and product help (li
 | Tabbed and tiled views, resizable panels | partial | one plan window and one 3D window; no free tiling |
 | Quick-access bar, ribbon tabs | done | Architecture, Annotate, Insert, View, Modify |
 | Keyboard shortcuts | partial | tool keys, undo/redo, delete, duplicate; not customisable |
-| Type system (families and types) | partial | fixed wall types only; no user-defined families |
+| Type system (families and types) | partial | editable wall and floor types; built-in component families; no user-authored families |
+| Type selector for new elements | partial | walls, floors and components, in Properties while the tool is active |
+| Clipboard: copy, cut, paste, paste to another level | done | Ctrl/Cmd+C, X, V; pasting on another level lands in the same place |
+| User Interface toggles (Properties, Project Browser, status bar) | done | View tab |
 | Parametric constraints (locks, equal spacing, aligned-to) | todo | |
 | Bidirectional associativity across views | partial | plan, 3D, schedules and properties share one model; dimensions are not associative |
 | Phasing and design options | todo | |
@@ -33,17 +38,23 @@ Sources for the feature set: Autodesk's Revit feature pages and product help (li
 | Feature | Status | Notes |
 |---|---|---|
 | Wall | done | chained drawing, typed lengths, snapping, types |
-| Wall layers / compound structure | todo | types set thickness and colour only |
+| Wall layers / compound structure | partial | Edit Assembly: layers with function, material, thickness and core flag; drawn as one body, no layer wrapping or per-layer geometry |
+| Wall location line | partial | centreline or either finish face; no core lines |
+| Wall function, structural usage, base offset, flip | done | function is on the type |
+| Top constraint to a level, attach to roof | todo | walls have an unconnected height only |
+| Slanted and tapered walls, wall profile editing | todo | |
 | Wall joins and clean-up | partial | walls overlap at corners; joined ends follow when dragged |
-| Curved walls, sloped walls, sweeps and reveals | todo | |
+| Curved and elliptical walls, sweeps and reveals, embedded walls | todo | |
 | Door, Window | done | hosted, cut openings, slide along the wall |
 | Door and window types, swing direction, flip | todo | one size each, editable |
-| Component (loadable families) | todo | needs a family system |
+| Component | partial | ten built-in families (furniture, casework, plumbing fixtures, equipment) with size, material and identity fields; no family files or editor |
+| In-place extrusion (solid and void) | todo | |
 | Column (architectural) | done | rectangular |
 | Roof by footprint | partial | flat; hip on rectangles; single peak otherwise; no overhang |
 | Roof by extrusion, by face; fascia, gutter, soffit | todo | |
 | Ceiling | done | boundary and height |
-| Floor | done | boundary and thickness; no slope or openings |
+| Floor | done | boundary by corners or rectangle, layered types; no slope or openings |
+| Sketch aids: rectangle | partial | rectangle for floors, roofs, ceilings and rooms; no polygon, circle or arc tools |
 | Curtain wall, curtain grid, mullion | todo | |
 | Stair | partial | straight single flight; no landing, U or L shapes |
 | Railing | partial | straight runs with posts, mid and top rail; not hosted on stairs |
@@ -121,7 +132,7 @@ Sources for the feature set: Autodesk's Revit feature pages and product help (li
 | Reflected ceiling plan, structural plan, area plan | todo | |
 | Camera and walkthrough | todo | |
 | Schedules / quantities | partial | fixed columns per category, totals, CSV export; not editable, no filter or sort |
-| Material take-off, sheet list, note block | todo | |
+| Sheet list, note block | todo | |
 | Sheets, title blocks, print to PDF | partial | one floor-plan sheet per level at a standard scale, A4 to A1; fixed title block, one view per sheet |
 | Viewports, sheet list, revisions on sheets | todo | |
 | Visibility/graphics overrides, view templates, filters | todo | |
@@ -160,7 +171,9 @@ Sources for the feature set: Autodesk's Revit feature pages and product help (li
 | Worksharing, sync with central, coordination review | todo | needs a server |
 | Clash detection | todo | |
 | Energy, daylight, heating and cooling loads, carbon | todo | |
-| Materials library and editor | todo | |
+| Material Browser | partial | project materials with Identity, Graphics, Physical and Thermal properties; search, categories, new, duplicate, delete; no appearance assets or external libraries |
+| Paint | partial | paints whole elements, not single faces |
+| Material take-off | partial | Materials schedule: volume, mass and cost of wall and floor layers |
 | Project parameters, shared parameters, project units | todo | |
 | Purge, transfer project standards, warnings review | todo | |
 | Visual programming (Dynamo-style) | todo | |

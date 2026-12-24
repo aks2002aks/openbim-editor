@@ -20,11 +20,16 @@ import {
   stairSteps,
   Store,
   Wall,
-  WALL_TYPES,
+  assemblyType,
+  Component,
+  findElement,
+  Selection,
   wallLength,
   wallType,
 } from './model';
+import { openAssemblyEditor, openMaterialBrowser } from './dialogs';
 import { toIfc } from './ifc';
+import { FAMILIES, LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
 import { PlanView, Tool } from './plan';
 import { buildSchedule, scheduleCsv, ScheduleName, SCHEDULES } from './schedule';
 import { View3D, ViewName, VisualStyle } from './view3d';
@@ -56,6 +61,8 @@ const HINTS: Record<Tool, string> = {
   split: 'Split: click a wall where it should be cut in two.',
   trim: 'Trim/Extend to corner: click the part of one wall to keep, then the part of the other.',
   align: 'Align: click the wall to align to, then a parallel wall to move onto its line.',
+  component: 'Component: choose a family in Properties, then click to place it. Rotate it from the Modify tab.',
+  paint: 'Paint: choose a material in Properties, then click elements to paint them.',
 };
 
 function status(message: string, isError = false): void {
@@ -72,6 +79,9 @@ const layoutButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-la
 function showTool(): void {
   for (const b of toolButtons) b.setAttribute('aria-pressed', String(b.dataset.tool === plan.tool));
   status(HINTS[plan.tool]);
+  // Starting a drawing tool lets go of the selection, so Properties can show the tool's options.
+  if (plan.tool !== 'select' && store.selection) store.select(null);
+  else renderProps();
 }
 plan.onToolChange = showTool;
 for (const b of toolButtons) b.addEventListener('click', () => plan.setTool(b.dataset.tool as Tool));
@@ -207,6 +217,17 @@ $('quick-3d').addEventListener('click', () => openView('3d'));
 $('open-schedule').addEventListener('click', () => openView('schedule'));
 $('open-sheet').addEventListener('click', () => openView('sheet'));
 plan.onMessage = (text, isError) => status(text, isError);
+$<HTMLSelectElement>('sketch-shape').addEventListener('change', (e) => {
+  plan.areaShape = (e.target as HTMLSelectElement).value as 'line' | 'rect';
+  plan.cancel();
+});
+$('open-materials').addEventListener('click', () => openMaterialBrowser(store, status));
+$('open-types').addEventListener('click', () => openAssemblyEditor(store, status));
+for (const [id, cls] of [['ui-props', 'hide-props'], ['ui-browser', 'hide-browser'], ['ui-status', 'hide-status']]) {
+  $<HTMLInputElement>(id).addEventListener('change', (e) =>
+    document.body.classList.toggle(cls, !(e.target as HTMLInputElement).checked),
+  );
+}
 
 // ---- sheets ---------------------------------------------------------------
 
@@ -621,6 +642,14 @@ window.addEventListener('keydown', (e) => {
   } else if (mod && key === 'd') {
     e.preventDefault();
     store.duplicateSelection();
+  } else if (mod && (key === 'c' || key === 'x')) {
+    const count = key === 'c' ? store.copySelection() : store.cutSelection();
+    if (count) status(`${key === 'c' ? 'Copied' : 'Cut'} ${count} element${count === 1 ? '' : 's'}. Paste with Ctrl/Cmd+V, on this level or another.`);
+    else status('Select something to copy first. Doors, windows and tags are copied with their wall or element.', true);
+  } else if (mod && key === 'v') {
+    const count = store.paste();
+    if (count) status(`Pasted ${count} element${count === 1 ? '' : 's'} on ${store.activeLevel.name}.`);
+    else status('The clipboard is empty.', true);
   } else if (e.key === 'Delete' || e.key === 'Backspace') {
     store.deleteSelection();
   } else if (e.key === 'Escape') plan.setTool('select');
@@ -755,6 +784,10 @@ function renderBrowser(): void {
     project.grids.map((g) => [`Grid ${g.label}`, '', selection?.id === g.id, () => store.select({ kind: 'grid', id: g.id })]),
   );
   group(
+    [branch('Components', true)],
+    onLevel(project.components).map((c) => [elementLabel(project, { kind: 'component', id: c.id }) ?? 'Component', FAMILIES.find((f) => f.id === c.family)?.name ?? '', selection?.id === c.id, () => store.select({ kind: 'component', id: c.id })]),
+  );
+  group(
     [branch('Railings', true)],
     onLevel(project.railings).map((r, i) => [`Railing ${i + 1}`, `${mm(Math.hypot(r.bx - r.ax, r.by - r.ay))}`, selection?.id === r.id, () => store.select({ kind: 'railing', id: r.id })]),
   );
@@ -830,21 +863,28 @@ function wallProps(wall: Wall): HTMLElement[] {
       // Keep its doors and windows inside it.
       for (const o of p.openings) if (o.wallId === id) o.offset = clampOffset(w, o.offset, o.width);
     });
-  const type = document.createElement('label');
-  type.className = 'field';
-  const select = document.createElement('select');
-  select.replaceChildren(...WALL_TYPES.map((t) => new Option(t.name, t.id)));
-  select.value = wallType(wall).id;
-  // A type brings its own thickness.
-  select.addEventListener('change', () =>
-    edit((w) => {
-      w.type = select.value;
-      w.thickness = wallType(w).thickness;
-    }),
-  );
-  type.append('Type', select);
+  const p = store.project;
+  const type = wallType(p, wall);
+  const flip = document.createElement('button');
+  flip.textContent = 'Flip';
+  flip.title = 'Turn the wall end for end, swapping its exterior and interior sides';
+  flip.addEventListener('click', () => store.flipWall(id));
+  const remove = deleteButton('Delete wall');
+  const buttons = document.createElement('div');
+  buttons.className = 'propbuttons';
+  buttons.append(flip, remove);
   return [
-    type,
+    selectField('Type', p.types.filter((t) => t.kind === 'wall').map((t) => [t.id, t.name]), type.id, (v) =>
+      edit((w) => {
+        // A type brings its own thickness.
+        w.type = v;
+        w.thickness = typeThickness(assemblyType(store.project, 'wall', v));
+      }),
+    ),
+    linkButton(`Edit type… (${type.layers.length} layer${type.layers.length === 1 ? '' : 's'}, ${type.function.toLowerCase()})`, () => openAssemblyEditor(store, status, type.id)),
+    selectField('Location line', LOCATION_LINES.map((name, i) => [String(i), name]), String(wall.location ?? 0), (v) =>
+      edit((w) => (w.location = Number(v) as 0 | 1 | 2)),
+    ),
     mmField('Length', wallLength(wall), 10, (v) =>
       edit((w) => {
         const k = v / wallLength(w);
@@ -852,9 +892,12 @@ function wallProps(wall: Wall): HTMLElement[] {
         w.by = w.ay + (w.by - w.ay) * k;
       }),
     ),
-    mmField('Thickness', wall.thickness, 50, (v) => edit((w) => (w.thickness = v))),
-    mmField('Height', wall.height, 100, (v) => edit((w) => (w.height = v))),
-    deleteButton('Delete wall'),
+    mmField('Base offset', wall.baseOffset ?? 0, -20000, (v) => edit((w) => (w.baseOffset = v))),
+    mmField('Unconnected height', wall.height, 100, (v) => edit((w) => (w.height = v))),
+    selectField('Structural usage', STRUCTURAL_USAGES.map((u) => [u, u]), wall.structural ?? STRUCTURAL_USAGES[0], (v) => edit((w) => (w.structural = v))),
+    materialRow({ kind: 'wall', id }, wall.materialId, 'By type'),
+    note(`${mm(wall.thickness)} mm thick, from its type. The exterior is on the left of the direction it was drawn; Flip swaps the sides.`),
+    buttons,
   ];
 }
 
@@ -905,7 +948,22 @@ function editor<T extends { id: string }>(list: (p: Project) => T[], id: string)
 
 function slabProps(slab: Slab): HTMLElement[] {
   const edit = editor((p) => p.slabs, slab.id);
-  const rows = [mmField('Thickness', slab.thickness, 10, (v) => edit((s) => (s.thickness = v)))];
+  const rows: HTMLElement[] = [];
+  if (slab.kind === 'floor') {
+    const floorTypes = store.project.types.filter((t) => t.kind === 'floor');
+    rows.push(
+      selectField('Type', [['', '<None>'], ...floorTypes.map((t) => [t.id, t.name] as [string, string])], slab.type ?? '', (v) =>
+        edit((s) => {
+          // A type brings its own thickness; without one the thickness is free.
+          if (v) Object.assign(s, { type: v, thickness: typeThickness(assemblyType(store.project, 'floor', v)) });
+          else delete s.type;
+        }),
+      ),
+    );
+    if (slab.type) rows.push(linkButton('Edit type…', () => openAssemblyEditor(store, status, slab.type)));
+  }
+  if (slab.type) rows.push(note(`${mm(slab.thickness)} mm thick, from its type.`));
+  else rows.push(mmField('Thickness', slab.thickness, 10, (v) => edit((s) => (s.thickness = v))));
   if (slab.kind === 'roof') {
     rows.push(numField('Pitch (degrees)', slab.pitch, 0, 70, (v) => edit((s) => (s.pitch = v))));
   }
@@ -1004,6 +1062,7 @@ const KIND_ICONS = {
   tag: 'M3 12V4h8l10 10-8 8zM7.5 8.5h.01',
   railing: 'M3 8h18M3 13h18M5 8v11M12 8v11M19 8v11',
   ramp: 'M3 19h18V7zM8 19v-3M13 19v-6M18 19V9',
+  component: 'M4 11h16v3H4zM6 14v6M18 14v6M7 11V5h10v6',
   level: 'M3 17l9 4 9-4M3 12l9 4 9-4M12 3l9 4-9 4-9-4z',
 };
 
@@ -1080,13 +1139,22 @@ function renderProps(): void {
   const stair = store.selected('stair');
   const room = store.selected('room');
   const grid = store.selected('grid');
+  const component = store.selected('component');
   const kind = opening?.kind ?? slab?.kind ?? store.selection?.kind ?? 'level';
   const iconKind = kind === 'opening' || kind === 'slab' ? 'level' : kind;
   $('props-icon').replaceChildren(icon(KIND_ICONS[iconKind]));
   $('props-sub').textContent = kind === 'level' ? 'Floor plan' : kind === 'grid' ? 'All levels' : store.activeLevel.name;
   $('props-kind').textContent = room?.name ?? (grid ? `Grid ${grid.label}` : kind[0].toUpperCase() + kind.slice(1));
-  $('props').replaceChildren(
-    ...(wall
+  const tool = store.selection ? null : toolProps();
+  if (tool) {
+    $('props-icon').replaceChildren(icon(KIND_ICONS[tool.icon]));
+    $('props-kind').textContent = tool.title;
+    $('props-sub').textContent = 'Tool options';
+    return $('props').replaceChildren(...tool.rows);
+  }
+  const rows = component
+    ? componentProps(component)
+    : wall
       ? wallProps(wall)
       : opening
         ? openingProps(opening)
@@ -1110,8 +1178,126 @@ function renderProps(): void {
                           ? railingProps(railing)
                           : ramp
                             ? rampProps(ramp)
-                            : levelProps(store.activeLevel)),
+                            : levelProps(store.activeLevel);
+  // Anything that can be painted offers its material, above its Delete button.
+  const sel = store.selection;
+  if (sel && ['slab', 'column', 'stair', 'ramp', 'railing', 'component'].includes(sel.kind)) {
+    const item = findElement(store.project, sel) as { materialId?: string } | undefined;
+    rows.splice(rows.length - 1, 0, materialRow(sel, item?.materialId, 'Default'));
+  }
+  $('props').replaceChildren(...rows);
+}
+
+/** A labelled drop-down. */
+function selectField(label: string, options: [value: string, text: string][], value: string, apply: (value: string) => void): HTMLElement {
+  const row = document.createElement('label');
+  row.className = 'field';
+  const select = document.createElement('select');
+  select.replaceChildren(...options.map(([v, text]) => new Option(text, v)));
+  select.value = value;
+  select.addEventListener('change', () => apply(select.value));
+  row.append(label, select);
+  return row;
+}
+
+function linkButton(text: string, onClick: () => void): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.className = 'linklike';
+  b.textContent = text;
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+/** The Material field of a paintable element. Its first choice hands the element back to its type or default. */
+function materialRow(sel: NonNullable<Selection>, current: string | undefined, byDefault: string): HTMLElement {
+  const options: [string, string][] = [['', `<${byDefault}>`], ...store.project.materials.map((m) => [m.id, m.name] as [string, string])];
+  return selectField('Material', options, current ?? '', (value) =>
+    store.edit((p) => {
+      const item = findElement(p, sel) as { materialId?: string } | undefined;
+      if (!item) return;
+      if (value) item.materialId = value;
+      else delete item.materialId;
+    }),
   );
+}
+
+/** Options of the active tool, shown in Properties while nothing is selected. */
+function toolProps(): { title: string; icon: keyof typeof KIND_ICONS; rows: HTMLElement[] } | null {
+  const p = store.project;
+  if (plan.tool === 'wall' || plan.tool === 'floor') {
+    const kind = plan.tool;
+    const type = assemblyType(p, kind, kind === 'wall' ? store.wallTypeId : store.floorTypeId);
+    return {
+      title: kind === 'wall' ? 'New walls' : 'New floors',
+      icon: kind,
+      rows: [
+        selectField('Type', p.types.filter((t) => t.kind === kind).map((t) => [t.id, t.name]), type.id, (v) => {
+          if (kind === 'wall') store.wallTypeId = v;
+          else store.floorTypeId = v;
+          renderProps();
+        }),
+        note(`${mm(typeThickness(type))} mm thick, in ${type.layers.length} layer${type.layers.length === 1 ? '' : 's'}.`),
+        linkButton('Edit type…', () => openAssemblyEditor(store, status, type.id)),
+      ],
+    };
+  }
+  if (plan.tool === 'component') {
+    const family = FAMILIES.find((f) => f.id === store.family) ?? FAMILIES[0];
+    return {
+      title: 'New component',
+      icon: 'component',
+      rows: [
+        selectField('Family', FAMILIES.map((f) => [f.id, `${f.category}: ${f.name}`]), family.id, (v) => {
+          store.family = v;
+          renderProps();
+        }),
+        note(`${mm(family.width)} × ${mm(family.depth)} × ${mm(family.height)} mm. Change its size once it is placed.`),
+      ],
+    };
+  }
+  if (plan.tool === 'paint') {
+    if (!p.materials.some((m) => m.id === plan.paintMaterial)) plan.paintMaterial = p.materials[0].id;
+    return {
+      title: 'Paint',
+      icon: 'level',
+      rows: [
+        selectField('Material', p.materials.map((m) => [m.id, m.name]), plan.paintMaterial, (v) => (plan.paintMaterial = v)),
+        linkButton('Material Browser…', () => openMaterialBrowser(store, status, plan.paintMaterial)),
+      ],
+    };
+  }
+  return null;
+}
+
+function componentProps(c: Component): HTMLElement[] {
+  const edit = editor((p) => p.components, c.id);
+  const text = (label: string, key: 'mark' | 'manufacturer' | 'model' | 'url') => {
+    const row = document.createElement('label');
+    row.className = 'field';
+    const input = document.createElement('input');
+    input.value = c[key] ?? '';
+    input.addEventListener('change', () => edit((x) => (x[key] = input.value.trim())));
+    row.append(label, input);
+    return row;
+  };
+  return [
+    selectField('Family', FAMILIES.map((f) => [f.id, f.name]), c.family, (v) =>
+      edit((x) => {
+        // A new family brings its own size.
+        const f = FAMILIES.find((y) => y.id === v)!;
+        Object.assign(x, { family: v, width: f.width, depth: f.depth, height: f.height });
+      }),
+    ),
+    mmField('Width', c.width, 50, (v) => edit((x) => (x.width = v))),
+    mmField('Depth', c.depth, 50, (v) => edit((x) => (x.depth = v))),
+    mmField('Height', c.height, 50, (v) => edit((x) => (x.height = v))),
+    numField('Rotation (degrees)', c.rotation, 0, 359, (v) => edit((x) => (x.rotation = v))),
+    text('Mark', 'mark'),
+    text('Manufacturer', 'manufacturer'),
+    text('Model', 'model'),
+    text('URL', 'url'),
+    deleteButton('Delete component'),
+  ];
 }
 
 function renderCounts(): void {
@@ -1124,6 +1310,7 @@ function renderCounts(): void {
     [p.slabs.length, 'slabs'],
     [p.columns.length, 'columns'],
     [p.stairs.length, 'stairs'],
+    [p.components.length, 'components'],
     [p.railings.length, 'railings'],
     [p.ramps.length, 'ramps'],
     [p.rooms.length, 'rooms'],
@@ -1152,5 +1339,5 @@ view3d.fit();
 
 // For debugging from the browser console in development.
 if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
-  Object.assign(window, { bim: { store, plan, view3d, openRvt, toIfc } });
+  Object.assign(window, { bim: { store, plan, view3d, openRvt, toIfc, parseProject } });
 }
