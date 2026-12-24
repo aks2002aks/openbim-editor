@@ -173,6 +173,8 @@
           <div class="tools">
             <button class="tool" id="open-rvt" title="Open a Revit file as a reference model to design around"><svg viewBox="0 0 24 24"><path d="M4 20V4h10l6 6v10zM14 4v6h6M12 18v-6M9 15l3-3 3 3" /></svg><span>Link RVT</span></button>
             <button class="tool" id="clear-rvt" title="Remove the reference model" disabled><svg viewBox="0 0 24 24"><path d="M4 20V4h10l6 6v10zM14 4v6h6M9.5 13l5 5M14.5 13l-5 5" /></svg><span>Remove link</span></button>
+            <button class="tool" id="open-dxf" title="Open a DXF drawing as line work under the plan"><svg viewBox="0 0 24 24"><path d="M4 20V4h10l6 6v10zM14 4v6h6M8 17l3-4 2 2 3-4" /></svg><span>Link DXF</span></button>
+            <input id="dxf-file" type="file" accept=".dxf" hidden />
             <button class="tool" id="open-ifc" title="Open an IFC file as a reference model to design around"><svg viewBox="0 0 24 24"><path d="M4 20V4h10l6 6v10zM14 4v6h6M8 17v-4M11 17v-4h3M11 15h2M17 13h-1.5v4H17" /></svg><span>Link IFC</span></button>
             <input id="rvt-file" type="file" accept=".rvt,.rfa,.rte,.rft" hidden />
             <input id="ifc-file" type="file" accept=".ifc" hidden />
@@ -248,6 +250,7 @@
         </div>
         <div class="group">
           <div class="tools">
+            <button class="tool" id="open-clash" title="Interference check: find elements of one group that run into another, such as ducts through beams"><svg viewBox="0 0 24 24"><path d="M3 9h12v6H3zM11 4h6v16h-6z" /><path d="M11 9h4v6h-4z" fill="currentColor" stroke="none" opacity=".35" /></svg><span>Interference check</span></button>
             <button class="tool" id="purge" title="Purge unused: remove the materials and types nothing in the project uses"><svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 11l4 5M14 11l-4 5" /></svg><span>Purge unused</span></button>
             <button class="tool" id="open-materials" title="Material Browser: the project's materials and their properties"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 000 16M4 12h16" /></svg><span>Materials</span></button>
             <button class="tool" id="open-types" title="Edit Assembly: the layers of the project's wall and floor types"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 9h16M4 13h16M4 19h16" /><path d="M4 15.5h16" opacity=".5" /></svg><span>Wall &amp; floor types</span></button>
@@ -335,6 +338,7 @@
             <footer>
               <span id="plan-title">Floor Plan</span>
               <span id="plan-zoom" title="Zoom">100%</span>
+              <select id="plan-type" aria-label="Kind of plan" title="Kind of plan: each shows the categories its drawing is about"></select>
               <select id="view-phase" aria-label="Phase the views look at" title="Phase the views look at"></select>
               <select id="sketch-shape" aria-label="Boundary sketch shape" title="How floor, roof, ceiling and room boundaries are sketched"><option value="line">Sketch: corner by corner</option><option value="rect">Sketch: rectangle</option><option value="polygon">Sketch: polygon</option><option value="circle">Sketch: circle</option></select>
               <input id="sketch-sides" type="number" min="3" max="64" value="6" title="Sides of the polygon" aria-label="Sides of the polygon" hidden />
@@ -396,7 +400,7 @@
     <footer class="statusbar">
       <span id="status"></span>
       <span class="cell" id="counts"></span>
-      <span class="cell">Units: mm</span>
+      <label class="cell">Units <select id="units" aria-label="Units lengths are typed and shown in"></select></label>
       <span class="cell" id="core-version" title="The modelling core is Rust compiled to WebAssembly"></span>
     </footer>
     <script type="module" src="/src/main.ts"></script>

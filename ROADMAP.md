@@ -50,7 +50,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Phasing | partial | named phases, created and demolished per element, a phase to view by (existing greyed, demolition red, future hidden); schedules and exports ignore it |
 | Design options | todo | |
 | Worksets / multi-user worksharing | todo | needs a server |
-| Units and project settings | todo | millimetres only |
+| Units and project settings | partial | Properties lengths in mm, cm, m, inches or feet (per browser); lists and ribbon fields stay in mm; no feet-and-inches entry |
 | Selection: multi-select, window select | done | shift-click and a selection box; group move, copy, rotate, mirror, delete |
 | Selection filters, select all instances | partial | Select all instances on the level, by kind and type; no filter dialog |
 
@@ -126,7 +126,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Export glTF | done | |
 | Export `.rvt` | blocked | no open tool writes a file Revit opens; Autodesk's cloud Revit engine is the one real route |
 | Link or import IFC | partial | an `.ifc` shown as a read-only reference in 3D and as a plan underlay; not converted to editable elements |
-| Link or import CAD (DWG, DXF, DGN), SKP, 3DM, OBJ, STEP | todo | DWG and DGN are proprietary formats |
+| Link or import CAD (DWG, DXF, DGN), SKP, 3DM, OBJ, STEP | partial | text DXF line work (lines, polylines, circles, arcs) as a plan underlay; no blocks, text or hatches; DWG and DGN are proprietary formats |
 | Import PDF and images as underlays | todo | |
 | Point clouds | todo | |
 | Load family, load as group | todo | |
@@ -154,7 +154,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Visual styles | partial | shaded, shaded with edges, hidden line, wireframe; no realistic or ray trace |
 | Section | partial | a line in plan gives a cut, flat view of the model; cut faces are not filled and it cannot be annotated |
 | Callout, drafting view, legend | todo | |
-| Reflected ceiling plan, structural plan, area plan | todo | |
+| Reflected ceiling plan, structural plan, area plan | partial | plan kinds (floor, reflected ceiling, structural, services) as category presets of the one plan window; not separate saved views |
 | Camera and walkthrough | todo | |
 | Schedules / quantities | partial | fixed columns per category, totals, CSV export; sort by a column and filter rows; not editable |
 | Sheet list, note block | todo | |
@@ -196,7 +196,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Worksharing, sync with central, coordination review | todo | needs a server |
-| Clash detection | todo | |
+| Clash detection | partial | Interference check between two groups by bounding boxes; click a result to select the pair |
 | Energy, daylight, heating and cooling loads, carbon | todo | |
 | Material Browser | partial | project materials with Identity, Graphics, Physical and Thermal properties; search, categories, new, duplicate, delete; no appearance assets or external libraries |
 | Paint | partial | paints whole elements, not single faces |

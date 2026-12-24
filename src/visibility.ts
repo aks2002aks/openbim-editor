@@ -24,6 +24,14 @@ export const CATEGORIES_3D = new Set([
 
 const STORAGE_KEY = 'web-bim-editor.view';
 
+/** Kinds of plan: each shows the categories its drawing is about. */
+export const PLAN_TYPES: [id: string, name: string, hidden: string[]][] = [
+  ['floor', 'Floor plan', []],
+  ['ceiling', 'Reflected ceiling plan', ['floor', 'room', 'door', 'stair', 'ramp', 'railing', 'component', 'structure', 'services', 'underlay', 'roof']],
+  ['structural', 'Structural plan', ['door', 'window', 'room', 'ceiling', 'roof', 'component', 'services', 'railing', 'tag', 'text', 'underlay']],
+  ['services', 'Services plan', ['room', 'ceiling', 'roof', 'component', 'railing', 'structure', 'underlay']],
+];
+
 export class ViewSettings {
   planHidden = new Set<string>();
   view3dHidden = new Set<string>();

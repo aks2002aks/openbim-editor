@@ -9,7 +9,7 @@ import {
   typeThickness,
   WALL_FUNCTIONS,
 } from './library';
-import { newId, OpeningKind, OpeningType, Phase, Store } from './model';
+import { newId, OpeningKind, OpeningType, Phase, SelectionKind, Store } from './model';
 import { CATEGORIES, CATEGORIES_3D, ViewSettings } from './visibility';
 
 type Say = (message: string, isError?: boolean) => void;
@@ -536,4 +536,96 @@ export function openOpeningTypes(store: Store, say: Say, kind: OpeningKind = 'do
   render();
   foot.textContent = '';
   render();
+}
+
+/** One element's box in the 3D scene. */
+interface Solid {
+  kind: SelectionKind;
+  id: string;
+  group: 'services' | 'structure' | 'walls' | 'floors' | 'other';
+  min: [number, number, number];
+  max: [number, number, number];
+}
+
+/**
+ * Interference check: the elements of two groups whose boxes overlap.
+ * Boxes are square to the axes, so an element that runs at an angle is tested by the box around it.
+ */
+export function openClashCheck(store: Store, say: Say): void {
+  const { body, foot } = dialog('Interference check', true);
+  body.classList.add('stack');
+  const GROUPS: [Solid['group'], string][] = [['services', 'Ducts and pipes'], ['structure', 'Beams, columns and footings'], ['walls', 'Walls'], ['floors', 'Floors, roofs and ceilings'], ['other', 'Stairs, ramps, components']];
+  const pick = (label: string, value: Solid['group']) => {
+    const s = el('select');
+    s.setAttribute('aria-label', label);
+    s.append(...GROUPS.map(([v, t]) => new Option(t, v)));
+    s.value = value;
+    s.addEventListener('change', run);
+    return s;
+  };
+  const first = pick('First group', 'services');
+  const second = pick('Second group', 'structure');
+  const results = el('div', { class: 'table' });
+  body.append(
+    el('p', { class: 'note', textContent: 'Finds elements of one group that run into elements of another, by the boxes around them: an element at an angle can be reported when it only passes close. Click a row to select the pair.' }),
+    el('div', { class: 'row' }, first, ' against ', second),
+    results,
+  );
+
+  function solids(): Solid[] {
+    const { positions, items } = store.scene();
+    const byId = new Map<string, Solid>();
+    for (const item of items) {
+      if (item.kind === 'opening' || item.role === 'void') continue;
+      const group: Solid['group'] =
+        item.kind === 'member' ? (item.role === 'service' ? 'services' : 'structure')
+        : item.kind === 'column' || item.kind === 'footing' ? 'structure'
+        : item.kind === 'wall' ? 'walls'
+        : item.kind === 'slab' ? 'floors'
+        : 'other';
+      const solid = byId.get(item.id) ?? { kind: item.kind, id: item.id, group, min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+      for (let v = item.start; v < item.start + item.count; v++) {
+        for (let a = 0; a < 3; a++) {
+          solid.min[a] = Math.min(solid.min[a], positions[v * 3 + a]);
+          solid.max[a] = Math.max(solid.max[a], positions[v * 3 + a]);
+        }
+      }
+      byId.set(item.id, solid);
+    }
+    return [...byId.values()];
+  }
+
+  function run(): void {
+    const all = solids();
+    const [as, bs] = [all.filter((s) => s.group === first.value), all.filter((s) => s.group === second.value)];
+    // Touching does not count: they must overlap by more than a centimetre every way.
+    const overlap = (a: Solid, b: Solid) => [0, 1, 2].every((k) => Math.min(a.max[k], b.max[k]) - Math.max(a.min[k], b.min[k]) > 0.01);
+    const seen = new Set<string>();
+    const clashes: [Solid, Solid][] = [];
+    for (const a of as) {
+      for (const b of bs) {
+        const key = [a.id, b.id].sort().join('|');
+        if (a.id === b.id || seen.has(key) || !overlap(a, b)) continue;
+        seen.add(key);
+        clashes.push([a, b]);
+      }
+    }
+    const table = el('table');
+    table.createTHead().append(el('tr', {}, ...['', 'First', 'Second', 'At height (mm)'].map((h) => el('th', { textContent: h }))));
+    const rows = table.createTBody();
+    clashes.forEach(([a, b], i) => {
+      const name = (s: Solid) => store.label({ kind: s.kind, id: s.id }) ?? s.kind;
+      const tr = el('tr', {}, el('td', { textContent: String(i + 1) }), el('td', { class: 'text', textContent: name(a) }), el('td', { class: 'text', textContent: name(b) }), el('td', { textContent: String(Math.round(Math.max(a.min[1], b.min[1]) * 1000)) }));
+      tr.style.cursor = 'pointer';
+      tr.title = 'Select these two elements';
+      tr.addEventListener('click', () => {
+        store.selectMany([{ kind: a.kind, id: a.id }, { kind: b.kind, id: b.id }]);
+        say(`Selected ${name(a)} and ${name(b)}.`);
+      });
+      rows.append(tr);
+    });
+    results.replaceChildren(clashes.length ? table : el('div', { class: 'empty', textContent: 'No interferences between these two groups.' }));
+    foot.textContent = `${clashes.length} interference${clashes.length === 1 ? '' : 's'} among ${as.length} and ${bs.length} elements.`;
+  }
+  run();
 }

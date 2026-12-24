@@ -32,10 +32,12 @@ import {
   wallLength,
   wallType,
 } from './model';
-import { openAssemblyEditor, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
+import { openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
 import { FAMILIES, LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
 import { readIfc } from './ifc-link';
-import { ViewSettings } from './visibility';
+import { PLAN_TYPES, ViewSettings } from './visibility';
+import { readDxf } from './dxf';
+import { currentUnit, fromUnit, setUnit, toUnit, Unit, UNIT_NAMES, unitStep } from './units';
 import { PlanView, Tool } from './plan';
 import { buildSchedule, coreVersion, scheduleCsv, SCHEDULES, toIfc } from './core';
 import { View3D, ViewName, VisualStyle } from './view3d';
@@ -251,6 +253,54 @@ sidesInput.addEventListener('change', () => {
 });
 $('open-materials').addEventListener('click', () => openMaterialBrowser(store, status));
 $('open-phases').addEventListener('click', () => openPhases(store, status));
+$('open-clash').addEventListener('click', () => openClashCheck(store, status));
+
+const unitSelect = $<HTMLSelectElement>('units');
+unitSelect.append(...UNIT_NAMES.map(([value, text]) => new Option(text, value)));
+unitSelect.value = currentUnit();
+unitSelect.addEventListener('change', () => {
+  setUnit(unitSelect.value as Unit);
+  renderProps();
+  status(`Lengths in Properties are now in ${UNIT_NAMES.find(([u]) => u === currentUnit())![1].toLowerCase()}. The ribbon's distances and the lists stay in millimetres.`);
+});
+
+const planType = $<HTMLSelectElement>('plan-type');
+planType.append(...PLAN_TYPES.map(([value, text]) => new Option(text, value)));
+planType.addEventListener('change', () => {
+  const [, name, hidden] = PLAN_TYPES.find(([id]) => id === planType.value)!;
+  view.planHidden = new Set(hidden);
+  view.changed();
+  status(`${name}: ${hidden.length ? 'showing the categories this drawing is about. Visibility/Graphics adjusts them.' : 'every category is shown.'}`);
+});
+
+const dxfInput = $<HTMLInputElement>('dxf-file');
+$('open-dxf').addEventListener('click', () => dxfInput.click());
+dxfInput.addEventListener('change', async () => {
+  const file = dxfInput.files?.[0];
+  dxfInput.value = '';
+  if (!file) return;
+  try {
+    status(openDxf(await file.text(), file.name));
+  } catch (err) {
+    status(`Could not open ${file.name}. ${(err as Error).message}`, true);
+  }
+});
+
+/** Show a DXF drawing's lines under the plan and on the ground in 3D. Returns a line about it. */
+function openDxf(text: string, fileName: string): string {
+  const { segments, entities } = readDxf(text);
+  if (!segments.length) throw new Error('No lines, polylines, circles or arcs were found in its model space.');
+  const positions = new Float32Array((segments.length / 2) * 3);
+  for (let i = 0; i < segments.length / 2; i++) positions.set([segments[i * 2], 0, segments[i * 2 + 1]], i * 3);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const root = new THREE.Group();
+  root.add(new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: 0x3f7fd6 })));
+  view3d.setReferenceObject(root);
+  plan.setUnderlay(segments);
+  $<HTMLButtonElement>('clear-rvt').disabled = false;
+  return `${fileName} is shown under the plan: ${entities} drawing entities, ${segments.length / 4} line segments. It is not editable and is not saved with the project.`;
+}
 $('open-opening-types').addEventListener('click', () => openOpeningTypes(store, status));
 $('open-visibility').addEventListener('click', () => openVisibility(view));
 $('hide-selected').addEventListener('click', () => {
@@ -967,15 +1017,19 @@ function mmField(label: string, metres: number, min: number, apply: (metres: num
   row.className = 'field';
   const input = document.createElement('input');
   input.type = 'number';
-  input.step = '10';
-  input.value = String(mm(metres));
+  // Typed and shown in the unit chosen in the status bar; `min` is in millimetres.
+  input.step = unitStep();
+  input.value = String(toUnit(metres));
+  input.title = `In ${currentUnit()}`;
   input.addEventListener('change', () => {
     const value = Number(input.value);
-    if (input.value === '' || !Number.isFinite(value) || value < min) {
-      input.value = String(mm(metres));
-      return status(`${label} must be at least ${min} mm.`, true);
+    if (input.value === '' || !Number.isFinite(value) || fromUnit(value) < min / 1000 - 1e-9) {
+      input.value = String(toUnit(metres));
+      return status(`${label} must be at least ${toUnit(min / 1000)} ${currentUnit()}.`, true);
     }
-    apply(value / 1000);
+    // Leaving a field as it was shown must not nudge the model by the rounding of the display.
+    if (value === toUnit(metres)) return;
+    apply(fromUnit(value));
   });
   row.append(label, input);
   return row;
@@ -1870,5 +1924,5 @@ view3d.fit();
 
 // For debugging from the browser console in development.
 if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
-  Object.assign(window, { bim: { store, plan, view3d, view, openRvt, openIfc, toIfc, parseProject } });
+  Object.assign(window, { bim: { store, plan, view3d, view, openRvt, openIfc, openDxf, toIfc, parseProject } });
 }
