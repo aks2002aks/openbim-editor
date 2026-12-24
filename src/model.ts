@@ -195,6 +195,10 @@ export interface ViewMark {
   bx?: number;
   by?: number;
   text?: string;
+  /** What its first point is tied to: an element, and where in that element's outline on the view the point is (0 to 1 across and up). */
+  tieA?: { id: string; u: number; v: number };
+  /** The same for a dimension's second point. */
+  tieB?: { id: string; u: number; v: number };
 }
 
 export interface Room {

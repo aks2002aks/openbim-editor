@@ -150,7 +150,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 |---|---|---|
 | Floor plan per level | done | |
 | 3D view (perspective orbit) | done | |
-| Elevations (north, south, east, west) and top view | partial | camera views of the 3D model, placed on sheets as hidden-line drawings; text, dimensions and spot elevations can be drawn on the four elevations, catching on the model's corners, and show on sheets; an annotation does not move when the model does |
+| Elevations (north, south, east, west) and top view | done | camera views of the 3D model, placed on sheets as hidden-line drawings; text, dimensions and spot elevations can be drawn on the four elevations, catching on the model's corners, and show on sheets; a point placed on an element is tied to it and follows it when it moves or changes size (by the element's outline on the view, so a point part-way along a sloping edge follows less exactly) |
 | Visual styles | done | shaded, realistic (soft sun shadows, a lit sky, and materials' own roughness, metal and surface pictures), shaded with edges, hidden line, wireframe; and a ray-traced still of the view from the Render button |
 | Section | done | a line in plan gives a cut, flat view of the model, each cut element filled in a shade of its own material; it can be placed on a sheet and annotated with text, dimensions and spot elevations |
 | Callout, drafting view, legend | done | callouts framed on a plan and shown enlarged on a sheet; a legend view of materials, line types and colour fill; drafting views kept under a name, showing only the lines, regions, text and dimensions drawn in them, which show in no other view, and placed on sheets |
@@ -187,7 +187,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 
 | Feature | Status | Notes |
 |---|---|---|
-| Conceptual mass, mass floors, model by face | partial | an extrusion as a mass, with its mass floors and gross floor area; floors, walls, a curtain system and a flat roof made from the mass on the levels it passes; a mass may narrow or widen toward its top, each level taking the outline and area it has at that height; roof panels on its sloping faces; curved sides come from arcs in its outline, as short flat faces; no doubly curved or freely shaped faces |
+| Conceptual mass, mass floors, model by face | done | an extrusion as a mass, with its mass floors and gross floor area; floors, walls, a curtain system and a flat roof made from the mass on the levels it passes; a mass may narrow or widen toward its top, each level taking the outline and area it has at that height; roof panels on its sloping faces; curved sides come from arcs in its outline, as short flat faces; masses are extrusions and blends: there are no doubly curved or freely shaped faces |
 | Toposolid / toposurface, building pad, property line | done | toposurface from points with heights (plan with contour lines, 3D, IFC), building pad that cuts the ground in 3D and in the IFC export, subregions of the ground with their own surface (a road or paving) in plan and 3D, grading the ground inside a subregion to a height, property line |
 | Site and parking components | done | tree, car, parking space, bench, lamp post, bollard and cycle stand families, beside the toposurface, building pad and property line tools |
 

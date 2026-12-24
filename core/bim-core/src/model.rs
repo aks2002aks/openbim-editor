@@ -1074,6 +1074,20 @@ pub struct ViewMark {
     pub by: f64,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
+    /// What its first point is tied to, so that it follows the model: an element, and where in the element's
+    /// outline on this view the point is (0 to 1 across, 0 to 1 up).
+    #[serde(default, rename = "tieA", skip_serializing_if = "Option::is_none")]
+    pub tie_a: Option<MarkTie>,
+    /// The same for a dimension's second point.
+    #[serde(default, rename = "tieB", skip_serializing_if = "Option::is_none")]
+    pub tie_b: Option<MarkTie>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct MarkTie {
+    pub id: String,
+    pub u: f64,
+    pub v: f64,
 }
 
 /// A project as the editor saves it. Lists a saved file leaves out are empty.

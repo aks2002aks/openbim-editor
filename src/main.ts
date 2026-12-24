@@ -48,7 +48,7 @@ import { fillLegend, PLAN_TYPES, ViewSettings } from './visibility';
 import { readDxf } from './dxf';
 import { readPdfPage } from './pdf-link';
 import { fetchCentral, merge, readLink, sendCentral, watchCentral, writeLink } from './share';
-import { MarkTool, paintMarks, ViewMarks } from './marks';
+import { MarkTool, paintMarks, ViewMarks, follow } from './marks';
 import { changeLocks, fetchLocks, heldByOther, Locks } from './share';
 import { currentUnit, feetInches, fromUnit, lengthText, lengthWithUnit, parseFeetInches, parseLength, setUnit, toUnit, Unit, UNIT_NAMES, unitLabel, unitStep } from './units';
 import { beamSystem, modifyTool, PlanView, Tool, topoTool } from './plan';
@@ -70,7 +70,7 @@ const marks: ViewMarks = new ViewMarks(
   store,
   (w, h) => {
     const map = view3d.flatMap(w, h);
-    return map ? { name: view3d.viewName, map, points: view3d.flatPoints() } : null;
+    return map ? { name: view3d.viewName, map, points: view3d.flatPoints(), boxes: view3d.flatBoxes() } : null;
   },
   (message, isError) => status(message, isError),
   () => markTools.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.classList.toggle('on', b.dataset.mark === marks.tool)),
@@ -79,7 +79,7 @@ view3d.onFrame = () => {
   markTools.hidden = !view3d.flatMap(1, 1);
   marks.draw();
 };
-view3d.overlay = (ctx, _w, h, name, map) => paintMarks(ctx, marks.of(name), map, Math.max(1, h / 420));
+view3d.overlay = (ctx, _w, h, name, map) => paintMarks(ctx, follow(marks.of(name), view3d.flatBoxes(true)), map, Math.max(1, h / 420));
 markTools.addEventListener('click', (e) => {
   const button = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-mark]');
   if (!button) return;

@@ -76,6 +76,34 @@ export class View3D {
    * The model's corners as they lie in the plane of the elevation or section shown: across the view, and
    * height. In a section, only what is beyond the cut, and where the cut passes through an edge.
    */
+  /**
+   * Each shown element's outline on the flat view: its least and greatest places across and up, by its id.
+   * Annotation tied to an element is kept on it with these. Empty when the view is not an elevation or section.
+   */
+  flatBoxes(whileDrawing = false): Map<string, [number, number, number, number]> {
+    const out = new Map<string, [number, number, number, number]>();
+    // While a picture of an elevation is being made for a sheet, the flat camera is on that view whatever the window shows.
+    if (!whileDrawing && ['3d', 'walk', 'top'].includes(this.viewName)) return out;
+    this.ortho.updateMatrixWorld();
+    const right = new THREE.Vector3().setFromMatrixColumn(this.ortho.matrixWorld, 0);
+    this.group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      const id = (mesh.userData.sel as { id?: string } | undefined)?.id;
+      if (!mesh.isMesh || !mesh.visible || !id) return;
+      const p = mesh.geometry.getAttribute('position').array as Float32Array;
+      const box = out.get(id) ?? [Infinity, Infinity, -Infinity, -Infinity];
+      for (let i = 0; i + 2 < p.length; i += 3) {
+        const u = p[i] * right.x + p[i + 2] * right.z;
+        box[0] = Math.min(box[0], u);
+        box[1] = Math.min(box[1], p[i + 1]);
+        box[2] = Math.max(box[2], u);
+        box[3] = Math.max(box[3], p[i + 1]);
+      }
+      out.set(id, box);
+    });
+    return out;
+  }
+
   flatPoints(): [number, number][] {
     if (['3d', 'walk', 'top'].includes(this.viewName)) return [];
     const s = this.sectionLine();

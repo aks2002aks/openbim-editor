@@ -97,7 +97,7 @@ export class ViewMarks {
     private canvas: HTMLCanvasElement,
     private store: Store,
     /** The view shown and how its plane lands on a canvas of a size; null when it is not an elevation or section. */
-    private flat: (w: number, h: number) => { name: string; map: FlatMap; points: [number, number][] } | null,
+    private flat: (w: number, h: number) => { name: string; map: FlatMap; points: [number, number][]; boxes?: Map<string, [number, number, number, number]> } | null,
     private say: (message: string, isError?: boolean) => void,
     /** Called when the tool changes, to light its button. */
     private onTool: () => void,
@@ -138,7 +138,7 @@ export class ViewMarks {
       if (this.tool) this.setTool('');
       return;
     }
-    paintMarks(this.ctx, this.of(view.name), view.map);
+    paintMarks(this.ctx, follow(this.of(view.name), view.boxes), view.map);
     if (this.tool && this.tool !== 'erase' && this.caught) {
       // A small square on the corner the next click will take.
       const [x, y] = view.map.toScreen(this.caught[0], this.caught[1]);
@@ -185,7 +185,14 @@ export class ViewMarks {
 
   private add(mark: Omit<ViewMark, 'id'>): void {
     const id = `vm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    this.store.putViewMarks([...(this.store.project.viewMarks ?? []), { id, ...mark }]);
+    // Each point is tied to the element whose outline it is on, so that it follows that element afterwards.
+    const rect = this.canvas.getBoundingClientRect();
+    const boxes = this.flat(rect.width, rect.height)?.boxes;
+    const tieA = tieTo(boxes, mark.ax, mark.ay);
+    const tieB = mark.kind === 'dim' ? tieTo(boxes, mark.bx ?? mark.ax, mark.by ?? mark.ay) : undefined;
+    // What is already there is kept where it now stands on the model.
+    const kept = (this.store.project.viewMarks ?? []).map((m) => (m.view === mark.view ? follow([m], boxes)[0] : m));
+    this.store.putViewMarks([...kept, { id, ...mark, ...(tieA ? { tieA } : {}), ...(tieB ? { tieB } : {}) }]);
   }
 
   private down(e: PointerEvent): void {
@@ -221,7 +228,7 @@ export class ViewMarks {
         }
         return Math.min(...spots.map(([sx, sy]) => Math.hypot(sx - x, sy - y)));
       };
-      const found = this.of(view.name).map((m) => [reach(m), m] as const).sort((a, b) => a[0] - b[0])[0];
+      const found = follow(this.of(view.name), view.boxes).map((m) => [reach(m), m] as const).sort((a, b) => a[0] - b[0])[0];
       if (!found || found[0] > 14) return this.say('Nothing to erase there: click on an annotation.', true);
       this.store.putViewMarks((this.store.project.viewMarks ?? []).filter((m) => m.id !== found[1].id));
       this.say('Annotation erased.');
@@ -256,4 +263,32 @@ export class ViewMarks {
     // Focus after the click that made it has finished, or the click takes the focus back.
     setTimeout(() => input.focus(), 0);
   }
+}
+
+/**
+ * The element a point of an annotation is on, and where in that element's outline on the view it is: the
+ * smallest element whose outline holds the point. Undefined where the point is on nothing.
+ */
+export function tieTo(boxes: Map<string, [number, number, number, number]> | undefined, u: number, v: number): { id: string; u: number; v: number } | undefined {
+  let best: { id: string; u: number; v: number; size: number } | undefined;
+  for (const [id, [u0, v0, u1, v1]] of boxes ?? []) {
+    if (u < u0 - 0.002 || u > u1 + 0.002 || v < v0 - 0.002 || v > v1 + 0.002) continue;
+    const size = (u1 - u0) * (v1 - v0);
+    if (!best || size < best.size) best = { id, u: u1 - u0 > 1e-6 ? (u - u0) / (u1 - u0) : 0, v: v1 - v0 > 1e-6 ? (v - v0) / (v1 - v0) : 0, size };
+  }
+  return best && { id: best.id, u: best.u, v: best.v };
+}
+
+/** Annotations moved to where the elements they are tied to now are. One tied to an element that has gone stays put. */
+export function follow(marks: ViewMark[], boxes: Map<string, [number, number, number, number]> | undefined): ViewMark[] {
+  if (!boxes?.size) return marks;
+  const at = (tie: { id: string; u: number; v: number } | undefined): [number, number] | null => {
+    const box = tie && boxes.get(tie.id);
+    return box ? [box[0] + tie.u * (box[2] - box[0]), box[1] + tie.v * (box[3] - box[1])] : null;
+  };
+  return marks.map((m) => {
+    const [a, b] = [at(m.tieA), at(m.tieB)];
+    if (!a && !b) return m;
+    return { ...m, ...(a ? { ax: a[0], ay: a[1] } : {}), ...(b ? { bx: b[0], by: b[1] } : {}) };
+  });
 }
