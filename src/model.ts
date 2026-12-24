@@ -231,6 +231,8 @@ export interface Ramp {
   width: number;
   rise: number;
   materialId?: string;
+  /** The length of a level landing half way up, if it has one. */
+  landing?: number;
 }
 
 export type MemberRole = 'beam' | 'strip' | 'brace' | 'duct' | 'pipe' | 'tray' | 'conduit';

@@ -81,12 +81,12 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Curtain wall, curtain grid, mullion | partial | glass or solid panels in an even grid of mullions; doors and windows stand in it, framed by mullions; one panel kind for the whole wall, no per-line grid editing |
 | Stair | partial | straight, straight with a landing, L (quarter turn), U (half turn) and spiral round a post, turning left or right; no winders or sketched stairs, and no handrail on a spiral |
 | Railing | partial | straight runs with posts, mid and top rail; handrails on a stair's flights and round its landings; not sketched along a path of their own on stairs |
-| Ramp | partial | straight, solid; no landings |
+| Ramp | partial | straight and solid, with an optional level landing half way up, in 3D and the IFC export; the plan does not mark the landing, and there are no turning ramps |
 | Model text, model line, model group | partial | model lines in plan and 3D; model groups: elements grouped on the Modify tab are picked and moved as one, Alt-click picking one alone, and a group copied and pasted is a group again; no model text, and a group cannot be saved to a file |
 | Room, room separator, room tag | done | click inside walls to place a room at their faces, and it follows those walls when they move; room separation lines; sketch as an alternative; name, department, area, tags |
 | Area and area boundary, colour-fill legends | partial | colour fill by name, department or area band, with a legend; an Area plan kind; rooms serve as areas, no separate area boundaries |
 | Openings: by face, shaft, wall, vertical, dormer | partial | shaft openings through floors, ceilings and flat roofs; empty wall openings (door height or with a sill); no face or dormer openings |
-| Reference planes, work planes | partial | named reference planes as guide lines in plan; no work planes, nothing snaps or locks to them |
+| Reference planes, work planes | partial | named reference planes as guide lines in plan; points snap onto them and onto grid lines, and to where two cross; no work planes, and nothing stays locked to a plane after it is drawn |
 
 ## Structure tab
 

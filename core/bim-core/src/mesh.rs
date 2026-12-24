@@ -750,16 +750,24 @@ pub fn scene(project: &Project) -> Scene {
         }
         let f = Frame::along(a, z, level.elevation);
         let (w, r) = (ramp.width / 2.0, ramp.rise);
-        // A wedge: the foot edge, the far edge on the floor, the far edge at the top.
-        let (a0, a1) = (f.world(0.0, 0.0, -w), f.world(0.0, 0.0, w));
-        let (b0, b1) = (f.world(length, 0.0, -w), f.world(length, 0.0, w));
-        let (c0, c1) = (f.world(length, r, -w), f.world(length, r, w));
+        // Solid from the floor up to its top: a wedge for each slope, a block under a landing.
         let start = b.mark();
-        b.quad(a0, a1, c1, c0); // the slope
-        b.quad(a0, b0, b1, a1); // underneath
-        b.quad(b0, c0, c1, b1); // the high end
-        b.tri(a0, c0, b0);
-        b.tri(a1, b1, c1);
+        let top = ramp.profile();
+        for s in top.windows(2) {
+            let ((x0, h0), (x1, h1)) = (s[0], s[1]);
+            let at = |x: f64, y: f64, z: f64| f.world(x, y, z);
+            b.quad(at(x0, h0, -w), at(x0, h0, w), at(x1, h1, w), at(x1, h1, -w)); // the top
+            b.quad(at(x0, 0.0, -w), at(x1, 0.0, -w), at(x1, 0.0, w), at(x0, 0.0, w)); // underneath
+            if h0 < 1e-9 {
+                // At the foot the sides come to a point.
+                b.tri(at(x0, 0.0, -w), at(x1, h1, -w), at(x1, 0.0, -w));
+                b.tri(at(x0, 0.0, w), at(x1, 0.0, w), at(x1, h1, w));
+            } else {
+                b.quad(at(x0, 0.0, -w), at(x0, h0, -w), at(x1, h1, -w), at(x1, 0.0, -w)); // one side
+                b.quad(at(x0, 0.0, w), at(x1, 0.0, w), at(x1, h1, w), at(x0, h0, w)); // the other
+            }
+        }
+        b.quad(f.world(length, 0.0, -w), f.world(length, r, -w), f.world(length, r, w), f.world(length, 0.0, w)); // the high end
         b.item(start, Kind::Ramp, &ramp.id, &ramp.level_id, "structure", true);
     }
 
@@ -1058,6 +1066,24 @@ mod tests {
         // A pad 6 by 4 takes its 24 square metres out of the ground.
         let cut = ground(r#","slabs":[{"id":"p","levelId":"l","kind":"pad","points":[{"x":5,"y":5},{"x":11,"y":5},{"x":11,"y":9},{"x":5,"y":9}],"thickness":0.3,"pitch":0}]"#);
         assert!((area(&cut) - 376.0).abs() < 1e-3, "{}", area(&cut));
+    }
+
+    #[test]
+    fn a_ramp_with_a_landing_is_level_half_way_up() {
+        let ramp = |more: &str| build(&format!(r#"{{{LEVEL},"ramps":[{{"id":"p","levelId":"l","ax":0,"ay":0,"bx":10,"by":0,"width":1.2,"rise":1{more}}}]}}"#));
+        // The volume under a plain ramp is half its box; a landing in the middle leaves it the same.
+        let volume = |s: &Scene| {
+            s.positions.chunks_exact(9).map(|t| f64::from(t[0] * (t[4] * t[8] - t[5] * t[7]) - t[1] * (t[3] * t[8] - t[5] * t[6]) + t[2] * (t[3] * t[7] - t[4] * t[6])) / 6.0).sum::<f64>().abs()
+        };
+        // Moved to stand on the level's elevation of 1, the volume is the same: only the shape matters.
+        let (plain, landed) = (ramp(""), ramp(r#","landing":2"#));
+        assert!((volume(&plain) - 0.5 * 10.0 * 1.0 * 1.2).abs() < 1e-3, "{}", volume(&plain));
+        assert!((volume(&landed) - 0.5 * 10.0 * 1.0 * 1.2).abs() < 1e-3, "{}", volume(&landed));
+        // On the landing, from 4 to 6 metres along, its top is half way up.
+        let level_top: Vec<f32> = landed.positions.chunks_exact(3).filter(|p| p[0] > 4.5 && p[0] < 5.5).map(|p| p[1]).collect();
+        assert!(level_top.is_empty(), "no corner lies inside the landing: it is one flat piece");
+        assert!(landed.positions.chunks_exact(3).any(|p| (p[0] - 4.0).abs() < 1e-6 && (p[1] - 1.5).abs() < 1e-6));
+        assert!(landed.positions.chunks_exact(3).any(|p| (p[0] - 6.0).abs() < 1e-6 && (p[1] - 1.5).abs() < 1e-6));
     }
 
     #[test]

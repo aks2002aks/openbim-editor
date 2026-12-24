@@ -451,8 +451,25 @@ pub struct Ramp {
     pub by: f64,
     pub width: f64,
     pub rise: f64,
+    /// The length of a level landing half way up, if it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landing: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material_id: Option<String>,
+}
+
+impl Ramp {
+    /// Its top from foot to head, as (distance along, height): one slope, or two with a level landing between.
+    pub fn profile(&self) -> Vec<(f64, f64)> {
+        let length = (self.bx - self.ax).hypot(self.by - self.ay);
+        match self.landing.filter(|l| *l > 0.05 && *l < length - 0.2) {
+            Some(landing) => {
+                let slope = (length - landing) / 2.0;
+                vec![(0.0, 0.0), (slope, self.rise / 2.0), (slope + landing, self.rise / 2.0), (length, self.rise)]
+            }
+            None => vec![(0.0, 0.0), (length, self.rise)],
+        }
+    }
 }
 
 /// A placed component: furniture, casework or a fixture, from a family.

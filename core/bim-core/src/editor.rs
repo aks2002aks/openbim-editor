@@ -95,6 +95,41 @@ impl Project {
                 }
             }
         }
+        // Then to the reference planes of the level and to the grid lines: onto the line, or where two cross.
+        let lines: Vec<(Point, Point)> = self
+            .details
+            .iter()
+            .filter(|d| d.shape == "refplane" && d.level_id == level)
+            .flat_map(|d| d.points.windows(2).map(|s| (s[0], s[1])).collect::<Vec<_>>())
+            .chain(self.grids.iter().map(|g| (Point::new(g.ax, g.ay), Point::new(g.bx, g.by))))
+            .filter(|(a, b)| a.distance(*b) > 1e-6)
+            .collect();
+        // Each line near the point: how far off it is, where along it the point falls, and the line.
+        let mut near: Vec<(f64, f64, Point, (f64, f64))> = lines
+            .iter()
+            .map(|(a, b)| {
+                let len = a.distance(*b);
+                let d = ((b.x - a.x) / len, (b.y - a.y) / len);
+                let along = (p.x - a.x) * d.0 + (p.y - a.y) * d.1;
+                let off = ((p.x - a.x) * d.1 - (p.y - a.y) * d.0).abs();
+                (off, along, *a, d)
+            })
+            .filter(|(off, _, _, _)| *off < reach)
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, along, a, d)) = near.first().copied() {
+            // Where it crosses another line that is also near, if any; otherwise the nearest place on it, on the grid along it.
+            let crossing = near.iter().skip(1).find_map(|(_, _, b, e)| {
+                let cross = d.0 * e.1 - d.1 * e.0;
+                if cross.abs() < 0.05 {
+                    return None;
+                }
+                let t = ((b.x - a.x) * e.1 - (b.y - a.y) * e.0) / cross;
+                Some(Point::new(round_to(a.x + d.0 * t, 1e-6), round_to(a.y + d.1 * t, 1e-6)))
+            });
+            let t = round_to(along, GRID);
+            return crossing.unwrap_or_else(|| Point::new(round_to(a.x + d.0 * t, 1e-6), round_to(a.y + d.1 * t, 1e-6)));
+        }
         match from {
             Some(from) if !free => {
                 let (dx, dy) = (p.x - from.x, p.y - from.y);
@@ -721,7 +756,7 @@ impl Editor {
     pub fn add_ramp(&mut self, level: &str, a: Point, b: Point) -> String {
         let id = self.new_id("ramp");
         self.checkpoint();
-        self.project.ramps.push(Ramp { id: id.clone(), level_id: level.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, width: 1.2, rise: 0.45, material_id: None });
+        self.project.ramps.push(Ramp { id: id.clone(), level_id: level.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, width: 1.2, rise: 0.45, landing: None, material_id: None });
         id
     }
 
@@ -2760,5 +2795,23 @@ mod tests {
         assert_eq!(e.project.groups.len(), 2);
         let copy = &e.project.groups[1];
         assert!(copy.name == "Core copy" && copy.members == vec![made[0].id.clone(), made[1].id.clone()]);
+    }
+
+    #[test]
+    fn points_snap_onto_reference_planes_and_grid_lines() {
+        let p = crate::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3},{"id":"u","name":"F","elevation":3,"height":3}],
+            "details":[{"id":"r","levelId":"l","shape":"refplane","points":[{"x":0,"y":1.03},{"x":10,"y":1.03}]}],
+            "grids":[{"id":"g","label":"1","ax":4.02,"ay":-5,"bx":4.02,"by":5}]}"#,
+        )
+        .unwrap();
+        let near = |a: Point, x: f64, y: f64| (a.x - x).abs() < 1e-6 && (a.y - y).abs() < 1e-6;
+        // Near the plane: onto it, on the grid along it. Near both: where they cross. Near neither: the plain grid.
+        assert!(near(p.snap("l", Point::new(2.52, 1.1), true, None, &[], 0.2), 2.5, 1.03));
+        assert!(near(p.snap("l", Point::new(4.1, 1.1), true, None, &[], 0.2), 4.02, 1.03));
+        assert!(near(p.snap("l", Point::new(7.02, 3.01), true, None, &[], 0.2), 7.0, 3.0));
+        // The plane is on its own level; the grid line is on every level.
+        assert!(near(p.snap("u", Point::new(2.52, 1.1), true, None, &[], 0.2), 2.5, 1.1));
+        assert!(near(p.snap("u", Point::new(4.1, 2.52), true, None, &[], 0.2), 4.02, 2.5));
     }
 }

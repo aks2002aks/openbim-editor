@@ -481,7 +481,10 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             let frame = w.axis(ramp.ax, -ramp.ay, 0.0, (ramp.bx - ramp.ax) / length, -(ramp.by - ramp.ay) / length);
             let ramp_placement = w.placement(Some(&storey_placement), &frame);
             // The side view of the ramp (a triangle: run by rise) pushed across its width.
-            let profile = w.outline(&[(0.0, 0.0), (length, 0.0), (length, ramp.rise)]);
+            // Its top follows its slopes and any landing between them.
+            let mut side = vec![(0.0, 0.0), (length, 0.0)];
+            side.extend(ramp.profile().into_iter().rev().take_while(|(x, _)| *x > 1e-9));
+            let profile = w.outline(&side);
             let at = w.point(&[0.0, ramp.width / 2.0, 0.0]);
             let z = w.direction(&[0.0, -1.0, 0.0]);
             let x = w.direction(&[1.0, 0.0, 0.0]);

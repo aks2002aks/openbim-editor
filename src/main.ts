@@ -2751,6 +2751,8 @@ function rampProps(r: Ramp): HTMLElement[] {
   return [
     mmField('Width', r.width, 300, (v) => edit((x) => (x.width = v))),
     mmField('Rise', r.rise, 10, (v) => edit((x) => (x.rise = v))),
+    checkField('Landing half way up', r.landing !== undefined, (v) => edit((x) => (v ? (x.landing = 1.5) : delete x.landing))),
+    ...(r.landing !== undefined ? [mmField('Landing length', r.landing, 300, (v) => edit((x) => (x.landing = Math.min(v, Math.max(0.3, run - 0.5))))), note(`Each slope is 1:${((run - r.landing) / r.rise).toFixed(1)}.`)] : []),
     note(`Run ${lengthWithUnit(run)}, slope 1:${(run / r.rise).toFixed(1)}. Drag its ends in plan to change the run.`),
     deleteButton('Delete ramp'),
   ];
