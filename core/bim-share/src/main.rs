@@ -180,6 +180,8 @@ fn handle(mut request: Request, shared: &Shared) {
                 }
                 // Someone else synchronised first: the sender must take their work in before sending its own.
                 Ok(Written::Stale(central)) => send(request, 409, central, &cors),
+                // It changes what someone else has checked out.
+                Ok(Written::Held(reason)) => error(request, 423, &reason, &cors),
                 Err(message) => error(request, 400, &message, &cors),
             }
         }

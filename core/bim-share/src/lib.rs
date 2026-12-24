@@ -38,6 +38,8 @@ pub enum Written {
     Saved(u64),
     /// Someone else synchronised first: the central copy as it now stands, for the sender to take in.
     Stale(String),
+    /// It changes or removes what someone else has checked out: the reason, naming them.
+    Held(String),
 }
 
 /// What came of asking for check-outs.
@@ -52,6 +54,47 @@ pub enum Taken {
 pub fn valid_lock(key: &str) -> bool {
     let id = key.strip_prefix("workset:").or_else(|| key.strip_prefix("element:")).unwrap_or("");
     !id.is_empty() && key.len() <= 200 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Every element of a project by id: whatever in its lists has an id.
+fn elements(project: &serde_json::Value) -> std::collections::BTreeMap<&str, &serde_json::Value> {
+    let mut out = std::collections::BTreeMap::new();
+    for list in project.as_object().into_iter().flat_map(|o| o.values()).filter_map(|v| v.as_array()) {
+        for item in list {
+            if let Some(id) = item.get("id").and_then(|i| i.as_str()) {
+                out.insert(id, item);
+            }
+        }
+    }
+    out
+}
+
+/// Whether `sent` changes or removes an element of `central` that someone other than `user` holds, by its own
+/// check-out or its workset's: the reason to refuse it, or None.
+pub fn touches_held(central: &serde_json::Value, sent: &serde_json::Value, locks: &std::collections::BTreeMap<String, String>, user: &str) -> Option<String> {
+    let (was, now) = (elements(central), elements(sent));
+    let workset_of = central.get("worksetOf").and_then(|w| w.as_object());
+    let mut held: Vec<(&str, &str)> = vec![];
+    for (id, item) in &was {
+        let workset = workset_of.and_then(|w| w.get(*id)).and_then(|w| w.as_str());
+        let holder = locks.get(&format!("element:{id}")).or_else(|| workset.and_then(|w| locks.get(&format!("workset:{w}"))));
+        if let Some(by) = holder.filter(|by| by.as_str() != user) {
+            if now.get(id) != Some(item) {
+                held.push((id, by.as_str()));
+            }
+        }
+    }
+    let (_, by) = *held.first()?;
+    Some(format!(
+        "{} element{} you changed {} checked out by {}{}. Open the central project to get {} back as {} now, then synchronise.",
+        held.len(),
+        if held.len() == 1 { "" } else { "s" },
+        if held.len() == 1 { "is" } else { "are" },
+        by,
+        if held.iter().any(|(_, other)| *other != by) { " and others" } else { "" },
+        if held.len() == 1 { "it" } else { "them" },
+        if held.len() == 1 { "it is" } else { "they are" },
+    ))
 }
 
 /// The central copies, one file a project, and beside each who has checked out what.
@@ -156,6 +199,16 @@ impl Store {
             return Ok(Written::Stale(central.unwrap_or_else(|| r#"{"revision":0,"project":null}"#.into())));
         }
         let user: String = request.user.as_deref().unwrap_or("someone").chars().take(80).collect();
+        // What someone else has checked out must arrive as the central copy has it.
+        let locks = self.locks(name).map_err(|e| e.to_string())?;
+        if locks.values().any(|by| by != &user) {
+            if let Some(central) = central.as_deref().and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok()) {
+                let sent: serde_json::Value = serde_json::from_str(project.get()).map_err(|_| "That is not a project.".to_string())?;
+                if let Some(reason) = touches_held(&central["project"], &sent, &locks, &user) {
+                    return Ok(Written::Held(reason));
+                }
+            }
+        }
         let next = format!(
             r#"{{"revision":{},"project":{},"user":{},"saved":{}}}"#,
             revision + 1,
@@ -201,6 +254,28 @@ mod tests {
         assert!(s.change_locks("p", " ", &keys(&["element:w1"]), &[]).is_err());
         assert!(s.change_locks("p", "Asha", &keys(&["../etc"]), &[]).is_err());
         assert!(valid_lock("element:wall-my1_2") && !valid_lock("element:") && !valid_lock("workset:a b"));
+    }
+
+    #[test]
+    fn a_write_that_changes_what_someone_else_holds_is_refused() {
+        let s = store("held");
+        let project = |h0: f64, h1: f64, extra: &str| {
+            format!(r#"{{"levels":[{{"id":"l"}}],"walls":[{{"id":"w0","height":{h0}}},{{"id":"w1","height":{h1}}}{extra}],"worksetOf":{{"w1":"shell"}}}}"#)
+        };
+        let write = |base: u64, body: &str, user: &str| s.write("p", &format!(r#"{{"base":{base},"project":{body},"user":"{user}"}}"#), "now").unwrap();
+        assert!(matches!(write(0, &project(3.0, 3.0, ""), "Asha"), Written::Saved(1)));
+        s.change_locks("p", "Ben", &["element:w0".to_string(), "workset:shell".to_string()], &[]).unwrap();
+        // Asha may add a wall, but not change the one Ben holds, nor one in the workset he holds, nor remove either.
+        assert!(matches!(write(1, &project(3.0, 3.0, r#",{"id":"w2","height":3}"#), "Asha"), Written::Saved(2)));
+        assert!(matches!(write(2, &project(4.0, 3.0, ""), "Asha"), Written::Held(why) if why.contains("Ben")));
+        assert!(matches!(write(2, &project(3.0, 4.0, ""), "Asha"), Written::Held(_)));
+        assert!(matches!(write(2, r#"{"levels":[{"id":"l"}],"walls":[]}"#, "Asha"), Written::Held(why) if why.starts_with("2 elements")));
+        // Ben may change what he holds; fields in another order are not a change.
+        assert!(matches!(write(2, r#"{"levels":[{"id":"l"}],"walls":[{"height":3.0,"id":"w0"},{"id":"w1","height":3.5}],"worksetOf":{"w1":"shell"}}"#, "Asha"), Written::Held(_)));
+        assert!(matches!(write(2, &project(5.0, 3.5, ""), "Ben"), Written::Saved(3)));
+        // Given back, they are free again.
+        s.change_locks("p", "Ben", &[], &["element:w0".to_string(), "workset:shell".to_string()]).unwrap();
+        assert!(matches!(write(3, &project(6.0, 6.0, ""), "Asha"), Written::Saved(4)));
     }
 
     #[test]
