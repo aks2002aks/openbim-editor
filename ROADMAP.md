@@ -59,7 +59,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Wall | done | chained drawing, typed lengths, snapping, types |
-| Wall layers / compound structure | partial | Edit Assembly: layers with function, material, thickness and core flag; drawn as one body, no layer wrapping or per-layer geometry |
+| Wall layers / compound structure | partial | Edit Assembly: layers with function, material, thickness and core flag; each layer is its own body in its own material in 3D, and a line in a fine plan; no layer wrapping at openings; IFC writes one body |
 | Wall location line | partial | centreline or either finish face; no core lines |
 | Wall function, structural usage, base offset, flip | done | function is on the type |
 | Top constraint to a level | done | a wall tied to a level keeps reaching it when the level moves; top offset |
@@ -93,10 +93,10 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Structural column | partial | same element as the architectural column; can be turned to any angle |
-| Beam | partial | rectangular section hung from the top of the level; beam systems fill a rectangular bay; braces that climb the level; no trusses |
+| Beam | partial | rectangular section hung from the top of the level; beam systems; braces; trusses (two chords and diagonals) from a line |
 | Structural wall and floor | partial | structural usage on walls; floors are the architectural ones |
 | Foundation: isolated | partial | pad footings, strip foundations under walls and slab foundations (the pad element, exported as a base slab) |
-| Rebar, area and path reinforcement, fabric | partial | main bars and links on columns, beams and wall foundations, drawn in 3D with the concrete seen through, with a schedule and steel weight; no area, path or fabric reinforcement |
+| Rebar, area and path reinforcement, fabric | partial | main bars and links on columns, beams and wall foundations, drawn in 3D; mesh reinforcement on floors and slab foundations; a schedule with steel weight; no path reinforcement, slab mesh is not drawn |
 | Analytical model, loads, boundary conditions | partial | line loads on beams and axial loads on columns; each beam checked as a simply supported span (moment, shear, deflection against span/250); no frame analysis or supports |
 | Links to analysis packages (ETABS, STAAD and others) | blocked | proprietary third-party software |
 
@@ -114,7 +114,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Ducts | partial | straight rectangular runs at a height, with fittings (elbow, tee, cross) where runs meet; diffuser and air handling unit families; no transitions or flexible duct |
 | Pipes | partial | straight round runs with a slope, with fittings where runs meet; plumbing fixtures are components; no valves or pressure loss |
 | Cable trays, conduits, electrical equipment, devices, lighting | partial | straight cable trays and conduits with fittings where they meet; panelboard, socket, switch and light families; circuits through Systems |
-| Systems, circuits, panel schedules, sizing and analysis | partial | named systems with elements assigned in Properties, and Select connected runs to gather a network; duct and pipe velocity checks with a suggested size; circuit load, current, breaker and cable; a Fittings schedule; every run is taken to carry the whole design flow |
+| Systems, circuits, panel schedules, sizing and analysis | partial | named systems with elements assigned in Properties; where runs form a network the design flow is shared among the terminals and each run is sized for what it feeds; circuit load, current, breaker and cable; a Fittings schedule; no pressure loss |
 | Fabrication parts (LOD 400) | todo | |
 
 ## Insert tab
@@ -158,8 +158,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Camera and walkthrough | partial | a walkthrough view at eye height, walked with the keyboard; saved cameras (per browser); no recorded paths |
 | Schedules / quantities | partial | fixed columns per category with a column chooser, totals, CSV export; sort by a column and filter rows; not editable |
 | Sheet list, note block | done | sheet list; general notes as a note block on sheets |
-| Sheets, title blocks, print to PDF | partial | sheets stored in the project, each with a number, name, paper size and several views (plans, callouts, 3D views, elevations, sections, schedules, legends, notes); views share the sheet or are placed by hand in percent; fixed title block |
-| Viewports, sheet list, revisions on sheets | partial | sheet list, revisions with a table on every sheet; viewports placed automatically or by typed position, not by dragging |
+| Sheets, title blocks, print to PDF | partial | sheets stored in the project with several views (plans, callouts, 3D views, elevations, sections, schedules, legends, notes), shared evenly or dragged into place; fixed title block |
+| Viewports, sheet list, revisions on sheets | done | sheet list, revisions with a table on every sheet; views dragged and sized on the sheet, or placed by typed position |
 | Visibility/Graphics by category, per view kind | done | plan and 3D; remembered per browser |
 | Hide in view, reveal hidden | done | until the session ends |
 | Graphic overrides per element, view templates, filters | partial | a colour per element in the views (per session); view templates saved in the browser; no rule-based filters |

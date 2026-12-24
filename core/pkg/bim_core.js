@@ -665,6 +665,22 @@ export class Editor {
         }
     }
     /**
+     * A truss between two points, `depth` metres deep. Returns how many members it is made of.
+     * @param {string} level
+     * @param {number} ax
+     * @param {number} ay
+     * @param {number} bx
+     * @param {number} by
+     * @param {number} depth
+     * @returns {number}
+     */
+    addTruss(level, ax, ay, bx, by, depth) {
+        const ptr0 = passStringToWasm0(level, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.editor_addTruss(this.__wbg_ptr, ptr0, len0, ax, ay, bx, by, depth);
+        return ret >>> 0;
+    }
+    /**
      * @param {string} level
      * @param {number} ax
      * @param {number} ay

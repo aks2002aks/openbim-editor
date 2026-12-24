@@ -10,7 +10,7 @@ import { allFamilies, OpeningKind, Part, Point, Selection, SlabKind, Store } fro
 import { fillLegend, fillValue, planCategory, selectionCategory, ViewSettings } from './visibility';
 
 /** Tools that draw from one point to another. */
-type LineTool = 'mirroraxis' | 'dimlinear' | 'dimradial' | 'dimdiameter' | 'measure' | 'wall' | 'curtain' | 'stair' | 'grid' | 'dimension' | 'railing' | 'ramp' | 'beam' | 'brace' | 'duct' | 'pipe' | 'tray' | 'conduit' | 'section';
+type LineTool = 'mirroraxis' | 'dimlinear' | 'dimradial' | 'dimdiameter' | 'measure' | 'wall' | 'curtain' | 'stair' | 'grid' | 'dimension' | 'railing' | 'ramp' | 'beam' | 'truss' | 'brace' | 'duct' | 'pipe' | 'tray' | 'conduit' | 'section';
 /** Tools that act on walls already drawn. */
 type WallTool = 'split' | 'trim' | 'align';
 /** Tools that draw a closed boundary. */
@@ -24,14 +24,14 @@ export const topoTool = { elevation: 0 };
 /** How the Mirror and Radial array tools act: keep the originals when mirroring; how many round the centre, over what angle. */
 export const modifyTool = { copy: true, count: 6, degrees: 360 };
 /** Spacing of the beams the Beam system tool lays, in metres. */
-export const beamSystem = { spacing: 0.6 };
+export const beamSystem = { spacing: 0.6, trussDepth: 1 };
 const isDetail = (tool: Tool): tool is DetailTool => tool === 'detail' || tool === 'region' || tool === 'mask' || tool === 'cloud' || tool === 'property' || tool === 'separator' || tool === 'callout' || tool === 'model' || tool === 'refplane' || tool === 'north';
 export type Tool =
   | 'select' | LineTool | OpeningKind | AreaTool | WallTool
   | 'column' | 'footing' | 'roomauto' | 'spot' | 'coord' | 'radial' | 'text' | 'tag' | 'component' | 'paint';
 
 const isLine = (tool: Tool): tool is LineTool =>
-  ['mirroraxis', 'dimlinear', 'dimradial', 'dimdiameter', 'measure', 'wall', 'curtain', 'stair', 'grid', 'dimension', 'railing', 'ramp', 'beam', 'brace', 'duct', 'pipe', 'tray', 'conduit', 'section'].includes(tool);
+  ['mirroraxis', 'dimlinear', 'dimradial', 'dimdiameter', 'measure', 'wall', 'curtain', 'stair', 'grid', 'dimension', 'railing', 'ramp', 'beam', 'truss', 'brace', 'duct', 'pipe', 'tray', 'conduit', 'section'].includes(tool);
 const isWallTool = (tool: Tool): tool is WallTool => tool === 'split' || tool === 'trim' || tool === 'align';
 const isOpening = (tool: Tool): tool is OpeningKind => tool === 'door' || tool === 'window';
 const isArea = (tool: Tool): tool is AreaTool =>
@@ -345,6 +345,7 @@ export class PlanView {
     else if (tool === 'ramp') this.store.addRamp(s.x, s.y, end.x, end.y);
     else if (tool === 'stair') this.store.addStair(s.x, s.y, end.x, end.y);
     else if (tool === 'grid') this.store.addGrid(s.x, s.y, end.x, end.y);
+    else if (tool === 'truss') this.onMessage(`Truss of ${this.store.addTruss(s, end, beamSystem.trussDepth)} members, ${Math.round(beamSystem.trussDepth * 1000)} mm deep.`);
     else if (tool === 'dimension') this.store.addDimension(s.x, s.y, end.x, end.y);
     else if (tool === 'dimlinear') this.store.addDimensionOf('linear', s, end);
     else if (tool === 'dimradial') this.store.addDimensionOf('radial', s, end);

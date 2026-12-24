@@ -30,6 +30,7 @@ export const editor_addStair: (a: number, b: number, c: number, d: number, e: nu
 export const editor_addTag: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
 export const editor_addText: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_addTopo: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+export const editor_addTruss: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
 export const editor_addWall: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
 export const editor_addWallFoundations: (a: number, b: number, c: number, d: number) => void;
 export const editor_alignWalls: (a: number, b: number, c: number, d: number, e: number, f: number) => void;

@@ -1005,6 +1005,13 @@ export class Store {
     return made;
   }
 
+  /** A truss between two points under the top of the level. Returns how many members it is made of. */
+  addTruss(a: Point, b: Point, depth: number): number {
+    const made = this.editor.addTruss(this.activeLevelId, a.x, a.y, b.x, b.y, depth);
+    if (made) this.changed();
+    return made;
+  }
+
   /** Put a strip foundation under each selected wall. Returns how many were made. */
   addWallFoundations(): number {
     if (!this.selection) return 0;

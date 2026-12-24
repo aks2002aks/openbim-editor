@@ -81,6 +81,7 @@ const HINTS: Record<Tool, string> = {
   beam: 'Beam: click its two ends. It hangs from the top of the level; set its size and height in Properties.',
   duct: 'Duct: click its two ends. It runs below the top of the level; set its size and height in Properties.',
   pipe: 'Pipe: click its two ends. Give it a rise in Properties to slope it.',
+  truss: 'Truss: click its two ends. Set its depth in Properties before drawing.',
   brace: 'Brace: click its foot, then its head. It climbs from the floor to the top of the level; set its rise and section in Properties.',
   tray: 'Cable tray: click its two ends. It runs below the top of the level; set its size and height in Properties.',
   conduit: 'Conduit: click its two ends. Set its diameter and height in Properties.',
@@ -694,6 +695,65 @@ function buildSheet(): HTMLElement {
   return sheet;
 }
 
+/**
+ * Let the views on the sheet shown be moved and sized with the pointer: drag a view to move it, drag its
+ * bottom right corner to size it. A view moved this way is placed by hand from then on.
+ */
+function placeByHand(sheetEl: HTMLElement): void {
+  const drawing = sheetEl.querySelector<HTMLElement>('.drawing');
+  if (!drawing) return;
+  [...drawing.querySelectorAll<HTMLElement>('.cell')].forEach((cell, index) => {
+    cell.style.cursor = 'move';
+    cell.title = 'Drag to move this view; drag its bottom right corner to size it';
+    const grip = document.createElement('i');
+    grip.className = 'grip';
+    cell.append(grip);
+    cell.addEventListener('pointerdown', (down) => {
+      const sizing = down.target === grip;
+      const area = drawing.getBoundingClientRect();
+      const box = cell.getBoundingClientRect();
+      // Where it is now, as fractions of the drawing area: its start whether it was placed or shared the sheet.
+      const start = [(box.left - area.left) / area.width, (box.top - area.top) / area.height, box.width / area.width, box.height / area.height];
+      let frame = start;
+      try {
+        // Keeps the drag when the pointer leaves the view.
+        cell.setPointerCapture(down.pointerId);
+      } catch {
+        // Without capture the drag still works while the pointer stays over the view.
+      }
+      down.preventDefault();
+      const move = (e: PointerEvent) => {
+        const [dx, dy] = [(e.clientX - down.clientX) / area.width, (e.clientY - down.clientY) / area.height];
+        // To the nearest hundredth, and kept on the sheet.
+        const snap = (n: number) => Math.round(n * 100) / 100;
+        frame = sizing
+          ? [start[0], start[1], snap(Math.min(Math.max(start[2] + dx, 0.1), 1 - start[0])), snap(Math.min(Math.max(start[3] + dy, 0.1), 1 - start[1]))]
+          : [snap(Math.min(Math.max(start[0] + dx, 0), 1 - start[2])), snap(Math.min(Math.max(start[1] + dy, 0), 1 - start[3])), start[2], start[3]];
+        cell.classList.add('placed');
+        Object.assign(cell.style, { left: `${frame[0] * 100}%`, top: `${frame[1] * 100}%`, width: `${frame[2] * 100}%`, height: `${frame[3] * 100}%` });
+      };
+      const up = () => {
+        cell.removeEventListener('pointermove', move);
+        cell.removeEventListener('pointerup', up);
+        if (frame === start) return;
+        const sheets = structuredClone(store.project.sheets);
+        const sheet = sheets.find((s) => s.id === currentSheetId);
+        if (!sheet?.views[index]) return;
+        sheet.views[index].frame = [Math.min(frame[0], 1), Math.min(frame[1], 1), Math.min(frame[2], 1 - frame[0]), Math.min(frame[3], 1 - frame[1])] as [number, number, number, number];
+        try {
+          store.putSheets(sheets);
+          status(`${sheetViewName(store.project, sheet.views[index])} placed by hand. Clear its Place field in Edit sheet to let it share the sheet again.`);
+        } catch (err) {
+          status((err as Error).message, true);
+        }
+        renderSheet();
+      };
+      cell.addEventListener('pointermove', move);
+      cell.addEventListener('pointerup', up);
+    });
+  });
+}
+
 function renderSheet(): void {
   try {
     ensureSheets();
@@ -705,6 +765,7 @@ function renderSheet(): void {
   pick.replaceChildren(...store.project.sheets.map((s) => new Option(`${s.number} - ${s.name}`, s.id)));
   pick.value = currentSheetId;
   $('sheet-holder').replaceChildren(built);
+  placeByHand(built);
 }
 $('sheet-pick').addEventListener('change', (e) => {
   currentSheetId = (e.target as HTMLSelectElement).value;
@@ -2439,6 +2500,19 @@ function renderProps(): void {
     }
     if (sel.kind === 'component' && data.system) extra.push(numField('Electrical load (W)', data.watts ?? 0, 0, 100000, (v) => set('watts', v)));
     const structural = sel.kind === 'column' || (sel.kind === 'member' && ['beam', 'strip'].includes(item?.role ?? ''));
+    if (sel.kind === 'slab' && ['floor', 'pad'].includes((item as { kind?: string } | undefined)?.kind ?? '')) {
+      // A slab's reinforcement is a mesh: bars both ways at one spacing.
+      const mesh = data.rebar;
+      extra.push(
+        checkField('Reinforced (mesh)', !!mesh, (v) => set('rebar', v ? { bars: 1, diameter: 10, links: 200 } : null)),
+        ...(mesh
+          ? [
+              numField('Mesh bar diameter (mm)', mesh.diameter, 5, 40, (v) => set('rebar', { ...mesh, diameter: v })),
+              numField('Mesh spacing (mm)', mesh.links, 50, 500, (v) => set('rebar', { ...mesh, links: v })),
+            ]
+          : []),
+      );
+    }
     if (sel.kind === 'member' && item?.role === 'brace') extra.push(mmField('Rise from foot to head', (item as Member).rise, -50000, (v) => store.change(sel, (m) => ((m as Member).rise = v))));
     if (structural) {
       extra.push(numField(sel.kind === 'column' ? 'Axial load (kN)' : 'Line load (kN/m)', data.load ?? 0, 0, 100000, (v) => set('load', v)));
@@ -2578,6 +2652,19 @@ function toolProps(): { title: string; icon: keyof typeof KIND_ICONS; rows: HTML
           renderProps();
         }),
         note('Click points on the ground in the plan. Each takes this height when it is clicked, so change it between clicks. Enter or double-click finishes.'),
+      ],
+    };
+  }
+  if (plan.tool === 'truss') {
+    return {
+      title: 'New truss',
+      icon: 'member',
+      rows: [
+        mmField('Depth between chords', beamSystem.trussDepth, 200, (v) => {
+          beamSystem.trussDepth = v;
+          renderProps();
+        }),
+        note('Click the two ends in the plan. The truss is a top chord under the top of the level, a bottom chord, and steel diagonals between them; each is a member you can select.'),
       ],
     };
   }

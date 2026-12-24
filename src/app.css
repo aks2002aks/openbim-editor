@@ -76,6 +76,9 @@ body.resizing canvas { pointer-events: none; }
 .sheet .frame { position: absolute; inset: calc(var(--mm) * 10); border: calc(var(--mm) * 0.5) solid #111; display: grid; grid-template-rows: 1fr calc(var(--mm) * 28); }
 .sheet .drawing { min-height: 0; display: grid; overflow: hidden; position: relative; }
 .sheet .cell.placed { position: absolute; background: #fff; }
+.sheet .cell { position: relative; }
+.sheet .cell .grip { position: absolute; right: 0; bottom: 0; width: calc(var(--mm) * 4); height: calc(var(--mm) * 4); cursor: nwse-resize; border-right: calc(var(--mm) * 0.6) solid #888; border-bottom: calc(var(--mm) * 0.6) solid #888; }
+#print-root .sheet .cell .grip { display: none; }
 .sheet .cell { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; padding: calc(var(--mm) * 1.5); overflow: hidden; }
 .sheet .cell > .content { min-height: 0; overflow: hidden; display: grid; place-items: center; }
 .sheet .cell > .caption { border-top: calc(var(--mm) * 0.35) solid #111; margin-top: calc(var(--mm) * 1); padding-top: calc(var(--mm) * 0.8); font-size: calc(var(--mm) * 3); font-weight: 600; display: flex; justify-content: space-between; gap: calc(var(--mm) * 4); }

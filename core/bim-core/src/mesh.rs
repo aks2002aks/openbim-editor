@@ -226,7 +226,8 @@ impl Builder<'_> {
 
     /// Wall from `y0` up to a top that may slope: one block for each run of `tops`.
     /// `half` is half the wall's thickness at its base, and `taper` what that becomes at a height: (half at the top, the height).
-    fn rising(&mut self, f: &Frame, tops: &[(f64, f64, f64, f64)], y0: f64, half: f64, taper: (f64, f64)) {
+    /// `band` is the part of the thickness to build, from -1 (the exterior face) to 1 (the interior): the whole wall, or one layer of it.
+    fn rising(&mut self, f: &Frame, tops: &[(f64, f64, f64, f64)], y0: f64, half: f64, taper: (f64, f64), band: (f64, f64)) {
         let at = |y: f64| half + (taper.0 - half) * (y / taper.1.max(1e-9)).clamp(0.0, 1.0);
         for &(x0, x1, t0, t1) in tops {
             if x1 - x0 < 0.001 || (t0 - y0 < 0.001 && t1 - y0 < 0.001) {
@@ -234,7 +235,7 @@ impl Builder<'_> {
             }
             let (t0, t1) = (t0.max(y0), t1.max(y0));
             // `side` is -1 or 1: the face across the wall; a tapered wall is narrower the higher it goes.
-            let w = |x: f64, y: f64, side: f64| f.world(x, y, side * at(y));
+            let w = |x: f64, y: f64, side: f64| f.world(x, y, (if side < 0.0 { band.0 } else { band.1 }) * at(y));
             let (z0, z1) = (-1.0, 1.0);
             self.quad(w(x1, y0, z0), w(x1, t1, z0), w(x1, t1, z1), w(x1, y0, z1)); // +x
             self.quad(w(x0, y0, z0), w(x0, y0, z1), w(x0, t0, z1), w(x0, t0, z0)); // -x
@@ -439,8 +440,6 @@ pub fn scene(project: &Project) -> Scene {
         cuts.sort_by(|x, y| x.0.total_cmp(&y.0));
 
         // The wall itself: solid between its openings, with a piece under and over each.
-        let start = b.mark();
-        let mut fills = vec![];
         // Past each end by half the thickness, so that walls meeting at a corner close it.
         // An end marked as not joining stops square at the wall's line.
         let (lead, tail) = match wall.unjoined.as_deref() {
@@ -449,22 +448,53 @@ pub fn scene(project: &Project) -> Scene {
             Some("both") => (0.0, 0.0),
             _ => (half, half),
         };
-        let mut cursor = -lead;
-        for (x0, x1, sill, top, opening) in cuts {
-            if x0 < cursor || x1 <= x0 {
-                continue; // overlaps the one before it
+        // A wall of a layered type is built layer by layer, each in its own material, from the exterior face in.
+        // A painted wall is one body in its paint.
+        let layers = p.assembly("wall", wall.type_id.as_deref()).filter(|t| t.layers.len() > 1 && wall.material_id.is_none());
+        let bands: Vec<((f64, f64), Option<&crate::model::Material>)> = match layers {
+            Some(ty) => {
+                let total: f64 = ty.layers.iter().map(|l| l.thickness).sum::<f64>().max(1e-9);
+                let mut from = 0.0;
+                ty.layers
+                    .iter()
+                    .map(|l| {
+                        let band = (-1.0 + 2.0 * from / total, -1.0 + 2.0 * (from + l.thickness) / total);
+                        from += l.thickness;
+                        (band, p.material(&l.material_id))
+                    })
+                    .collect()
             }
-            b.rising(&frame, &p.wall_tops(wall, cursor, x0), 0.0, half, taper);
-            b.rising(&frame, &[(x0, x1, sill, sill)], 0.0, half, taper);
-            b.rising(&frame, &p.wall_tops(wall, x0, x1), top, half, taper);
-            // An opening of a type with nothing in it is left empty.
-            if let Some(o) = opening.filter(|o| p.opening_type(&o.kind, o.type_id.as_deref()).is_none_or(|t| t.style != "void")) {
-                fills.push((o, x0, x1, top));
+            None => vec![((-1.0, 1.0), None)],
+        };
+        let mut fills = vec![];
+        for (n, (band, material)) in bands.iter().enumerate() {
+            let start = b.mark();
+            let mut cursor = -lead;
+            for &(x0, x1, sill, top, opening) in &cuts {
+                if x0 < cursor || x1 <= x0 {
+                    continue; // overlaps the one before it
+                }
+                b.rising(&frame, &p.wall_tops(wall, cursor, x0), 0.0, half, taper, *band);
+                b.rising(&frame, &[(x0, x1, sill, sill)], 0.0, half, taper, *band);
+                b.rising(&frame, &p.wall_tops(wall, x0, x1), top, half, taper, *band);
+                // An opening of a type with nothing in it is left empty.
+                if let Some(o) = opening.filter(|o| n == 0 && p.opening_type(&o.kind, o.type_id.as_deref()).is_none_or(|t| t.style != "void")) {
+                    fills.push((o, x0, x1, top));
+                }
+                cursor = x1;
             }
-            cursor = x1;
+            b.rising(&frame, &p.wall_tops(wall, cursor, length + tail), 0.0, half, taper, *band);
+            match material {
+                // A layer, in its own material.
+                Some(m) => {
+                    let count = b.mark() - start;
+                    if count > 0 {
+                        b.scene.items.push(Item { kind: Kind::Wall, id: wall.id.clone(), level_id: wall.level_id.clone(), role: "wall", color: Some(m.color), transparency: Some(m.transparency), start, count });
+                    }
+                }
+                None => b.item(start, Kind::Wall, &wall.id, &wall.level_id, "wall", true),
+            }
         }
-        b.rising(&frame, &p.wall_tops(wall, cursor, length + tail), 0.0, half, taper);
-        b.item(start, Kind::Wall, &wall.id, &wall.level_id, "wall", true);
 
         // What fills each opening: a door leaf or a pane of glass.
         for (o, x0, x1, top) in fills {
@@ -1095,5 +1125,27 @@ mod tests {
         // The door sits on the arc, half way round, where the wall runs across the plan.
         let door = p.plan("l").into_iter().find_map(|d| if let crate::plan::Draw::Opening { x, y, .. } = d { Some((x, y)) } else { None }).unwrap();
         assert!((door.0 - 2.0).abs() < 0.05 && (door.1 + 2.0).abs() < 0.05, "{door:?}");
+    }
+
+    #[test]
+    fn a_wall_of_a_layered_type_is_built_layer_by_layer() {
+        let mut p = crate::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"w","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.26,"height":3}]}"#,
+        )
+        .unwrap();
+        let ty = p.types.iter().find(|t| t.kind == "wall" && t.layers.len() > 1).expect("the library has a layered wall type").clone();
+        p.walls[0].type_id = Some(ty.id.clone());
+        p.walls[0].thickness = ty.thickness();
+        let s = scene(&p);
+        let bodies: Vec<&Item> = s.items.iter().filter(|i| i.id == "w").collect();
+        assert_eq!(bodies.len(), ty.layers.len(), "one body a layer");
+        // The first layer is the exterior face: the side the wall's left is on, up the plan for a wall drawn left to right.
+        let reach = |item: &Item| s.positions[item.start * 3..(item.start + item.count) * 3].chunks_exact(3).map(|v| v[2]).fold(f32::MAX, f32::min);
+        assert!((reach(bodies[0]) + (ty.thickness() / 2.0) as f32).abs() < 1e-5);
+        assert_eq!(bodies[0].color, p.material(&ty.layers[0].material_id).map(|m| m.color));
+        // Painted, it is one body again.
+        p.walls[0].material_id = Some("steel".into());
+        assert_eq!(scene(&p).items.iter().filter(|i| i.id == "w").count(), 1);
     }
 }

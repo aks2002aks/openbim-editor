@@ -1374,6 +1374,52 @@ const BREAKERS = [6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100];
 /** The copper cable, in mm², commonly run from each size of breaker. */
 const CABLE: Record<number, number> = { 6: 1, 10: 1.5, 16: 2.5, 20: 2.5, 25: 4, 32: 6, 40: 10, 50: 10, 63: 16, 80: 25, 100: 35 };
 
+/** Whether a component is where a system's flow comes from, not where it goes: plant, not a terminal. */
+const isSource = (c: { family: string }): boolean => ['ahu', 'panel'].includes(c.family);
+
+/**
+ * What each run of a system carries, in m³/s, when its runs join end to end into a network: the design
+ * flow is shared equally among the terminals, and a run carries the terminals on the far side of it from
+ * the source. Empty when there are no terminals to share it among.
+ */
+function networkFlows(
+  members: { id: string; ax: number; ay: number; bx: number; by: number }[],
+  components: { family: string; x: number; y: number }[],
+  design: number,
+): Map<string, number> {
+  const terminals = components.filter((c) => !isSource(c));
+  if (!members.length || !terminals.length) return new Map();
+  // The places runs end, joined where they meet.
+  const nodes: { x: number; y: number; load: number }[] = [];
+  const node = (x: number, y: number) => {
+    const at = nodes.findIndex((n) => Math.hypot(n.x - x, n.y - y) < 0.02);
+    return at >= 0 ? at : nodes.push({ x, y, load: 0 }) - 1;
+  };
+  const edges = members.map((m) => ({ id: m.id, a: node(m.ax, m.ay), b: node(m.bx, m.by) }));
+  const nearest = (x: number, y: number) => nodes.reduce((best, n, i) => (Math.hypot(n.x - x, n.y - y) < Math.hypot(nodes[best].x - x, nodes[best].y - y) ? i : best), 0);
+  for (const t of terminals) nodes[nearest(t.x, t.y)].load += design / terminals.length;
+  // The flow starts at the equipment; without any, at the run end farthest from the terminals.
+  const source = components.find(isSource);
+  const middle = { x: terminals.reduce((s, t) => s + t.x, 0) / terminals.length, y: terminals.reduce((s, t) => s + t.y, 0) / terminals.length };
+  const root = source ? nearest(source.x, source.y) : nodes.reduce((best, n, i) => (Math.hypot(n.x - middle.x, n.y - middle.y) > Math.hypot(nodes[best].x - middle.x, nodes[best].y - middle.y) ? i : best), 0);
+  const flows = new Map<string, number>();
+  const seen = new Set<number>([root]);
+  const feed = (at: number): number => {
+    let total = nodes[at].load;
+    for (const e of edges) {
+      const far = e.a === at ? e.b : e.b === at ? e.a : -1;
+      if (far < 0 || seen.has(far)) continue;
+      seen.add(far);
+      const through = feed(far);
+      flows.set(e.id, through);
+      total += through;
+    }
+    return total;
+  };
+  feed(root);
+  return flows;
+}
+
 /** Systems: the services systems, what is on each, and whether its ducts, pipes or cable are big enough. */
 export function openSystems(store: Store, say: Say): void {
   const { body, foot } = dialog('Systems', true);
@@ -1423,9 +1469,11 @@ export function openSystems(store: Store, say: Say): void {
         lines.push(breaker ? `${breaker} A breaker, ${CABLE[breaker]} mm² cable` : 'More than one 100 A circuit: split it');
         if (!breaker) warnings++;
       } else {
-        const flow = system.design / 1000; // m³/s
         const limit = medium === 'air' ? 6 : 2;
+        // What each run carries: the terminals it feeds, if the runs make a network from a source; else the whole design flow.
+        const carried = networkFlows(members, components, system.design / 1000);
         for (const m of members) {
+          const flow = carried.get(m.id) ?? system.design / 1000;
           const round = m.role === 'pipe' || m.role === 'conduit';
           const area = round ? (Math.PI * m.width * m.width) / 4 : m.width * m.depth;
           const speed = area > 0 ? flow / area : 0;
@@ -1437,7 +1485,8 @@ export function openSystems(store: Store, say: Say): void {
             lines.push(`${store.label({ kind: 'member', id: m.id })}: ${speed.toFixed(1)} m/s, ${fix}`);
           }
         }
-        if (!lines.length) lines.push(members.length && flow ? `All within ${limit} m/s` : members.length ? 'Give a design flow to size it' : 'Nothing on it yet');
+        if (carried.size) lines.unshift(`Flow shared among ${components.filter((c) => !isSource(c)).length} terminals`);
+        if (lines.length === (carried.size ? 1 : 0)) lines.push(members.length && system.design ? `All within ${limit} m/s` : members.length ? 'Give a design flow to size it' : 'Nothing on it yet');
       }
       const show = el('button', { textContent: 'Show', title: 'Select what is on this system', disabled: !ids.length });
       show.addEventListener('click', () => {
@@ -1462,7 +1511,7 @@ export function openSystems(store: Store, say: Say): void {
     const add = el('button', { textContent: 'Add system' });
     add.addEventListener('click', () => put([...systems, { id: newId('system'), name: `System ${systems.length + 1}`, kind: 'supply air', design: 0 }]));
     body.replaceChildren(
-      el('p', { class: 'note', textContent: 'Put ducts, pipes, cable runs and equipment on a system from Properties. Air is checked against 6 m/s and water against 2 m/s at the design flow; a circuit\'s load gives its current, breaker and cable. Every run is taken to carry the whole design flow.' }),
+      el('p', { class: 'note', textContent: 'Put ducts, pipes, cable runs and equipment on a system from Properties. Air is checked against 6 m/s and water against 2 m/s at the design flow; a circuit\'s load gives its current, breaker and cable. Where the runs join into a network with terminals on it (diffusers, fixtures) the design flow is shared equally among the terminals and each run carries what it feeds, from the equipment outward; otherwise every run is taken to carry the whole design flow.' }),
       el('div', { class: 'table' }, systems.length ? table : el('div', { class: 'empty', textContent: 'No systems yet.' })),
       el('div', { class: 'row' }, add),
     );
@@ -1509,6 +1558,18 @@ export function openStructure(store: Store): void {
   const bars = el('table');
   bars.createTHead().append(el('tr', {}, ...['Element', 'Main bars', 'Bar length (m)', 'Links', 'Steel (kg)'].map((h, i) => el('th', { textContent: h, class: i ? '' : 'text' }))));
   let steel = 0;
+  // Slabs carry a mesh: bars both ways at a spacing.
+  for (const s of p.slabs) {
+    const r = p.data?.[s.id]?.rebar;
+    if (!r) continue;
+    const area = Math.abs(s.points.reduce((sum, q, i) => sum + q.x * s.points[(i + 1) % s.points.length].y - s.points[(i + 1) % s.points.length].x * q.y, 0)) / 2;
+    // Each square metre holds a metre of bar for every spacing, each way.
+    const kg = ((area * 2 * 1000) / r.links) * ((r.diameter * r.diameter) / 162);
+    steel += kg;
+    bars.createTBody().append(
+      el('tr', {}, el('td', { class: 'text', textContent: store.label({ kind: 'slab', id: s.id }) ?? 'Slab' }), el('td', { textContent: `${r.diameter} mm mesh at ${r.links} both ways` }), el('td', { textContent: `${area.toFixed(1)} m²` }), el('td', { textContent: '' }), el('td', { textContent: kg.toFixed(1) })),
+    );
+  }
   const reinforced: [string, string, number, number, number][] = [
     ...p.columns.map((c) => [c.id, store.label({ kind: 'column', id: c.id }) ?? 'Column', c.height, c.width, c.depth] as [string, string, number, number, number]),
     ...p.members.filter((m) => m.role === 'beam' || m.role === 'strip').map((m) => [m.id, store.label({ kind: 'member', id: m.id }) ?? 'Beam', Math.hypot(m.bx - m.ax, m.by - m.ay), m.width, m.depth] as [string, string, number, number, number]),

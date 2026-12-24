@@ -245,6 +245,11 @@ impl Editor {
     pub fn add_wall_foundations(&mut self, selection: &str) -> Result<usize, JsError> {
         Ok(self.inner.add_wall_foundations(&sels(selection)?))
     }
+    /// A truss between two points, `depth` metres deep. Returns how many members it is made of.
+    #[wasm_bindgen(js_name = addTruss)]
+    pub fn add_truss(&mut self, level: &str, ax: f64, ay: f64, bx: f64, by: f64, depth: f64) -> usize {
+        self.inner.add_truss(level, Point::new(ax, ay), Point::new(bx, by), depth)
+    }
     #[wasm_bindgen(js_name = addFooting)]
     pub fn add_footing(&mut self, level: &str, x: f64, y: f64) -> String {
         self.inner.add_footing(level, Point::new(x, y))

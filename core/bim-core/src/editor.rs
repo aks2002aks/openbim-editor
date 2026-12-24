@@ -864,6 +864,34 @@ impl Editor {
         made
     }
 
+    /// A truss from `a` to `b` under the top of the level: a top and a bottom chord, `depth` apart,
+    /// and diagonals zig-zagging between them. One undo step. Returns how many members it is made of.
+    pub fn add_truss(&mut self, level: &str, a: Point, b: Point, depth: f64) -> usize {
+        let length = a.distance(b);
+        if length < 0.5 || depth < 0.2 {
+            return 0;
+        }
+        let top = self.level_height(level) - 0.05;
+        let (history, before) = (self.undo.len(), self.project.clone());
+        let member = |e: &mut Self, role: &str, from: Point, to: Point, size: f64, offset: f64, rise: f64| {
+            let id = e.new_id(role);
+            e.project.members.push(Member { id, level_id: level.into(), role: role.into(), ax: from.x, ay: from.y, bx: to.x, by: to.y, width: size, depth: size, offset, rise, material_id: Some("steel".into()) });
+        };
+        member(self, "beam", a, b, 0.1, top, 0.0);
+        member(self, "beam", a, b, 0.1, top - depth, 0.0);
+        // Diagonals: an even number of bays about as wide as the truss is deep, so that it ends as it began.
+        let bays = (((length / depth).round() as usize).max(2) + 1) / 2 * 2;
+        let at = |i: usize| Point::new(a.x + (b.x - a.x) * i as f64 / bays as f64, a.y + (b.y - a.y) * i as f64 / bays as f64);
+        for i in 0..bays {
+            let up = i % 2 == 0;
+            member(self, "brace", at(i), at(i + 1), 0.06, if up { top - depth } else { top }, if up { depth } else { -depth });
+        }
+        self.undo.truncate(history);
+        self.undo.push(before);
+        self.redo.clear();
+        bays + 2
+    }
+
     /// Put a strip foundation under each of the walls given, wider than the wall by 150 mm each side. Returns how many were made.
     pub fn add_wall_foundations(&mut self, sels: &[Sel]) -> usize {
         let walls: Vec<Wall> = sels.iter().filter(|s| s.kind == Kind::Wall).filter_map(|s| self.project.wall(&s.id).cloned()).filter(|w| w.curtain.is_none()).collect();
@@ -2228,5 +2256,18 @@ mod tests {
         let id = e.add_member(&level, "brace", p(0.0, 5.0), p(3.0, 5.0));
         let brace = e.project.members.iter().find(|m| m.id == id).unwrap();
         assert!(brace.rise > 2.0 && brace.offset < 0.2);
+    }
+
+    #[test]
+    fn a_truss_is_two_chords_and_diagonals_in_one_step() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let made = e.add_truss(&level, Point::new(0.0, 0.0), Point::new(8.0, 0.0), 1.0);
+        assert_eq!(made, 10, "two chords and eight diagonals");
+        let braces: Vec<&Member> = e.project.members.iter().filter(|m| m.role == "brace").collect();
+        // Each diagonal ends where the next begins, at the other chord.
+        assert!(braces.windows(2).all(|w| (w[0].offset + w[0].rise - w[1].offset).abs() < 1e-9 && (w[0].bx - w[1].ax).abs() < 1e-9));
+        e.undo();
+        assert!(e.project.members.is_empty());
     }
 }
