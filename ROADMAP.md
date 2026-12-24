@@ -41,7 +41,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Tabbed and tiled views, resizable panels | partial | one plan window and one 3D window; no free tiling |
 | Quick-access bar, ribbon tabs | done | Architecture, Annotate, Insert, View, Modify |
 | Keyboard shortcuts | done | tool keys, undo/redo, delete, duplicate; the key for each tool can be chosen |
-| Type system (families and types) | partial | editable wall, floor, door and window types; your own component families built from boxes, with a family editor; no parametric family editor |
+| Type system (families and types) | done | editable wall, floor, door and window types; your own component families with a family editor: boxes, named parameters, and formulas that set a box's place or size from the parameters and the component's width, depth and height; each placed component can have its own parameter values; families are built from boxes only |
 | Type selector for new elements | done | walls, floors, doors, windows and components, in Properties while the tool is active |
 | Clipboard: copy, cut, paste, paste to another level | done | Ctrl/Cmd+C, X, V; pasting on another level lands in the same place |
 | User Interface toggles (Properties, Project Browser, status bar) | done | View tab |

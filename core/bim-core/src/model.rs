@@ -667,6 +667,62 @@ pub struct FamilyDef {
     /// Its boxes: each one's centre (x across, y up from the floor, z front to back) and size.
     #[serde(default)]
     pub parts: Vec<crate::geometry::Part>,
+    /// Its parameters: named lengths in millimetres that its formulas use, each with the value it starts at.
+    /// A placed component can be given its own values.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub params: Vec<FamilyParam>,
+    /// Formulas that set a box's place or size from the parameters and the component's width, depth and height.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<FamilyRule>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct FamilyParam {
+    pub name: String,
+    pub value: f64,
+}
+
+/// One formula of a family: which box (counted from 0), which of its numbers ("x", "y", "z", "sx", "sy" or
+/// "sz"), and the sum that gives it in millimetres.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct FamilyRule {
+    pub part: usize,
+    pub field: String,
+    pub formula: String,
+}
+
+impl FamilyDef {
+    /// Its boxes for a component of a size, in metres: stretched with the component, then set by the
+    /// formulas, with the component's own values for the parameters where it has them. Err says which
+    /// formula does not work.
+    pub fn built(&self, width: f64, depth: f64, height: f64, own: &dyn Fn(&str) -> Option<f64>) -> Result<Vec<crate::geometry::Part>, String> {
+        let (kx, ky, kz) = (width / self.width.max(1e-6), height / self.height.max(1e-6), depth / self.depth.max(1e-6));
+        let mut parts: Vec<crate::geometry::Part> = self.parts.iter().map(|q| crate::geometry::Part { x: q.x * kx, y: q.y * ky, z: q.z * kz, sx: q.sx * kx, sy: q.sy * ky, sz: q.sz * kz }).collect();
+        let value = |name: &str| match name {
+            "width" => Some(width * 1000.0),
+            "depth" => Some(depth * 1000.0),
+            "height" => Some(height * 1000.0),
+            _ => own(name).or_else(|| self.params.iter().find(|p| p.name == name).map(|p| p.value)),
+        };
+        for rule in &self.rules {
+            let Some(part) = parts.get_mut(rule.part) else { return Err(format!("A formula is for box {}, which the family does not have.", rule.part + 1)) };
+            let metres = crate::expr::eval(&rule.formula, &value)? / 1000.0;
+            let size = matches!(rule.field.as_str(), "sx" | "sy" | "sz");
+            if size && metres < 0.001 {
+                return Err(format!("\"{}\" gives box {} a size of nothing or less.", rule.formula, rule.part + 1));
+            }
+            match rule.field.as_str() {
+                "x" => part.x = metres,
+                "y" => part.y = metres,
+                "z" => part.z = metres,
+                "sx" => part.sx = metres,
+                "sy" => part.sy = metres,
+                "sz" => part.sz = metres,
+                other => return Err(format!("\"{other}\" is not one of a box's numbers.")),
+            }
+        }
+        Ok(parts)
+    }
 }
 
 /// A parameter the project adds to its elements, such as a fire rating or a supplier.
@@ -1506,7 +1562,7 @@ impl Project {
         self.families.iter().find(|f| f.id == id).cloned().or_else(|| {
             crate::library::family(id).map(|f| FamilyDef {
                 id: f.id.into(), name: f.name.into(), category: f.category.into(), width: f.width, depth: f.depth, height: f.height,
-                material_id: f.material_id.into(), parts: vec![],
+                material_id: f.material_id.into(), parts: vec![], params: vec![], rules: vec![],
             })
         })
     }
@@ -1515,8 +1571,10 @@ impl Project {
     pub fn component_parts(&self, c: &Component) -> Vec<crate::geometry::Part> {
         match self.families.iter().find(|f| f.id == c.family && !f.parts.is_empty()) {
             Some(f) => {
-                let (kx, ky, kz) = (c.width / f.width.max(1e-6), c.height / f.height.max(1e-6), c.depth / f.depth.max(1e-6));
-                f.parts.iter().map(|q| crate::geometry::Part { x: q.x * kx, y: q.y * ky, z: q.z * kz, sx: q.sx * kx, sy: q.sy * ky, sz: q.sz * kz }).collect()
+                // The component's own values for the family's parameters, where it has been given any.
+                let own = |name: &str| self.data.get(&c.id).and_then(|d| d.get("params")).and_then(|v| v.get(name)).and_then(|v| v.as_f64());
+                // A value that breaks a formula leaves the family as it is drawn, stretched to the size.
+                f.built(c.width, c.depth, c.height, &own).or_else(|_| FamilyDef { rules: vec![], ..f.clone() }.built(c.width, c.depth, c.height, &own)).unwrap_or_default()
             }
             None => crate::geometry::component_parts(&c.family, c.width, c.depth, c.height),
         }

@@ -960,6 +960,8 @@ impl Editor {
         let fits = match key {
             "system" => value.as_str().is_some_and(|id| self.project.systems.iter().any(|s| s.id == id)),
             "load" | "watts" => value.as_f64().is_some_and(|n| n >= 0.0),
+            // A component's own values for its family's parameters: names with numbers.
+            "params" => value.as_object().is_some_and(|o| o.len() <= 50 && o.values().all(|v| v.as_f64().is_some_and(f64::is_finite))),
             // Drafting that belongs to one kept view only: that view's id.
             "view" => value.as_str().is_some_and(|id| self.project.plan_views.iter().any(|v| v.id == id)),
             // Path reinforcement along a model line: bars of a length, square to the line, at a spacing (all in mm).
@@ -1026,6 +1028,14 @@ impl Editor {
         if self.project.material(&f.material_id).is_none() {
             return Err("That family's material is not in this project.".into());
         }
+        // Its parameters are plain names, each once; its formulas must work with the values they start at.
+        for (i, param) in f.params.iter().enumerate() {
+            let plain = !param.name.is_empty() && param.name.chars().all(|c| c.is_alphanumeric() || c == '_') && !param.name.chars().next().is_some_and(|c| c.is_ascii_digit());
+            if !plain || ["width", "depth", "height", "min", "max"].contains(&param.name.as_str()) || f.params[..i].iter().any(|q| q.name == param.name) || !param.value.is_finite() {
+                return Err(format!("\"{}\" cannot be a parameter: a name is letters and digits, used once, and not width, depth or height.", param.name));
+            }
+        }
+        f.built(f.width, f.depth, f.height, &|_| None)?;
         self.checkpoint();
         match self.project.families.iter_mut().find(|x| x.id == f.id) {
             Some(slot) => *slot = f,
@@ -2689,6 +2699,34 @@ mod tests {
         e.undo();
         e.undo();
         assert_eq!(e.project.openings.iter().find(|o| o.id == door).unwrap().width, 0.8);
+    }
+
+    #[test]
+    fn a_familys_formulas_place_its_boxes_from_its_parameters() {
+        let mut e = Editor::new("t");
+        let material = e.project.materials[0].id.clone();
+        // A table: a top, and one leg whose place follows the width and an inset.
+        let family = |rules: &str| {
+            format!(
+                r#"{{"id":"own-table","name":"Table","category":"Furniture","width":1.2,"depth":0.8,"height":0.75,"materialId":"{material}",
+                "parts":[{{"x":0,"y":0.73,"z":0,"sx":1.2,"sy":0.04,"sz":0.8}},{{"x":0.5,"y":0.355,"z":0,"sx":0.05,"sy":0.71,"sz":0.05}}],
+                "params":[{{"name":"inset","value":100}},{{"name":"leg","value":50}}],"rules":[{rules}]}}"#
+            )
+        };
+        e.put_family(&family(r#"{"part":1,"field":"x","formula":"width / 2 - inset"},{"part":1,"field":"sx","formula":"leg"},{"part":0,"field":"sy","formula":"40"}"#)).unwrap();
+        let f = e.project.families[0].clone();
+        // At its own size: the leg 100 in from the edge. Twice as wide: still 100 in, and still 50 thick.
+        let leg = |width: f64, own: &dyn Fn(&str) -> Option<f64>| f.built(width, 0.8, 0.75, own).unwrap()[1].clone();
+        assert!((leg(1.2, &|_| None).x - 0.5).abs() < 1e-9);
+        let wide = leg(2.4, &|_| None);
+        assert!((wide.x - 1.1).abs() < 1e-9 && (wide.sx - 0.05).abs() < 1e-9, "{wide:?}");
+        // The top stays 40 thick however tall the table; a component's own inset moves its leg.
+        assert!((f.built(1.2, 0.8, 1.5, &|_| None).unwrap()[0].sy - 0.04).abs() < 1e-9);
+        assert!((leg(1.2, &|name| (name == "inset").then_some(250.0)).x - 0.35).abs() < 1e-9);
+        // What does not work is refused, with the reason.
+        assert!(e.put_family(&family(r#"{"part":1,"field":"x","formula":"width / 2 - gap"}"#)).unwrap_err().contains("gap"));
+        assert!(e.put_family(&family(r#"{"part":5,"field":"x","formula":"1"}"#)).is_err());
+        assert!(e.put_family(&family(r#"{"part":1,"field":"sx","formula":"leg - 50"}"#)).is_err());
     }
 
     #[test]

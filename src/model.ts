@@ -299,6 +299,10 @@ export interface FamilyDef {
   materialId: string;
   /** Its boxes: each one's centre (x across, y up from the floor, z front to back) and size. */
   parts: { x: number; y: number; z: number; sx: number; sy: number; sz: number }[];
+  /** Its parameters: named lengths in millimetres that its formulas use. A component can have its own values. */
+  params?: { name: string; value: number }[];
+  /** Formulas that set a box's place or size (in millimetres) from the parameters and the width, depth and height. */
+  rules?: { part: number; field: 'x' | 'y' | 'z' | 'sx' | 'sy' | 'sz'; formula: string }[];
 }
 
 /** Every family a component can be: the built-in ones, then the project's own. */
@@ -526,7 +530,7 @@ export interface Project {
   sheets: Sheet[];
   systems?: System[];
   /** Engineering data by element id: 'system', 'load', 'watts' and 'rebar'. */
-  data?: Record<string, { system?: string; load?: number; watts?: number; rebar?: { bars: number; diameter: number; links: number }; connectionA?: string; connectionB?: string; baseplate?: boolean; precast?: number; butt?: string; section?: string; rise?: number; sweep?: { height: number; size: number; depth: number }; attachTo?: string; flex?: boolean; gridLines?: number[]; supports?: string; pathRebar?: { diameter: number; spacing: number; length: number } }>;
+  data?: Record<string, { system?: string; load?: number; watts?: number; rebar?: { bars: number; diameter: number; links: number }; connectionA?: string; connectionB?: string; baseplate?: boolean; precast?: number; butt?: string; section?: string; rise?: number; sweep?: { height: number; size: number; depth: number }; attachTo?: string; flex?: boolean; gridLines?: number[]; supports?: string; pathRebar?: { diameter: number; spacing: number; length: number }; params?: Record<string, number> }>;
   /** The project's own component families, beside the built-in ones. */
   families?: FamilyDef[];
   /** Design options, and the option each element is in, by element id. */
@@ -1151,7 +1155,7 @@ export class Store {
   }
 
   /** Set a piece of engineering data on everything selected; null clears it. Throws if it does not fit. */
-  setData(key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar', value: unknown): void {
+  setData(key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params', value: unknown): void {
     if (!this.selection) return;
     this.editor.setData(this.picked, key, JSON.stringify(value));
     this.changed();

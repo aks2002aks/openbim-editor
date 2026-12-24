@@ -3297,7 +3297,7 @@ function renderProps(): void {
     const sel = store.selection;
     const data = store.project.data?.[sel.id] ?? {};
     const item = findElement(store.project, sel) as { role?: string; family?: string } | undefined;
-    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar', value: unknown) => {
+    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params', value: unknown) => {
       try {
         store.setData(key, value);
       } catch (err) {
@@ -3624,6 +3624,16 @@ function toolProps(): { title: string; icon: keyof typeof KIND_ICONS; rows: HTML
 
 function componentProps(c: Component): HTMLElement[] {
   const edit = editor('component', c.id);
+  // Its family's parameters, with this component's own values where it has been given any.
+  const family = store.project.families?.find((f) => f.id === c.family);
+  const own = store.project.data?.[c.id]?.params ?? {};
+  const paramRows = (family?.params ?? []).map((param) =>
+    numField(`${param.name} (mm)`, own[param.name] ?? param.value, -100000, 100000, (v) => {
+      const next = { ...own, [param.name]: v };
+      if (v === param.value) delete next[param.name];
+      store.setData('params', Object.keys(next).length ? next : null);
+    }),
+  );
   const text = (label: string, key: 'mark' | 'manufacturer' | 'model' | 'url') => {
     const row = document.createElement('label');
     row.className = 'field';
@@ -3649,6 +3659,7 @@ function componentProps(c: Component): HTMLElement[] {
     text('Manufacturer', 'manufacturer'),
     text('Model', 'model'),
     text('URL', 'url'),
+    ...paramRows,
     deleteButton('Delete component'),
   ];
 }

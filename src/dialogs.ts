@@ -1835,6 +1835,59 @@ export function openFamilies(store: Store, say: Say, save: (text: string, fileNa
       del.addEventListener('click', () => put({ parts: family.parts.filter((_, k) => k !== i) }));
       rows.append(el('tr', {}, el('td', { textContent: String(i + 1) }), cell('x'), cell('y'), cell('z'), cell('sx'), cell('sy'), cell('sz'), el('td', {}, del)));
     });
+    // Parameters: named lengths; and formulas that set a box's place or size from them.
+    const params = family.params ?? [];
+    const rules = family.rules ?? [];
+    const paramTable = el('table');
+    paramTable.createTHead().append(el('tr', {}, ...['Parameter', 'Starts at (mm)', ''].map((h) => el('th', { textContent: h, class: 'text' }))));
+    params.forEach((param, i) => {
+      const name = el('input', { value: param.name });
+      name.setAttribute('aria-label', 'Parameter name');
+      // Renaming a parameter renames it in the formulas too.
+      name.addEventListener('change', () => {
+        const next = name.value.trim();
+        const word = new RegExp(`\\b${param.name}\\b`, 'g');
+        put({ params: params.map((q, k) => (k === i ? { ...q, name: next } : q)), rules: rules.map((r) => ({ ...r, formula: r.formula.replace(word, next) })) });
+      });
+      const value = el('input', { type: 'number', value: String(param.value), step: '10' });
+      value.setAttribute('aria-label', `Value of ${param.name}`);
+      value.style.width = '6em';
+      value.addEventListener('change', () => put({ params: params.map((q, k) => (k === i ? { ...q, value: Number(value.value) || 0 } : q)) }));
+      const del = el('button', { textContent: '✕', title: 'Remove this parameter' });
+      del.addEventListener('click', () => put({ params: params.filter((_, k) => k !== i) }));
+      paramTable.createTBody().append(el('tr', {}, el('td', {}, name), el('td', {}, value), el('td', {}, del)));
+    });
+    const addParam = el('button', { textContent: 'Add parameter' });
+    addParam.addEventListener('click', () => {
+      let n = params.length + 1;
+      while (params.some((q) => q.name === `p${n}`)) n++;
+      put({ params: [...params, { name: `p${n}`, value: 100 }] });
+    });
+    const FIELDS: [string, string][] = [['x', 'Across'], ['y', 'Up to its middle'], ['z', 'Back'], ['sx', 'Wide'], ['sy', 'High'], ['sz', 'Deep']];
+    const ruleTable = el('table');
+    ruleTable.createTHead().append(el('tr', {}, ...['Box', 'Its', 'Formula (mm)', ''].map((h) => el('th', { textContent: h, class: 'text' }))));
+    rules.forEach((rule, i) => {
+      const change = (edit: Partial<(typeof rules)[number]>) => put({ rules: rules.map((r, k) => (k === i ? { ...r, ...edit } : r)) });
+      const box = el('select');
+      box.setAttribute('aria-label', 'Box');
+      box.append(...family.parts.map((_, k) => new Option(String(k + 1), String(k))));
+      box.value = String(rule.part);
+      box.addEventListener('change', () => change({ part: Number(box.value) }));
+      const field = el('select');
+      field.setAttribute('aria-label', 'Which of its numbers');
+      field.append(...FIELDS.map(([id, text]) => new Option(text, id)));
+      field.value = rule.field;
+      field.addEventListener('change', () => change({ field: field.value as (typeof rules)[number]['field'] }));
+      const formula = el('input', { value: rule.formula });
+      formula.setAttribute('aria-label', 'Formula');
+      formula.style.width = '16em';
+      formula.addEventListener('change', () => change({ formula: formula.value.trim() }));
+      const del = el('button', { textContent: '✕', title: 'Remove this formula' });
+      del.addEventListener('click', () => put({ rules: rules.filter((_, k) => k !== i) }));
+      ruleTable.createTBody().append(el('tr', {}, el('td', {}, box), el('td', {}, field), el('td', {}, formula), el('td', {}, del)));
+    });
+    const addRule = el('button', { textContent: 'Add formula' });
+    addRule.addEventListener('click', () => put({ rules: [...rules, { part: 0, field: 'sx', formula: 'width' }] }));
     const add = el('button', { textContent: 'Add box' });
     add.addEventListener('click', () => put({ parts: [...family.parts, { x: 0, y: family.height / 2, z: 0, sx: 0.2, sy: family.height, sz: 0.2 }] }));
     const saveOne = el('button', { textContent: 'Save family file', title: 'Save this family to a file that other projects can load' });
@@ -1853,6 +1906,11 @@ export function openFamilies(store: Store, say: Say, save: (text: string, fileNa
       el('div', { class: 'row' }, size('Width', 'width'), size('Depth', 'depth'), size('Height', 'height')),
       el('label', { class: 'field' }, 'Material', material),
       el('div', { class: 'table' }, table),
+      el('h4', { textContent: 'Parameters and formulas' }),
+      el('p', { class: 'note', textContent: 'A formula sets one number of a box, in millimetres, from the parameters and the component\'s own width, depth and height: for a leg that stays 100 in from the edge, its Across is "width / 2 - inset". It can add, take away, multiply, divide, use brackets and min( , ) and max( , ). A number with a formula no longer stretches with the component. Each placed component can be given its own values for the parameters in Properties.' }),
+      ...(params.length ? [el('div', { class: 'table' }, paramTable)] : []),
+      ...(rules.length ? [el('div', { class: 'table' }, ruleTable)] : []),
+      el('div', { class: 'row' }, addParam, addRule),
       el('div', { class: 'row' }, add, saveOne, remove),
     );
     if (!foot.textContent) foot.textContent = `${family.parts.length} box${family.parts.length === 1 ? '' : 'es'}; placed ${used} time${used === 1 ? '' : 's'}. Place it with the Component tool.`;
