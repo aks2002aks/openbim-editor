@@ -4,6 +4,7 @@
  */
 
 import * as THREE from 'three';
+import type { RayScene } from './raytrace';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -430,6 +431,61 @@ export class View3D {
    * A picture of the model from one of its views, for a sheet: hidden-line on white, `wPx` by `hPx`.
    * The window goes back to what it was showing afterwards.
    */
+  /**
+   * What is on screen now, as a scene for the ray tracer: every shown triangle with its colour, the eye and
+   * the corners of the picture, the sun if it is on, and a wide ground under the model for shadows to fall on.
+   */
+  rayScene(aspect: number): RayScene {
+    this.group.updateMatrixWorld(true);
+    const parts: { positions: Float32Array; colour: number; alpha: number }[] = [];
+    let total = 0;
+    const box = new THREE.Box3();
+    this.group.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.visible || mesh.userData.rule) return;
+      const material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
+      const geometry = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
+      const local = geometry.getAttribute('position');
+      if (!local || !material?.color) return;
+      const positions = new Float32Array(local.count * 3);
+      const p = new THREE.Vector3();
+      for (let i = 0; i < local.count; i++) {
+        p.fromBufferAttribute(local, i).applyMatrix4(mesh.matrixWorld);
+        positions.set([p.x, p.y, p.z], i * 3);
+        box.expandByPoint(p);
+      }
+      parts.push({ positions, colour: material.color.getHex(), alpha: material.transparent ? Math.min(1, material.opacity) : 1 });
+      total += positions.length;
+    });
+    // The ground: a wide plane just under the lowest point.
+    if (!box.isEmpty()) {
+      const [y, r] = [box.min.y - 0.01, Math.max(40, box.getSize(new THREE.Vector3()).length() * 3)];
+      const c = box.getCenter(new THREE.Vector3());
+      parts.push({ positions: Float32Array.from([c.x - r, y, c.z - r, c.x + r, y, c.z + r, c.x + r, y, c.z - r, c.x - r, y, c.z - r, c.x - r, y, c.z + r, c.x + r, y, c.z + r]), colour: 0xdfe3ea, alpha: 1 });
+      total += 18;
+    }
+    const triangles = new Float32Array(total);
+    const colours = new Float32Array(total / 3);
+    const alphas = new Float32Array(total / 9);
+    let at = 0;
+    for (const part of parts) {
+      triangles.set(part.positions, at);
+      for (let tri = at / 9; tri < (at + part.positions.length) / 9; tri++) {
+        colours.set([((part.colour >> 16) & 255) / 255, ((part.colour >> 8) & 255) / 255, (part.colour & 255) / 255], tri * 3);
+        alphas[tri] = part.alpha;
+      }
+      at += part.positions.length;
+    }
+    // The picture's corners on a plane in front of the eye, at the shape asked for.
+    const camera = this.camera.clone();
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+    const corner = (x: number, y: number) => new THREE.Vector3(x, y, 0.5).unproject(camera).toArray() as [number, number, number];
+    const toSun = this.sun.position.clone().sub(this.sun.target.position).normalize();
+    return { triangles, colours, alphas, eye: camera.position.toArray() as [number, number, number], corners: [corner(-1, 1), corner(1, 1), corner(-1, -1), corner(1, -1)], sun: this.sun.castShadow && toSun.y > 0.02 ? (toSun.toArray() as [number, number, number]) : null };
+  }
+
   snapshot(name: ViewName, wPx: number, hPx: number): string {
     const saved = { name: this.viewName, style: this.style, camera: this.cameraState(), size: this.renderer.getSize(new THREE.Vector2()), background: this.scene.background, box: this.box };
     const grid = this.scene.children.find((o) => o instanceof THREE.GridHelper);

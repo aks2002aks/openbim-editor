@@ -1,5 +1,6 @@
 /** The Material Browser and the Edit Assembly dialog. */
 
+import { trace, type RayScene } from './raytrace';
 import {
   AssemblyType,
   LAYER_FUNCTIONS,
@@ -2669,4 +2670,58 @@ export function solveFrame(
   });
   const moved = (k: number) => Math.max(0, ...nodes.map((_, i) => Math.abs(d[i * 3 + k])));
   return { members: out, sway: moved(0), sag: moved(1) };
+}
+
+/**
+ * A ray-traced picture of the 3D view as it stands: drawn a pass at a time, shown as it sharpens, and saved
+ * as a PNG. `scene` gives the view's triangles and eye for a picture of a shape.
+ */
+export function openRender(scene: (aspect: number) => RayScene, say: Say): void {
+  const { body, foot } = dialog('Ray-traced render', true);
+  body.classList.add('stack');
+  const sizes: [string, number, number][] = [['Draft, 480 × 300', 480, 300], ['Screen, 960 × 600', 960, 600], ['Print, 1600 × 1000', 1600, 1000]];
+  const size = el('select');
+  size.setAttribute('aria-label', 'Picture size');
+  size.append(...sizes.map(([text], i) => new Option(text, String(i))));
+  const quality = el('select');
+  quality.setAttribute('aria-label', 'Quality');
+  quality.append(new Option('Quick: 2 passes', '2'), new Option('Good: 6 passes', '6'), new Option('Fine: 16 passes', '16'));
+  quality.value = '6';
+  const canvas = el('canvas');
+  canvas.style.maxWidth = '100%';
+  canvas.style.background = '#dfe3ea';
+  const progress = el('span', { textContent: 'Rays are followed from the eye to the model: sunlight where nothing shades it, light from the sky and thrown back from nearby surfaces, and through glass. Turn the sun on in the 3D view for sunlight and shadows.' });
+  progress.className = 'note';
+  let running = 0;
+  const start = el('button', { textContent: 'Render' });
+  const save = el('button', { textContent: 'Save PNG', disabled: true });
+  start.addEventListener('click', async () => {
+    if (running) return void (running = 0);
+    const mine = (running = Date.now());
+    const [, w, h] = sizes[Number(size.value)];
+    [canvas.width, canvas.height] = [w, h];
+    const ctx = canvas.getContext('2d')!;
+    start.textContent = 'Stop';
+    save.disabled = true;
+    const began = performance.now();
+    const made = scene(w / h);
+    const pixels = await trace(made, w, h, Number(quality.value), (done) => {
+      progress.textContent = `${Math.round(done * 100)}% of ${made.triangles.length / 9} triangles' picture…`;
+      return running === mine;
+    });
+    ctx.putImageData(new ImageData(pixels as unknown as Uint8ClampedArray<ArrayBuffer>, w, h), 0, 0);
+    progress.textContent = `${running === mine ? 'Done' : 'Stopped'} in ${((performance.now() - began) / 1000).toFixed(1)} s: ${w} × ${h}, ${made.triangles.length / 9} triangles${made.sun ? ', in sunlight' : ', under an overcast sky (the sun is off)'}.`;
+    if (running === mine) running = 0;
+    start.textContent = 'Render';
+    save.disabled = false;
+  });
+  save.addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.href = canvas.toDataURL('image/png');
+    a.download = 'render.png';
+    a.click();
+    say('Saved the render as render.png.');
+  });
+  body.append(el('div', { class: 'row' }, size, quality, start, save), progress, canvas);
+  foot.addEventListener('click', () => (running = 0));
 }

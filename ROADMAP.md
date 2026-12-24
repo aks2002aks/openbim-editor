@@ -151,7 +151,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Floor plan per level | done | |
 | 3D view (perspective orbit) | done | |
 | Elevations (north, south, east, west) and top view | partial | camera views of the 3D model, placed on sheets as hidden-line drawings; text, dimensions and spot elevations can be drawn on the four elevations, catching on the model's corners, and show on sheets; an annotation does not move when the model does |
-| Visual styles | partial | shaded, realistic (soft sun shadows, a lit sky, and materials' own roughness, metal and surface pictures), shaded with edges, hidden line, wireframe; no ray tracing |
+| Visual styles | done | shaded, realistic (soft sun shadows, a lit sky, and materials' own roughness, metal and surface pictures), shaded with edges, hidden line, wireframe; and a ray-traced still of the view from the Render button |
 | Section | done | a line in plan gives a cut, flat view of the model, each cut element filled in a shade of its own material; it can be placed on a sheet and annotated with text, dimensions and spot elevations |
 | Callout, drafting view, legend | done | callouts framed on a plan and shown enlarged on a sheet; a legend view of materials, line types and colour fill; drafting views kept under a name, showing only the lines, regions, text and dimensions drawn in them, which show in no other view, and placed on sheets |
 | Reflected ceiling plan, structural plan, area plan | partial | plan kinds (floor, reflected ceiling, structural, services, area) as category presets; a plan can be kept as a named view in the project, listed under Floor Plans, with its level, kind, detail, cut height and what it shows; one plan window shows them in turn |
@@ -165,7 +165,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Graphic overrides per element, view templates, filters | done | a colour per element in the views (per session); view templates saved in the browser; view filters that colour, hide, dash or thicken elements by rule, in plan and 3D |
 | View range, crop region, scale, detail level | done | plan cut plane height; view depth; a drawing scale on screen, kept with a saved view; coarse, medium and fine detail; crop to the model or to a callout |
 | Section box | done | six sliders cut into the 3D model from each side |
-| Rendering, sun and shadows | partial | sun shadows for a latitude, date and hour; no ray-traced rendering |
+| Rendering, sun and shadows | done | sun shadows for a latitude, date and hour; a ray-traced render of the 3D view, drawn in the page a pass at a time and saved as a PNG: sunlight with true shadows, light from the sky and thrown back once from nearby surfaces, and glass that lets light through; plain colours only (no surface pictures, mirror reflections or artificial lights) |
 
 ## Modify tab
 

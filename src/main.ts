@@ -36,7 +36,7 @@ import {
   wallLength,
   wallType,
 } from './model';
-import { openShopDrawings, openWorksharing, openEnergy, openScriptConsole, openViewProperties, openStructure, openSystems, openFamilies, openViewTemplates, openSelectionFilter, openShortcuts, openWarnings, openNotes, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
+import { openRender, openShopDrawings, openWorksharing, openEnergy, openScriptConsole, openViewProperties, openStructure, openSystems, openFamilies, openViewTemplates, openSelectionFilter, openShortcuts, openWarnings, openNotes, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
 import { LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
 import { importIfc, readIfc } from './ifc-link';
 import { openGraph, readGraph, runGraph } from './graph';
@@ -1824,6 +1824,7 @@ let shiftHeld = false;
 for (const type of ['keydown', 'keyup'] as const) window.addEventListener(type, (e) => (shiftHeld = e.shiftKey));
 // Alt held: a click picks the one element, even inside a group.
 for (const type of ['keydown', 'keyup'] as const) window.addEventListener(type, (e) => (store.pickInsideGroups = e.altKey));
+$('render-rays').addEventListener('click', () => openRender((aspect) => view3d.rayScene(aspect), status));
 $('play-cameras').addEventListener('click', async () => {
   const path = Object.values(cameras);
   if (path.length < 2) return status('Save two or more cameras first (+ Camera): the path goes through them in the order they were saved.', true);
