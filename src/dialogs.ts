@@ -1032,3 +1032,129 @@ export function openViewTemplates(view: ViewSettings, say: Say): void {
   }
   render();
 }
+
+/**
+ * Energy: a steady-state estimate of the heat that passes through the
+ * building's fabric, from the areas in the model and the conductivity of
+ * its materials. It leaves out ventilation, solar and internal gains.
+ */
+export function openEnergy(store: Store): void {
+  const { body, foot } = dialog('Energy analysis', true);
+  body.classList.add('stack');
+  const inputs = { difference: 15, degreeDays: 1000, window: 2.8, door: 2.0 };
+  const results = el('div', { class: 'table' });
+  const number = (label: string, key: keyof typeof inputs, step: string) => {
+    const input = el('input', { type: 'number', value: String(inputs[key]), step, min: '0' });
+    input.style.width = '6em';
+    input.addEventListener('change', () => {
+      inputs[key] = Math.max(0, Number(input.value) || 0);
+      run();
+    });
+    return el('label', { class: 'field' }, label, input);
+  };
+  body.append(
+    el('p', { class: 'note', textContent: 'A fabric heat-loss estimate: area × U-value for the exterior walls, the windows and doors in them, the roofs, and the lowest floors. U-values come from each type\'s layers and the materials\' thermal conductivity. Ventilation, solar gain and equipment are not counted.' }),
+    el('div', { class: 'row' }, number('Inside to outside (K)', 'difference', '1'), number('Degree days a year', 'degreeDays', '100'), number('Window U (W/m²K)', 'window', '0.1'), number('Door U (W/m²K)', 'door', '0.1')),
+    results,
+  );
+
+  function run(): void {
+    const p = store.project;
+    const k = (id: string | undefined) => p.materials.find((m) => m.id === id)?.conductivity || 1;
+    // Surface resistances inside and out, then each layer's thickness over its conductivity.
+    const uOf = (layers: { materialId: string; thickness: number }[]) => 1 / (0.17 + layers.reduce((r, l) => r + l.thickness / k(l.materialId), 0));
+    const area = (pts: { x: number; y: number }[]) => Math.abs(pts.reduce((s, q, i) => s + q.x * pts[(i + 1) % pts.length].y - pts[(i + 1) % pts.length].x * q.y, 0)) / 2;
+    const groups = new Map<string, { area: number; ua: number }>();
+    const add = (name: string, a: number, u: number) => {
+      const g = groups.get(name) ?? { area: 0, ua: 0 };
+      g.area += a;
+      g.ua += a * u;
+      groups.set(name, g);
+    };
+    for (const wall of p.walls) {
+      const type = p.types.find((t) => t.kind === 'wall' && t.id === wall.type) ?? p.types.find((t) => t.kind === 'wall');
+      // An interior wall has the same air on both sides.
+      if (!wall.curtain && type && /interior|partition/i.test(type.function)) continue;
+      const length = Math.hypot(wall.bx - wall.ax, wall.by - wall.ay);
+      const openings = p.openings.filter((o) => o.wallId === wall.id);
+      for (const o of openings) add(o.kind === 'door' ? 'Doors' : 'Windows', o.width * o.height, o.kind === 'door' ? inputs.door : inputs.window);
+      const net = Math.max(0, length * wall.height - openings.reduce((s, o) => s + o.width * o.height, 0));
+      if (wall.curtain) add('Curtain walls', net, inputs.window);
+      else add(`Walls: ${type?.name ?? 'untyped'}`, net, type ? uOf(type.layers) : 1 / (0.17 + wall.thickness / 0.8));
+    }
+    const lowest = Math.min(...p.levels.map((l) => l.elevation));
+    for (const slab of p.slabs) {
+      const level = p.levels.find((l) => l.id === slab.levelId);
+      const type = p.types.find((t) => t.kind === 'floor' && t.id === slab.type);
+      const u = type ? uOf(type.layers) : 1 / (0.17 + slab.thickness / k(slab.materialId ?? 'concrete'));
+      if (slab.kind === 'roof') add('Roofs', area(slab.points) / Math.cos(((slab.pitch || 0) * Math.PI) / 180), u);
+      else if (slab.kind === 'floor' && level?.elevation === lowest) add('Lowest floors', area(slab.points), u);
+    }
+    const table = el('table');
+    table.createTHead().append(el('tr', {}, ...['Part of the fabric', 'Area (m²)', 'U (W/m²K)', 'Loss (W/K)', 'Share'].map((h, i) => el('th', { textContent: h, class: i ? '' : 'text' }))));
+    const rows = table.createTBody();
+    const total = [...groups.values()].reduce((s, g) => s + g.ua, 0);
+    for (const [name, g] of [...groups].sort((a, b) => b[1].ua - a[1].ua)) {
+      rows.append(
+        el('tr', {}, el('td', { class: 'text', textContent: name }), el('td', { textContent: g.area.toFixed(1) }), el('td', { textContent: g.area ? (g.ua / g.area).toFixed(2) : '' }), el('td', { textContent: g.ua.toFixed(1) }), el('td', { textContent: total ? `${Math.round((100 * g.ua) / total)}%` : '' })),
+      );
+    }
+    table.createTFoot().append(el('tr', {}, el('td', { class: 'text', textContent: 'Whole fabric' }), el('td', {}), el('td', {}), el('td', { textContent: total.toFixed(1) }), el('td', { textContent: '100%' })));
+    results.replaceChildren(groups.size ? table : el('div', { class: 'empty', textContent: 'There are no walls, roofs or floors to analyse yet.' }));
+    foot.textContent = groups.size
+      ? `Peak fabric loss ${(total * inputs.difference / 1000).toFixed(2)} kW at ${inputs.difference} K; about ${Math.round((total * inputs.degreeDays * 24) / 1000).toLocaleString()} kWh a year at ${inputs.degreeDays} degree days.`
+      : '';
+  }
+  run();
+}
+
+/** Scripts to start from. */
+const SCRIPT_EXAMPLES: [string, string][] = [
+  ['Count the elements', "for (const [name, list] of Object.entries(bim.project)) {\n  if (Array.isArray(list) && list.length) bim.log(name, list.length);\n}"],
+  ['A row of columns', "// Six columns, 3 m apart, on the active level.\nfor (let i = 0; i < 6; i++) bim.store.addColumn(i * 3, 0);\nbim.log('Added 6 columns.');"],
+  ['A rectangular room of walls', "const w = 6, d = 4;\nconst corners = [[0, 0], [w, 0], [w, d], [0, d]];\ncorners.forEach(([x, y], i) => {\n  const [nx, ny] = corners[(i + 1) % 4];\n  bim.store.addWall(x, y, nx, ny);\n});\nbim.store.addRoomAt(w / 2, d / 2);\nbim.log('Walls and a room added.');"],
+  ['Total wall length', "const total = bim.project.walls.reduce((s, w) => s + Math.hypot(w.bx - w.ax, w.by - w.ay), 0);\nbim.log('Walls:', total.toFixed(2), 'm');"],
+];
+
+/** A console for scripts that read and change the model through the editor's own commands. */
+export function openScriptConsole(store: Store, say: Say): void {
+  const { body, foot } = dialog('Script', true);
+  body.classList.add('stack');
+  const code = el('textarea', { value: SCRIPT_EXAMPLES[0][1], rows: 12, spellcheck: false });
+  code.setAttribute('aria-label', 'Script');
+  code.style.cssText = 'width:100%;font:12px ui-monospace,Menlo,monospace;';
+  const output = el('pre');
+  output.style.cssText = 'margin:0;max-height:160px;overflow:auto;font:12px ui-monospace,Menlo,monospace;white-space:pre-wrap;';
+  const examples = el('select');
+  examples.setAttribute('aria-label', 'Example scripts');
+  examples.append(...SCRIPT_EXAMPLES.map(([name], i) => new Option(name, String(i))));
+  examples.addEventListener('change', () => (code.value = SCRIPT_EXAMPLES[Number(examples.value)][1]));
+  const run = el('button', { textContent: 'Run' });
+  run.addEventListener('click', () => {
+    const lines: string[] = [];
+    const api = {
+      store,
+      get project() {
+        return store.project;
+      },
+      log: (...parts: unknown[]) => lines.push(parts.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')),
+    };
+    try {
+      // The script is the user's own, typed here: it runs in this page with the editor's commands in reach.
+      const result = new Function('bim', `"use strict";\n${code.value}`)(api);
+      if (result !== undefined) lines.push(String(result));
+      foot.textContent = 'Ran. Each command the script gave is an undo step.';
+      say('Script ran.');
+    } catch (err) {
+      lines.push(`Error: ${(err as Error).message}`);
+      foot.textContent = 'The script stopped with an error.';
+    }
+    output.textContent = lines.join('\n') || '(no output)';
+  });
+  body.append(
+    el('p', { class: 'note', textContent: 'JavaScript, with bim.project (the model, read-only), bim.store (the editor\'s commands: addWall, addColumn, addRoomAt, select, change, deleteSelection and the rest) and bim.log(). Lengths are in metres; y runs down the plan.' }),
+    el('div', { class: 'row' }, examples, run),
+    code,
+    output,
+  );
+}

@@ -35,7 +35,7 @@ import {
   wallLength,
   wallType,
 } from './model';
-import { openViewTemplates, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
+import { openEnergy, openScriptConsole, openViewTemplates, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
 import { FAMILIES, LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
 import { readIfc } from './ifc-link';
 import { fillLegend, PLAN_TYPES, ViewSettings } from './visibility';
@@ -273,6 +273,8 @@ sidesInput.addEventListener('change', () => {
 });
 $('open-materials').addEventListener('click', () => openMaterialBrowser(store, status));
 $('open-phases').addEventListener('click', () => openPhases(store, status));
+$('open-energy').addEventListener('click', () => openEnergy(store));
+$('open-script').addEventListener('click', () => openScriptConsole(store, status));
 $('open-options').addEventListener('click', () => openDesignOptions(store, view, status));
 $('open-parameters').addEventListener('click', () => openParameters(store, status));
 $('open-issues').addEventListener('click', () => openIssues(store, status));
