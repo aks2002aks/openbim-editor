@@ -16,6 +16,15 @@ impl Project {
         }
     }
 
+    /// The element with an id, whatever kind it is.
+    pub fn find(&self, id: &str) -> Option<Sel> {
+        use Kind::*;
+        [Wall, Opening, Slab, Column, Stair, Room, Grid, Dimension, Text, Tag, Railing, Ramp, Component, Member, Footing, Extrusion, Section, Shaft, Detail, Topo]
+            .into_iter()
+            .map(|k| Sel::new(k, id))
+            .find(|s| self.has(s))
+    }
+
     /// An element's name as the project browser lists it, such as "Door 2". None if it is gone.
     pub fn label(&self, sel: &Sel) -> Option<String> {
         if sel.kind == Kind::Grid {

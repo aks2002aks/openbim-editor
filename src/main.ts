@@ -35,7 +35,7 @@ import {
   wallLength,
   wallType,
 } from './model';
-import { openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
+import { openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
 import { FAMILIES, LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
 import { readIfc } from './ifc-link';
 import { fillLegend, PLAN_TYPES, ViewSettings } from './visibility';
@@ -273,6 +273,9 @@ sidesInput.addEventListener('change', () => {
 });
 $('open-materials').addEventListener('click', () => openMaterialBrowser(store, status));
 $('open-phases').addEventListener('click', () => openPhases(store, status));
+$('open-options').addEventListener('click', () => openDesignOptions(store, view, status));
+$('open-parameters').addEventListener('click', () => openParameters(store, status));
+$('open-issues').addEventListener('click', () => openIssues(store, status));
 $('wall-foundation').addEventListener('click', () => {
   const made = store.addWallFoundations();
   status(made ? `Added a strip foundation under ${made} wall${made === 1 ? '' : 's'}.` : 'Select the walls to put a foundation under first.', !made);
@@ -1919,6 +1922,38 @@ function renderProps(): void {
                           : ramp
                             ? rampProps(ramp)
                             : levelProps(store.activeLevel);
+  // The project's own parameters for this kind of element.
+  if (store.selection) {
+    const kind = store.selection.kind;
+    const values = store.project.values?.[store.selection.id] ?? {};
+    const fields = (store.project.parameters ?? [])
+      .filter((q) => q.category === 'all' || q.category === kind)
+      .map((q) => {
+        const set = (v: string | number | boolean | null) => {
+          try {
+            store.setValue(q.id, v);
+          } catch (err) {
+            status((err as Error).message, true);
+            renderProps();
+          }
+        };
+        if (q.kind === 'yesno') return checkField(q.name, values[q.id] === true, (v) => set(v));
+        return optionalTextField(q.name, String(values[q.id] ?? ''), (v) => {
+          if (v === '') return set(null);
+          if (q.kind === 'number') return Number.isFinite(Number(v)) ? set(Number(v)) : (status(`${q.name} takes a number.`, true), renderProps());
+          set(v);
+        });
+      });
+    rows.splice(rows.length - 1, 0, ...fields);
+    const options = store.project.options ?? [];
+    if (options.length) {
+      rows.splice(
+        rows.length - 1,
+        0,
+        selectField('Design option', [['', 'Main model (every option)'], ...options.map((o) => [o.id, o.name] as [string, string])], store.project.optionOf?.[store.selection.id] ?? '', (v) => store.setOption(v || null)),
+      );
+    }
+  }
   // Anything can be pinned where it is.
   if (store.selection) {
     const pinned = store.allSelected.every((s) => store.project.pinned?.includes(s.id));

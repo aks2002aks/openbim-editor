@@ -169,9 +169,12 @@ export class Editor {
      * Replace an element with the one in `json`; its id stays.
      */
     put(kind_word: string, id: string, json: string): void;
+    putIssues(json: string): void;
     putLevel(id: string, json: string): void;
     putMaterial(json: string): void;
     putOpeningType(json: string): void;
+    putOptions(json: string): void;
+    putParameters(json: string): void;
     /**
      * Replace the project's phases, given as JSON `[{ id, name }, …]`, earliest first.
      */
@@ -193,11 +196,16 @@ export class Editor {
      */
     scene(): Scene;
     setName(name: string): void;
+    setOption(selection: string, option?: string | null): void;
     setPhase(selection: string, field: string, phase?: string | null): void;
     /**
      * Say when the selected elements are built ("created") or taken down ("demolished"). No phase clears it.
      */
     setPinned(selection: string, pinned: boolean): void;
+    /**
+     * `json` is the value, or `null` to clear it.
+     */
+    setValue(selection: string, parameter: string, json: string): void;
     /**
      * Snap a point, as `[x, y]`. See `Project::snap`.
      */
@@ -374,9 +382,12 @@ export interface InitOutput {
     readonly editor_phaseStatuses: (a: number, b: number, c: number, d: number) => void;
     readonly editor_plan: (a: number, b: number, c: number, d: number) => void;
     readonly editor_put: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly editor_putIssues: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putLevel: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_putMaterial: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putOpeningType: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_putOptions: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_putParameters: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putPhases: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putRevisions: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putSheets: (a: number, b: number, c: number, d: number) => void;
@@ -386,8 +397,10 @@ export interface InitOutput {
     readonly editor_roomBoundaryAt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_scene: (a: number) => number;
     readonly editor_setName: (a: number, b: number, c: number) => void;
+    readonly editor_setOption: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_setPhase: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_setPinned: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly editor_setValue: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_snap: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => void;
     readonly editor_splitWall: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly editor_splitWallAt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;

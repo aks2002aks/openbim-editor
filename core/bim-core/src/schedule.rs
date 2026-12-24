@@ -7,7 +7,7 @@ use serde::Serialize;
 
 /// The schedules on offer, in the order the editor lists them.
 pub const SCHEDULES: &[&str] = &[
-    "Walls", "Doors", "Windows", "Rooms", "Columns", "Floors, roofs and ceilings", "Stairs", "Components", "Beams, ducts and pipes", "Materials",
+    "Walls", "Doors", "Windows", "Rooms", "Columns", "Floors, roofs and ceilings", "Stairs", "Components", "Beams, ducts and pipes", "Materials", "Project parameters",
 ];
 
 /// A cell: words, or a number the table can add up and align.
@@ -219,6 +219,27 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                     mm(m.offset).into(),
                     round(length * section, 3).into(),
                 ]);
+            }
+        }
+        "Project parameters" => {
+            // Every value the project's own parameters have been given.
+            columns = vec!["Element", "Level", "Parameter", "Value"];
+            summed = vec![];
+            for (id, values) in &p.values {
+                let Some(sel) = p.find(id) else { continue };
+                for param in p.parameters.iter().filter(|q| values.contains_key(&q.id)) {
+                    let value = &values[&param.id];
+                    rows.push(vec![
+                        p.label(&sel).unwrap_or_default().into(),
+                        p.level_of(&sel).map(|l| level(&l)).unwrap_or_default().into(),
+                        param.name.clone().into(),
+                        match value {
+                            serde_json::Value::Number(n) => Cell::Number(n.as_f64().unwrap_or(0.0)),
+                            serde_json::Value::Bool(b) => (if *b { "Yes" } else { "No" }).into(),
+                            other => other.as_str().unwrap_or_default().into(),
+                        },
+                    ]);
+                }
             }
         }
         "Materials" => {

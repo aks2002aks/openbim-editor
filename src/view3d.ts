@@ -188,7 +188,7 @@ export class View3D {
     const statuses = !this.exporting && this.view.phase ? this.store.phaseStatuses(this.view.phase) : {};
     for (const item of items) {
       const status = statuses[item.id];
-      if (!this.exporting && (this.view.view3dHidden.has(sceneCategory(item)) || this.view.hiddenIds.has(item.id) || status === 'hidden')) continue;
+      if (!this.exporting && (this.view.view3dHidden.has(sceneCategory(item)) || this.view.hiddenIds.has(item.id) || this.view.inOtherOption(this.store.project, item.id) || status === 'hidden')) continue;
       const lit = !this.exporting && this.store.isSelected(item.id);
       // Walls of the other levels stand back, so the active level reads clearly.
       const faded = !this.exporting && item.kind === 'wall' && item.levelId !== activeLevelId;

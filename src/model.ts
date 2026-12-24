@@ -220,6 +220,25 @@ export interface Footing {
   materialId?: string;
 }
 
+/** A parameter the project adds to its elements. */
+export interface Parameter {
+  id: string;
+  name: string;
+  /** The kind of element it applies to, or 'all'. */
+  category: string;
+  kind: 'text' | 'number' | 'yesno';
+}
+
+/** Something to sort out, noted against the model. */
+export interface Issue {
+  id: string;
+  title: string;
+  status: string;
+  note?: string;
+  elements?: string[];
+  created?: string;
+}
+
 /** A view placed on a sheet: a level's plan, a callout, a schedule (by name) or a legend. */
 export interface SheetView {
   kind: 'plan' | 'callout' | 'schedule' | 'legend';
@@ -392,6 +411,13 @@ export interface Project {
   details: Detail[];
   topos: Topo[];
   sheets: Sheet[];
+  /** Design options, and the option each element is in, by element id. */
+  options?: Phase[];
+  optionOf?: Record<string, string>;
+  /** The project's own parameters, and their values by element id and parameter id. */
+  parameters?: Parameter[];
+  values?: Record<string, Record<string, string | number | boolean>>;
+  issues?: Issue[];
   revisions: Revision[];
   /** The ids of elements pinned in place. */
   pinned?: string[];
@@ -927,6 +953,46 @@ export class Store {
     const made = this.editor.addWallFoundations(this.picked);
     if (made) this.changed();
     return made;
+  }
+
+  /** Replace the design options. Throws with the reason if they are not valid. */
+  putOptions(options: Phase[]): void {
+    this.editor.putOptions(JSON.stringify(options));
+    this.changed();
+  }
+
+  /** Put everything selected in a design option, or with null in every option. */
+  setOption(optionId: string | null): void {
+    if (!this.selection) return;
+    this.editor.setOption(this.picked, optionId ?? undefined);
+    this.changed();
+  }
+
+  /** Replace the project's parameters. Throws with the reason if they are not valid. */
+  putParameters(parameters: Parameter[]): void {
+    this.editor.putParameters(JSON.stringify(parameters));
+    this.changed();
+  }
+
+  /** Give everything selected a value for a parameter; null clears it. Throws if the value does not fit. */
+  setValue(parameterId: string, value: string | number | boolean | null): void {
+    if (!this.selection) return;
+    this.editor.setValue(this.picked, parameterId, JSON.stringify(value));
+    this.changed();
+  }
+
+  /** Replace the project's issues. */
+  putIssues(issues: Issue[]): void {
+    this.editor.putIssues(JSON.stringify(issues));
+    this.changed();
+  }
+
+  /** The element with an id, whatever kind it is. */
+  find(id: string): Picked | null {
+    for (const kind of Object.keys(LISTS) as SelectionKind[]) {
+      if ((this.project[LISTS[kind]] as { id: string }[]).some((x) => x.id === id)) return { kind, id };
+    }
+    return null;
   }
 
   /** Replace the project's sheets. Throws with the reason if they are not valid. */

@@ -40,6 +40,17 @@ export class ViewSettings {
   view3dHidden = new Set<string>();
   /** Elements hidden with Hide in view, until Unhide all. Not remembered between sessions. */
   hiddenIds = new Set<string>();
+  /** The design option the views show, or '' for the first. */
+  option = '';
+
+  /** Whether an element is left out of the views because it belongs to a design option other than the one shown. */
+  inOtherOption(p: Project, id: string): boolean {
+    const own = p.optionOf?.[id];
+    if (!own || !p.options?.length) return false;
+    const shown = p.options.some((o) => o.id === this.option) ? this.option : p.options[0].id;
+    return own !== shown;
+  }
+
   /** The phase the views look at, or '' to show everything as it is. */
   phase = '';
   private listeners = new Set<() => void>();

@@ -485,6 +485,33 @@ pub struct Shaft {
     pub through: bool,
 }
 
+/// A parameter the project adds to its elements, such as a fire rating or a supplier.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct Parameter {
+    pub id: String,
+    pub name: String,
+    /// The kind of element it applies to ("wall", "opening", "room" and so on), or "all".
+    pub category: String,
+    /// "text", "number" or "yesno".
+    pub kind: String,
+}
+
+/// Something to sort out, noted against the model.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct Issue {
+    pub id: String,
+    pub title: String,
+    /// "open", "in progress" or "closed".
+    pub status: String,
+    #[serde(default)]
+    pub note: String,
+    /// The ids of the elements it is about.
+    #[serde(default)]
+    pub elements: Vec<String>,
+    #[serde(default)]
+    pub created: String,
+}
+
 /// A view placed on a sheet.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct SheetView {
@@ -725,6 +752,19 @@ pub struct Project {
     pub details: Vec<Detail>,
     #[serde(default)]
     pub topos: Vec<Topo>,
+    /// Design options: alternatives for part of the design. An element in none of them is in every one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<Phase>,
+    /// The design option each element belongs to, by element id.
+    #[serde(default, rename = "optionOf", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub option_of: std::collections::BTreeMap<String, String>,
+    /// The project's own parameters, and their values by element id and parameter id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parameters: Vec<Parameter>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub values: std::collections::BTreeMap<String, std::collections::BTreeMap<String, serde_json::Value>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub issues: Vec<Issue>,
     #[serde(default)]
     pub sheets: Vec<Sheet>,
     #[serde(default)]

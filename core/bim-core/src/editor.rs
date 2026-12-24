@@ -547,6 +547,99 @@ impl Editor {
     }
 
     /// Replace the list of phases. Elements keep their phasing where their phase is still there.
+    /// Replace the design options. Elements in an option that is gone go back to being in every option.
+    pub fn put_options(&mut self, json: &str) -> Result<(), String> {
+        let options: Vec<Phase> = serde_json::from_str(json).map_err(|e| format!("Those options are not valid: {e}"))?;
+        if options.iter().any(|o| o.name.trim().is_empty()) {
+            return Err("A design option needs a name.".into());
+        }
+        self.checkpoint();
+        self.project.option_of.retain(|_, id| options.iter().any(|o| &o.id == id));
+        self.project.options = options;
+        Ok(())
+    }
+
+    /// Put elements in a design option, or with None in every option.
+    pub fn set_option(&mut self, sels: &[Sel], option: Option<&str>) {
+        if option.is_some_and(|id| !self.project.options.iter().any(|o| o.id == id)) {
+            return;
+        }
+        self.checkpoint();
+        for sel in sels {
+            match option {
+                Some(id) if self.project.has(sel) => {
+                    self.project.option_of.insert(sel.id.clone(), id.to_string());
+                }
+                _ => {
+                    self.project.option_of.remove(&sel.id);
+                }
+            }
+        }
+    }
+
+    /// Replace the project's parameters. Values of a parameter that is gone go with it.
+    pub fn put_parameters(&mut self, json: &str) -> Result<(), String> {
+        let parameters: Vec<Parameter> = serde_json::from_str(json).map_err(|e| format!("Those parameters are not valid: {e}"))?;
+        for (i, p) in parameters.iter().enumerate() {
+            if p.name.trim().is_empty() {
+                return Err("A parameter needs a name.".into());
+            }
+            if !["text", "number", "yesno"].contains(&p.kind.as_str()) {
+                return Err("A parameter holds text, a number, or yes or no.".into());
+            }
+            if parameters[..i].iter().any(|o| o.name == p.name && o.category == p.category) {
+                return Err(format!("There are two parameters called {} for the same elements.", p.name));
+            }
+        }
+        self.checkpoint();
+        for values in self.project.values.values_mut() {
+            values.retain(|id, _| parameters.iter().any(|p| &p.id == id));
+        }
+        self.project.values.retain(|_, v| !v.is_empty());
+        self.project.parameters = parameters;
+        Ok(())
+    }
+
+    /// Give elements a value for a parameter; `json` is the value, or "null" to clear it.
+    pub fn set_value(&mut self, sels: &[Sel], parameter: &str, json: &str) -> Result<(), String> {
+        let value: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("That value is not valid: {e}"))?;
+        let param = self.project.parameters.iter().find(|p| p.id == parameter).ok_or("That parameter is no longer in the project.")?.clone();
+        let fits = match param.kind.as_str() {
+            "number" => value.is_number(),
+            "yesno" => value.is_boolean(),
+            _ => value.is_string(),
+        };
+        if !value.is_null() && !fits {
+            return Err(format!("{} takes {}.", param.name, match param.kind.as_str() { "number" => "a number", "yesno" => "yes or no", _ => "text" }));
+        }
+        self.checkpoint();
+        for sel in sels.iter().filter(|s| param.category == "all" || param.category == s.kind.word()) {
+            if !self.project.has(sel) {
+                continue;
+            }
+            if value.is_null() || value.as_str() == Some("") {
+                if let Some(v) = self.project.values.get_mut(&sel.id) {
+                    v.remove(parameter);
+                }
+            } else {
+                self.project.values.entry(sel.id.clone()).or_default().insert(parameter.to_string(), value.clone());
+            }
+        }
+        self.project.values.retain(|_, v| !v.is_empty());
+        Ok(())
+    }
+
+    /// Replace the project's issues.
+    pub fn put_issues(&mut self, json: &str) -> Result<(), String> {
+        let issues: Vec<Issue> = serde_json::from_str(json).map_err(|e| format!("Those issues are not valid: {e}"))?;
+        if issues.iter().any(|i| i.title.trim().is_empty()) {
+            return Err("An issue needs a title.".into());
+        }
+        self.checkpoint();
+        self.project.issues = issues;
+        Ok(())
+    }
+
     /// Replace the project's sheets.
     pub fn put_sheets(&mut self, json: &str) -> Result<(), String> {
         let sheets: Vec<Sheet> = serde_json::from_str(json).map_err(|e| format!("Those sheets are not valid: {e}"))?;
@@ -925,6 +1018,10 @@ impl Editor {
             self.project.phasing.remove(&sel.id);
         }
         self.project.pinned.retain(|id| !sels.iter().any(|s| &s.id == id));
+        for sel in sels {
+            self.project.option_of.remove(&sel.id);
+            self.project.values.remove(&sel.id);
+        }
         let p = &self.project;
         let alive: Vec<bool> = p.tags.iter().map(|t| p.anchor(&t.target).is_some()).collect();
         let mut alive = alive.into_iter();
@@ -1738,5 +1835,29 @@ mod tests {
         assert!(e.put_revisions(r#"[{"id":"r1","number":" ","date":"","description":""}]"#).is_err());
         let id = e.add_detail(&level, "callout", vec![Point::new(0.0, 0.0), Point::new(2.0, 0.0), Point::new(2.0, 2.0), Point::new(0.0, 2.0)]);
         assert_eq!(e.project.details.iter().find(|d| d.id == id).unwrap().name.as_deref(), Some("Callout 1"));
+    }
+
+    #[test]
+    fn options_parameters_and_issues_are_kept_with_the_project() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let wall = Sel::new(Kind::Wall, &e.add_wall(&level, Point::new(0.0, 0.0), Point::new(4.0, 0.0), None));
+        e.put_options(r#"[{"id":"a","name":"Scheme A"},{"id":"b","name":"Scheme B"}]"#).unwrap();
+        e.set_option(&[wall.clone()], Some("b"));
+        assert_eq!(e.project.option_of.get(&wall.id).map(String::as_str), Some("b"));
+        e.put_parameters(r#"[{"id":"fr","name":"Fire rating","category":"wall","kind":"number"},{"id":"sup","name":"Supplier","category":"opening","kind":"text"}]"#).unwrap();
+        e.set_value(&[wall.clone()], "fr", "60").unwrap();
+        assert!(e.set_value(&[wall.clone()], "fr", "\"sixty\"").unwrap_err().contains("a number"));
+        // A parameter for doors and windows does not land on a wall.
+        e.set_value(&[wall.clone()], "sup", "\"Acme\"").unwrap();
+        assert_eq!(e.project.values[&wall.id].len(), 1);
+        let rows = crate::schedule::build_schedule(&e.project, "Project parameters").rows;
+        assert_eq!(rows.len(), 1);
+        // Taking an option or a parameter away takes what hung on it; deleting the element clears the rest.
+        e.put_options(r#"[{"id":"a","name":"Scheme A"}]"#).unwrap();
+        assert!(e.project.option_of.is_empty());
+        e.put_issues(r#"[{"id":"i1","title":"Door clashes with column","status":"open"}]"#).unwrap();
+        e.delete(&[wall]);
+        assert!(e.project.values.is_empty() && e.project.issues.len() == 1);
     }
 }

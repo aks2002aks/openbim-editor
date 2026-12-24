@@ -9,7 +9,7 @@ import {
   typeThickness,
   WALL_FUNCTIONS,
 } from './library';
-import { newId, OpeningKind, OpeningType, Phase, Project, Revision, SelectionKind, Sheet, SheetView, Store } from './model';
+import { Issue, newId, OpeningKind, OpeningType, Parameter, Phase, Project, Revision, SelectionKind, Sheet, SheetView, Store } from './model';
 import { CATEGORIES, CATEGORIES_3D, ViewSettings } from './visibility';
 
 type Say = (message: string, isError?: boolean) => void;
@@ -790,6 +790,175 @@ export function openRevisions(store: Store, say: Say, onClose: () => void): void
       el('div', { class: 'row' }, add),
     );
     foot.textContent = `${list.length} revision${list.length === 1 ? '' : 's'}.`;
+  }
+  render();
+}
+
+/** Design options: alternatives for part of the design, and which one the views show. */
+export function openDesignOptions(store: Store, view: ViewSettings, say: Say): void {
+  const { body, foot } = dialog('Design options', false);
+  body.classList.add('stack');
+  const put = (options: Phase[]) => {
+    try {
+      store.putOptions(options);
+    } catch (err) {
+      say((err as Error).message, true);
+    }
+    render();
+  };
+  function render(): void {
+    const options = store.project.options ?? [];
+    const shown = options.some((o) => o.id === view.option) ? view.option : (options[0]?.id ?? '');
+    const table = el('table');
+    table.createTHead().append(el('tr', {}, ...['Shown', 'Name', 'Elements', ''].map((h) => el('th', { textContent: h, class: 'text' }))));
+    const rows = table.createTBody();
+    for (const option of options) {
+      const radio = el('input', { type: 'radio', name: 'shown-option', checked: option.id === shown });
+      radio.setAttribute('aria-label', `Show ${option.name} in the views`);
+      radio.addEventListener('change', () => {
+        view.option = option.id;
+        view.changed();
+        render();
+      });
+      const name = el('input', { value: option.name });
+      name.setAttribute('aria-label', 'Name');
+      name.addEventListener('change', () => put(options.map((o) => (o.id === option.id ? { ...o, name: name.value.trim() } : o))));
+      const count = Object.values(store.project.optionOf ?? {}).filter((id) => id === option.id).length;
+      const del = el('button', { textContent: '✕', title: 'Delete this option; its elements go back into every option' });
+      del.addEventListener('click', () => put(options.filter((o) => o.id !== option.id)));
+      rows.append(el('tr', {}, el('td', {}, radio), el('td', {}, name), el('td', { textContent: String(count) }), el('td', {}, del)));
+    }
+    const add = el('button', { textContent: 'Add option' });
+    add.addEventListener('click', () => put([...options, { id: newId('option'), name: `Option ${options.length + 1}` }]));
+    body.replaceChildren(
+      el('p', { class: 'note', textContent: 'Put elements in an option from Properties. The views show everything that is in no option, plus the elements of the option marked Shown. Schedules and exports include every option.' }),
+      el('div', { class: 'table' }, options.length ? table : el('div', { class: 'empty', textContent: 'No design options yet: there is one design.' })),
+      el('div', { class: 'row' }, add),
+    );
+    foot.textContent = options.length ? `Showing ${options.find((o) => o.id === shown)?.name}.` : '';
+  }
+  render();
+}
+
+/** The kinds of element a project parameter can apply to. */
+const PARAMETER_CATEGORIES: [string, string][] = [
+  ['all', 'Everything'], ['wall', 'Walls'], ['opening', 'Doors and windows'], ['slab', 'Floors, roofs and ceilings'], ['room', 'Rooms'],
+  ['column', 'Columns'], ['stair', 'Stairs'], ['component', 'Components'], ['member', 'Beams, ducts and pipes'], ['footing', 'Footings'],
+];
+
+/** Project parameters: the project's own fields on its elements. */
+export function openParameters(store: Store, say: Say): void {
+  const { body, foot } = dialog('Project parameters', true);
+  body.classList.add('stack');
+  const put = (parameters: Parameter[]) => {
+    try {
+      store.putParameters(parameters);
+      foot.textContent = '';
+    } catch (err) {
+      say((err as Error).message, true);
+      foot.textContent = (err as Error).message;
+    }
+    render();
+  };
+  function render(): void {
+    const list = store.project.parameters ?? [];
+    const table = el('table');
+    table.createTHead().append(el('tr', {}, ...['Name', 'Applies to', 'Holds', 'Values set', ''].map((h) => el('th', { textContent: h, class: 'text' }))));
+    const rows = table.createTBody();
+    for (const param of list) {
+      const change = (edit: Partial<Parameter>) => put(list.map((x) => (x.id === param.id ? { ...x, ...edit } : x)));
+      const name = el('input', { value: param.name });
+      name.setAttribute('aria-label', 'Name');
+      name.addEventListener('change', () => change({ name: name.value.trim() }));
+      const select = (label: string, options: [string, string][], value: string, apply: (v: string) => void) => {
+        const s = el('select');
+        s.setAttribute('aria-label', `${label} of ${param.name}`);
+        s.append(...options.map(([v, t]) => new Option(t, v)));
+        s.value = value;
+        s.addEventListener('change', () => apply(s.value));
+        return s;
+      };
+      const used = Object.values(store.project.values ?? {}).filter((v) => param.id in v).length;
+      const del = el('button', { textContent: '✕', title: 'Delete this parameter and its values' });
+      del.addEventListener('click', () => put(list.filter((x) => x.id !== param.id)));
+      rows.append(
+        el(
+          'tr',
+          {},
+          el('td', {}, name),
+          el('td', {}, select('Applies to', PARAMETER_CATEGORIES, param.category, (v) => change({ category: v }))),
+          el('td', {}, select('Holds', [['text', 'Text'], ['number', 'Number'], ['yesno', 'Yes or no']], param.kind, (v) => change({ kind: v as Parameter['kind'] }))),
+          el('td', { textContent: String(used) }),
+          el('td', {}, del),
+        ),
+      );
+    }
+    const add = el('button', { textContent: 'Add parameter' });
+    add.addEventListener('click', () => put([...list, { id: newId('param'), name: `Parameter ${list.length + 1}`, category: 'all', kind: 'text' }]));
+    body.replaceChildren(
+      el('p', { class: 'note', textContent: 'A parameter adds a field to Properties for the elements it applies to. The Project parameters schedule lists every value.' }),
+      el('div', { class: 'table' }, list.length ? table : el('div', { class: 'empty', textContent: 'No project parameters yet.' })),
+      el('div', { class: 'row' }, add),
+    );
+  }
+  render();
+}
+
+/** Issues: things to sort out, noted against elements of the model. */
+export function openIssues(store: Store, say: Say): void {
+  const { box, body, foot } = dialog('Issues', true);
+  body.classList.add('stack');
+  const put = (issues: Issue[]) => {
+    try {
+      store.putIssues(issues);
+    } catch (err) {
+      say((err as Error).message, true);
+    }
+    render();
+  };
+  function render(): void {
+    const list = store.project.issues ?? [];
+    const table = el('table');
+    table.createTHead().append(el('tr', {}, ...['Title', 'Status', 'Note', 'Elements', 'Raised', ''].map((h) => el('th', { textContent: h, class: 'text' }))));
+    const rows = table.createTBody();
+    for (const issue of list) {
+      const change = (edit: Partial<Issue>) => put(list.map((x) => (x.id === issue.id ? { ...x, ...edit } : x)));
+      const text = (key: 'title' | 'note') => {
+        const input = el('input', { value: issue[key] ?? '' });
+        input.setAttribute('aria-label', key);
+        input.addEventListener('change', () => change({ [key]: input.value.trim() }));
+        return input;
+      };
+      const state = el('select');
+      state.setAttribute('aria-label', `Status of ${issue.title}`);
+      state.append(...['open', 'in progress', 'closed'].map((s) => new Option(s[0].toUpperCase() + s.slice(1), s)));
+      state.value = issue.status;
+      state.addEventListener('change', () => change({ status: state.value }));
+      // The elements it is about that are still in the model.
+      const there = (issue.elements ?? []).map((id) => store.find(id)).filter((s): s is NonNullable<typeof s> => !!s);
+      const show = el('button', { textContent: `${there.length} · Show`, title: 'Select these elements in the model', disabled: !there.length });
+      show.addEventListener('click', () => {
+        store.selectMany(there);
+        box.close();
+        say(`Selected the ${there.length} element${there.length === 1 ? '' : 's'} of "${issue.title}".`);
+      });
+      const attach = el('button', { textContent: 'Set', title: 'Make this issue about what is selected now', disabled: !store.allSelected.length });
+      attach.addEventListener('click', () => change({ elements: store.allSelected.map((s) => s.id) }));
+      const del = el('button', { textContent: '✕', title: 'Delete this issue' });
+      del.addEventListener('click', () => put(list.filter((x) => x.id !== issue.id)));
+      rows.append(el('tr', {}, el('td', {}, text('title')), el('td', {}, state), el('td', {}, text('note')), el('td', { class: 'row' }, show, attach), el('td', { class: 'text', textContent: issue.created ?? '' }), el('td', {}, del)));
+    }
+    const add = el('button', { textContent: store.allSelected.length ? 'New issue about the selection' : 'New issue' });
+    add.addEventListener('click', () =>
+      put([...list, { id: newId('issue'), title: `Issue ${list.length + 1}`, status: 'open', note: '', elements: store.allSelected.map((s) => s.id), created: new Date().toISOString().slice(0, 10) }]),
+    );
+    body.replaceChildren(
+      el('p', { class: 'note', textContent: 'Issues are saved in the project file. Select elements before opening this to raise an issue about them.' }),
+      el('div', { class: 'table' }, list.length ? table : el('div', { class: 'empty', textContent: 'No issues.' })),
+      el('div', { class: 'row' }, add),
+    );
+    const open = list.filter((i) => i.status !== 'closed').length;
+    foot.textContent = `${open} open of ${list.length}.`;
   }
   render();
 }

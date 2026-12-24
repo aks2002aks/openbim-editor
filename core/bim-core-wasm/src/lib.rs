@@ -302,6 +302,28 @@ impl Editor {
     pub fn set_name(&mut self, name: &str) {
         self.inner.set_name(name);
     }
+    #[wasm_bindgen(js_name = putOptions)]
+    pub fn put_options(&mut self, json: &str) -> Result<(), JsError> {
+        self.inner.put_options(json).map_err(refused)
+    }
+    #[wasm_bindgen(js_name = setOption)]
+    pub fn set_option(&mut self, selection: &str, option: Option<String>) -> Result<(), JsError> {
+        self.inner.set_option(&sels(selection)?, option.as_deref());
+        Ok(())
+    }
+    #[wasm_bindgen(js_name = putParameters)]
+    pub fn put_parameters(&mut self, json: &str) -> Result<(), JsError> {
+        self.inner.put_parameters(json).map_err(refused)
+    }
+    /// `json` is the value, or `null` to clear it.
+    #[wasm_bindgen(js_name = setValue)]
+    pub fn set_value(&mut self, selection: &str, parameter: &str, json: &str) -> Result<(), JsError> {
+        self.inner.set_value(&sels(selection)?, parameter, json).map_err(refused)
+    }
+    #[wasm_bindgen(js_name = putIssues)]
+    pub fn put_issues(&mut self, json: &str) -> Result<(), JsError> {
+        self.inner.put_issues(json).map_err(refused)
+    }
     #[wasm_bindgen(js_name = putSheets)]
     pub fn put_sheets(&mut self, json: &str) -> Result<(), JsError> {
         self.inner.put_sheets(json).map_err(refused)
