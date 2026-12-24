@@ -141,7 +141,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Text | done | several lines, bold and italic, plain, serif or fixed-width lettering, with an optional leader arrow |
 | Tag by category | partial | reads the element's name, type or family, material or area; no tag families |
 | Tag all, room tag, area tag, material tag, keynotes | partial | Tag all not tagged (doors, windows, rooms, columns, components); material and area tags; no keynotes |
-| Detail line, region (filled, masking), detail component, insulation | partial | detail lines, filled and masking regions, and batt insulation on plans; no detail components |
+| Detail line, region (filled, masking), detail component, insulation | partial | detail lines, filled and masking regions, and batt insulation on plans; detail components for a steel I section, a timber section and a masonry unit; no detail components of your own |
 | Symbols, revision cloud | partial | revision clouds and a revision table on sheets; a north arrow; drafting symbols on plans (break line, centre line, level mark, slope arrow, arrow); no symbols of your own |
 
 ## View tab
@@ -155,7 +155,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Section | partial | a line in plan gives a cut, flat view of the model with its cut faces filled, which can be placed on a sheet; text, dimensions and spot elevations can be drawn on it, catching on the model's and the cut's corners; one fill for every material |
 | Callout, drafting view, legend | partial | callouts framed on a plan and shown enlarged on a sheet; a legend view of materials, line types and colour fill; no drafting views |
 | Reflected ceiling plan, structural plan, area plan | partial | plan kinds (floor, reflected ceiling, structural, services, area) as category presets; a plan can be kept as a named view in the project, listed under Floor Plans, with its level, kind, detail, cut height and what it shows; one plan window shows them in turn |
-| Camera and walkthrough | partial | a walkthrough view at eye height, walked with the keyboard; saved cameras (per browser), and a path that glides through them in turn; the path is not exported as a video |
+| Camera and walkthrough | partial | a walkthrough view at eye height, walked with the keyboard; saved cameras (per browser), a path that glides through them in turn, and that walk saved as a video |
 | Schedules / quantities | partial | fixed columns per category with a column chooser, totals, CSV export; sort and filter; a row selects its element; rows follow the phase and design option shown; sizes, names and marks can be typed over in the cells; values that come from a type or are measured are not editable |
 | Sheet list, note block | done | sheet list; general notes as a note block on sheets |
 | Sheets, title blocks, print to PDF | partial | sheets stored in the project with several views (plans, callouts, 3D views, elevations, sections, schedules, legends, notes), shared evenly or dragged into place; fixed title block |
@@ -198,13 +198,13 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Worksharing, sync with central, coordination review | partial | create, open and synchronise with central; element-by-element merge, first to synchronise wins a conflict; what came in from others is named and selected; a notice when someone else synchronises; an optional server password |
 | Clash detection | partial | Interference check between two groups on the elements' real shapes (one passing through the other, or lying inside it; touching is not reported), with a tolerance you set; click a result to select the pair, or save the list as a CSV report |
 | Energy, daylight, heating and cooling loads, carbon | partial | a steady-state heat-loss estimate: fabric from areas, type layers and material conductivity, plus ventilation from room volume and air changes; embodied carbon of walls and slabs from typical figures; no solar gain, daylight or cooling |
-| Material Browser | partial | project materials with Identity, Graphics, Physical and Thermal properties; search, categories, new, duplicate, delete; no appearance assets or external libraries |
+| Material Browser | partial | project materials with Identity, Graphics, Physical and Thermal properties; search, categories, new, duplicate, delete; a material library saved to a file and loaded into other projects; no appearance assets |
 | Paint | partial | paints whole elements, not single faces |
 | Material take-off | done | Materials schedule: volume, mass and cost of every material in walls, slabs and roofs (layer by layer), columns, beams, braces and footings |
 | Project parameters, shared parameters, project units | partial | project parameters (text, number, yes/no) by category, edited in Properties and listed in a schedule; parameters can be saved to a file and loaded into other projects; shared parameters carry no ids of their own across projects |
 | Purge, transfer project standards, warnings review | done | Purge unused materials and types; transfer materials, types and families from another project file; a warnings review |
-| Visual programming (Dynamo-style) | partial | a Graph editor on the Manage tab: nodes for numbers, ranges, points, grids and circles, wired by clicking, that build walls, columns and floors with the editor's own commands; a run is one undo step; kept in the browser; twelve node kinds, no custom nodes |
-| Scripting API and plug-ins | partial | a script console running JavaScript against the editor's own commands, a run being one undo step; scripts saved under a name in the browser; no plug-in packaging |
+| Visual programming (Dynamo-style) | partial | a Graph editor on the Manage tab: nodes for numbers, ranges, points, grids and circles and a formula node of your own, wired by clicking, that build walls, columns and floors with the editor's own commands; a run is one undo step; graphs kept in the browser and saved to files; thirteen node kinds |
+| Scripting API and plug-ins | partial | a script console running JavaScript against the editor's own commands, a run being one undo step; scripts saved under a name in the browser, and passed on as a pack file; a pack is a set of scripts, not an installed plug-in with its own buttons |
 | Issue tracking, mobile and offline field sync | partial | issues with status and note, tied to elements and saved in the project, and saved as a CSV list; no mobile or field sync |
 
 ## Sources

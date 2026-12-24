@@ -39,7 +39,7 @@ import {
 import { openWorksharing, openEnergy, openScriptConsole, openViewProperties, openStructure, openSystems, openFamilies, openViewTemplates, openSelectionFilter, openShortcuts, openWarnings, openNotes, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
 import { LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
 import { importIfc, readIfc } from './ifc-link';
-import { openGraph, runGraph } from './graph';
+import { openGraph, readGraph, runGraph } from './graph';
 import { openFilters } from './filters';
 import { readCloud } from './points-link';
 import { fillLegend, PLAN_TYPES, ViewSettings } from './visibility';
@@ -1502,6 +1502,15 @@ $('play-cameras').addEventListener('click', async () => {
   if (path.length < 2) return status('Save two or more cameras first (+ Camera): the path goes through them in the order they were saved.', true);
   status(`Walking through ${path.length} cameras…`);
   if (await view3d.playPath(path)) status(`Walked through ${path.length} cameras.`);
+});
+$('record-cameras').addEventListener('click', async () => {
+  const path = Object.values(cameras);
+  if (path.length < 2) return status('Save two or more cameras first (+ Camera): the video walks through them in the order they were saved.', true);
+  status(`Recording a walk through ${path.length} cameras…`);
+  const video = await view3d.record(() => view3d.playPath(path));
+  if (!video || !video.size) return status('This browser cannot record the 3D window as a video.', true);
+  download(video, video.type.includes('mp4') ? 'mp4' : 'webm', video.type);
+  status(`Walkthrough saved as a video: ${path.length} cameras, ${(video.size / 1e6).toFixed(1)} MB.`);
 });
 $('save-camera').addEventListener('click', () => {
   let n = Object.keys(cameras).length + 1;
@@ -3286,7 +3295,7 @@ function detailProps(x: Detail): HTMLElement[] {
   if (x.shape === 'model') return [note('A model line on this level. It shows in plan and in the 3D view. Drag its points to reshape it.'), deleteButton('Delete')];
   if (x.shape === 'callout') rows.push(textField('View name', x.name ?? 'Callout', (v) => edit((d) => (d.name = v))));
   if (x.shape === 'symbol') {
-    rows.push(selectField('Symbol', [['break', 'Break line'], ['centre', 'Centre line'], ['level', 'Level mark'], ['slope', 'Slope arrow'], ['arrow', 'Arrow']], x.style ?? 'break', (v) => edit((d) => (d.style = v))));
+    rows.push(selectField('Symbol', [['break', 'Break line'], ['centre', 'Centre line'], ['level', 'Level mark'], ['slope', 'Slope arrow'], ['arrow', 'Arrow'], ['steel', 'Detail: steel I section'], ['timber', 'Detail: timber section'], ['block', 'Detail: masonry unit']], x.style ?? 'break', (v) => edit((d) => (d.style = v))));
   }
   if (x.shape === 'line') {
     rows.push(selectField('Line style', [['solid', 'Solid'], ['dashed', 'Dashed'], ['centre', 'Centre line']], x.style ?? 'solid', (v) => edit((d) => (d.style = v))));
@@ -3436,5 +3445,5 @@ view3d.fit();
 
 // For debugging from the browser console in development.
 if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
-  Object.assign(window, { bim: { workshare, checkOuts, store, plan, view3d, view, openRvt, openIfc, importIfcFile, openCloud, runGraph, showPlanView, openDxf, openPdf, toIfc, parseProject } });
+  Object.assign(window, { bim: { workshare, checkOuts, store, plan, view3d, view, openRvt, openIfc, importIfcFile, openCloud, runGraph, readGraph, showPlanView, openDxf, openPdf, toIfc, parseProject } });
 }

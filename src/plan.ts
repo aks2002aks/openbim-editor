@@ -1202,6 +1202,38 @@ export class PlanView {
         ctx.lineTo(x1, y1);
         ctx.stroke();
         head(x1, y1);
+      } else if (style === 'steel' || style === 'timber' || style === 'block') {
+        // A detail component, as long as the symbol and a third as deep: a steel I section, a timber
+        // section with its cross, or a masonry unit with its hatch.
+        const d = len / 3;
+        const box = (a0: number, a1: number, c0: number, c1: number) => {
+          ctx.moveTo(...at(a0, c0));
+          ctx.lineTo(...at(a1, c0));
+          ctx.lineTo(...at(a1, c1));
+          ctx.lineTo(...at(a0, c1));
+          ctx.closePath();
+        };
+        if (style === 'steel') {
+          const t = Math.max(1.5, d / 8);
+          box(0, len, -d / 2, -d / 2 + t);
+          box(0, len, d / 2 - t, d / 2);
+          box(len / 2 - t / 2, len / 2 + t / 2, -d / 2 + t, d / 2 - t);
+          ctx.fill();
+        } else {
+          box(0, len, -d / 2, d / 2);
+          if (style === 'timber') {
+            ctx.moveTo(...at(0, -d / 2));
+            ctx.lineTo(...at(len, d / 2));
+            ctx.moveTo(...at(0, d / 2));
+            ctx.lineTo(...at(len, -d / 2));
+          } else {
+            for (let x = d / 2; x < len + d / 2; x += Math.max(5, d / 2)) {
+              ctx.moveTo(...at(Math.min(x, len), x > len ? -d / 2 + (x - len) : -d / 2));
+              ctx.lineTo(...at(Math.max(x - d, 0), x - d < 0 ? d / 2 + (x - d) : d / 2));
+            }
+          }
+          ctx.stroke();
+        }
       } else {
         // A break line: straight, with a zigzag at its middle.
         ctx.moveTo(x0, y0);

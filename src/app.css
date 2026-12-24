@@ -270,3 +270,5 @@ h2 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 8px; font-siz
 .graph-node .port.wired, .graph-node .port.picked { background: var(--accent); }
 .graph-node .port.out { position: absolute; right: -6px; top: 6px; margin: 0; }
 .graph-output { margin: 0; padding: 6px 12px; min-height: 22px; max-height: 80px; overflow: auto; border-top: 1px solid var(--line); font: 12px ui-monospace, Menlo, monospace; white-space: pre-wrap; }
+
+.graph-node input.formula { width: calc(100% - 16px); margin: 2px 8px 6px; font: 11px ui-monospace, Menlo, monospace; }

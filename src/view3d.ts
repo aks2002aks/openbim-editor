@@ -453,6 +453,32 @@ export class View3D {
     });
   }
 
+  /**
+   * Record the 3D window while something runs, as a video. Resolves with the video, or null where this
+   * browser cannot record a canvas.
+   */
+  async record(run: () => Promise<unknown>): Promise<Blob | null> {
+    const stream = (this.canvas as HTMLCanvasElement & { captureStream?: (fps: number) => MediaStream }).captureStream?.(30);
+    if (!stream || typeof MediaRecorder === 'undefined') return null;
+    const type = ['video/webm;codecs=vp9', 'video/webm', 'video/mp4'].find((t) => MediaRecorder.isTypeSupported(t));
+    if (!type) return null;
+    const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 6_000_000 });
+    const parts: Blob[] = [];
+    recorder.ondataavailable = (e) => e.data.size && parts.push(e.data);
+    const stopped = new Promise<void>((resolve) => (recorder.onstop = () => resolve()));
+    recorder.start();
+    try {
+      await run();
+      // A last moment on the final view, so that the video does not end mid-move.
+      await new Promise((r) => setTimeout(r, 300));
+    } finally {
+      recorder.stop();
+      await stopped;
+      stream.getTracks().forEach((t) => t.stop());
+    }
+    return new Blob(parts, { type: type.split(';')[0] });
+  }
+
   /** Stop a path that is playing. */
   stopPath(): void {
     this.playing++;

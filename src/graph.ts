@@ -19,7 +19,7 @@ interface Kind {
   /** What comes out, if anything. */
   out?: 'n' | 'p';
   /** Work out its output from its inputs, each already a list. */
-  run: (input: Record<string, Value>, store: Store, log: (line: string) => void) => Value | void;
+  run: (input: Record<string, Value>, store: Store, log: (line: string) => void, node?: GraphNode) => Value | void;
 }
 export interface GraphNode {
   id: string;
@@ -30,6 +30,8 @@ export interface GraphNode {
   values: Record<string, number>;
   /** The node wired to each input. */
   wires: Record<string, string>;
+  /** A formula node's formula. */
+  text?: string;
 }
 
 const nums = (v: Value | undefined): number[] => (v ?? []) as number[];
@@ -50,6 +52,30 @@ export const KINDS: Record<string, Kind> = {
     inputs: [{ name: 'a', of: 'n', value: 1 }, { name: 'b', of: 'n', value: 1 }, { name: 'c', of: 'n', value: 0 }],
     out: 'n',
     run: (i) => zip(zip(nums(i.a), nums(i.b)), nums(i.c)).map(([[a, b], c]) => a * b + c),
+  },
+  formula: {
+    title: 'Formula of a, b',
+    inputs: [{ name: 'a', of: 'n', value: 1 }, { name: 'b', of: 'n', value: 1 }],
+    out: 'n',
+    // The formula is the node's own text: arithmetic on a and b, with the functions of Math.
+    run: (i, _store, log, node) => {
+      const text = (node?.text ?? 'a + b').trim() || 'a + b';
+      if (!/^[\sab0-9+\-*/%().,<>=!?:&|a-zA-Z]*$/.test(text) || /[a-zA-Z_$][\w$]*\s*\[|=>|\b(?:this|window|document|globalThis|Function|eval|constructor|import|new)\b/.test(text)) {
+        log(`Formula: "${text}" is not arithmetic on a and b.`);
+        return [];
+      }
+      let work: (a: number, b: number, m: Math) => unknown;
+      try {
+        work = new Function('a', 'b', 'Math', `"use strict"; const {sin,cos,tan,sqrt,abs,min,max,round,floor,ceil,PI,pow,atan2,hypot} = Math; return (${text});`) as typeof work;
+      } catch {
+        log(`Formula: "${text}" could not be read.`);
+        return [];
+      }
+      return zip(nums(i.a), nums(i.b)).map(([a, b]) => {
+        const v = Number(work(a, b, Math));
+        return Number.isFinite(v) ? v : 0;
+      });
+    },
   },
   point: {
     title: 'Point',
@@ -148,7 +174,7 @@ export function runGraph(nodes: GraphNode[], store: Store): string[] {
       const from = byId.get(node.wires[port.name] ?? '');
       input[port.name] = from && KINDS[from.kind].out === port.of ? value(from) : port.of === 'n' ? [node.values[port.name] ?? port.value ?? 0] : [];
     }
-    const out = kind.run(input, store, (line) => lines.push(line)) ?? [];
+    const out = kind.run(input, store, (line) => lines.push(line), node) ?? [];
     waiting.delete(node.id);
     done.set(node.id, out);
     return out;
@@ -157,6 +183,20 @@ export function runGraph(nodes: GraphNode[], store: Store): string[] {
   for (const node of nodes) if (!KINDS[node.kind].out) value(node);
   if (!lines.length) lines.push('Nothing was built: add a node that builds, such as Walls between or Columns at, and wire points to it.');
   return lines;
+}
+
+/** The nodes of a graph file, or null if the text is not one. Nodes of a kind this editor does not have are left out. */
+export function readGraph(text: string): GraphNode[] | null {
+  let found: unknown;
+  try {
+    found = JSON.parse(text).graph;
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(found)) return null;
+  return (found as Partial<GraphNode>[])
+    .filter((n): n is GraphNode => typeof n?.id === 'string' && typeof n.kind === 'string' && !!KINDS[n.kind])
+    .map((n) => ({ id: n.id, kind: n.kind, x: Number(n.x) || 0, y: Number(n.y) || 0, values: { ...(n.values ?? {}) }, wires: { ...(n.wires ?? {}) }, ...(typeof n.text === 'string' ? { text: n.text } : {}) }));
 }
 
 const SAVED = 'web-bim-editor.graph';
@@ -232,8 +272,32 @@ export function openGraph(store: Store, say: (message: string, isError?: boolean
       nodes = [];
       draw();
     }),
+    button('Save file', () => {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([JSON.stringify({ graph: nodes }, null, 2)], { type: 'application/json' }));
+      link.download = 'graph.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      foot.textContent = `The graph's ${nodes.length} nodes were saved to graph.json.`;
+    }),
+    button('Load file', () => file.click()),
     button('Close', () => box.close()),
   );
+  const file = document.createElement('input');
+  file.type = 'file';
+  file.accept = '.json,application/json';
+  file.hidden = true;
+  bar.append(file);
+  file.addEventListener('change', async () => {
+    const picked = file.files?.[0];
+    file.value = '';
+    if (!picked) return;
+    const loaded = readGraph(await picked.text());
+    if (!loaded) return void (foot.textContent = `${picked.name} is not a graph file.`);
+    nodes = loaded;
+    draw();
+    foot.textContent = `${nodes.length} nodes loaded from ${picked.name}.`;
+  });
   for (const [kind, { title: name }] of Object.entries(KINDS)) {
     palette.append(
       button(name, () => {
@@ -319,6 +383,18 @@ export function openGraph(store: Store, say: (message: string, isError?: boolean
           row.append(input);
         }
         card.append(row);
+      }
+      if (node.kind === 'formula') {
+        const formula = document.createElement('input');
+        formula.type = 'text';
+        formula.className = 'formula';
+        formula.value = node.text ?? 'a + b';
+        formula.title = 'Arithmetic on a and b, with sin, cos, sqrt, abs, min, max, round, PI and the like';
+        formula.addEventListener('change', () => {
+          node.text = formula.value;
+          keep();
+        });
+        card.append(formula);
       }
       if (kind.out) {
         const dot = document.createElement('i');

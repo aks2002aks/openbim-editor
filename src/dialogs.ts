@@ -68,6 +68,33 @@ function select(options: readonly (string | [string, string])[], value: string, 
 }
 
 export function openMaterialBrowser(store: Store, say: Say, startAt?: string): void {
+  const libraryFile = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
+  libraryFile.addEventListener('change', async () => {
+    const picked = libraryFile.files?.[0];
+    libraryFile.value = '';
+    if (!picked) return;
+    let found: unknown;
+    try {
+      found = JSON.parse(await picked.text()).materialLibrary;
+    } catch {
+      found = null;
+    }
+    if (!Array.isArray(found)) return say(`${picked.name} is not a material library.`, true);
+    // One the project has already, by id or by name, is left as it is.
+    let added = 0;
+    for (const m of found as { id?: string; name?: string }[]) {
+      if (typeof m?.id !== 'string' || typeof m?.name !== 'string' || store.project.materials.some((x) => x.id === m.id || x.name === m.name)) continue;
+      try {
+        store.putMaterial(m as (typeof store.project.materials)[number]);
+        added++;
+      } catch {
+        // One that is not a sound material is skipped; the rest still load.
+      }
+    }
+    say(added ? `${added} material${added === 1 ? '' : 's'} added from ${picked.name}.` : `Every material in ${picked.name} is already in this project.`);
+    libraryLoaded();
+  });
+  let libraryLoaded = (): void => undefined;
   const { body, foot } = dialog('Material Browser', true);
   let current = startAt ?? store.project.materials[0]?.id ?? '';
   let tab: 'Identity' | 'Graphics' | 'Physical' | 'Thermal' = 'Identity';
@@ -127,8 +154,21 @@ export function openMaterialBrowser(store: Store, say: Say, startAt?: string): v
     el('button', { textContent: 'New', onclick: () => add() }),
     el('button', { textContent: 'Duplicate', onclick: () => add(store.project.materials.find((x) => x.id === current)) }),
     el('button', { textContent: 'Delete', class: 'danger-text', onclick: remove }),
+    // A material library: this project's materials as a file, to load into other projects.
+    el('button', {
+      textContent: 'Save library',
+      title: 'Save every material of this project to a file, for other projects',
+      onclick: () => {
+        saveText(JSON.stringify({ materialLibrary: store.project.materials }, null, 2), 'materials.library.json', 'application/json');
+        say(`${store.project.materials.length} materials saved to materials.library.json.`);
+      },
+    }),
+    el('button', { textContent: 'Load library', title: 'Add the materials of a library file that this project does not have', onclick: () => libraryFile.click() }),
+    libraryFile,
   );
   body.append(el('div', { class: 'material-list' }, search, categories, list, buttons), editor);
+  // After a library is loaded the list shows what came in.
+  libraryLoaded = () => render();
 
   function renderList(): void {
     const shown = store.project.materials.filter(
@@ -1296,6 +1336,37 @@ export function openScriptConsole(store: Store, say: Say): void {
     listOwn();
     own.value = wanted;
   });
+  // A pack: every saved script as one file, to pass to others as a set of tools.
+  const packSave = el('button', { textContent: 'Save pack', title: 'Save every saved script as one file, to pass to others' });
+  packSave.addEventListener('click', () => {
+    const all = saved();
+    if (!Object.keys(all).length) return void (foot.textContent = 'Save a script under a name first: a pack holds the saved scripts.');
+    saveText(JSON.stringify({ scriptPack: all }, null, 2), 'scripts.pack.json', 'application/json');
+    foot.textContent = `${Object.keys(all).length} script${Object.keys(all).length === 1 ? '' : 's'} saved to scripts.pack.json.`;
+  });
+  const packFile = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
+  const packLoad = el('button', { textContent: 'Load pack', title: 'Add the scripts of a pack file to the saved scripts. They are not run until you run them.' });
+  packLoad.addEventListener('click', () => packFile.click());
+  packFile.addEventListener('change', async () => {
+    const picked = packFile.files?.[0];
+    packFile.value = '';
+    if (!picked) return;
+    let pack: unknown;
+    try {
+      pack = JSON.parse(await picked.text()).scriptPack;
+    } catch {
+      pack = null;
+    }
+    if (!pack || typeof pack !== 'object' || Array.isArray(pack)) return void (foot.textContent = `${picked.name} is not a script pack.`);
+    const scripts = Object.entries(pack as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string');
+    try {
+      localStorage.setItem(SAVED, JSON.stringify({ ...saved(), ...Object.fromEntries(scripts) }));
+    } catch {
+      return void (foot.textContent = 'The scripts could not be saved in this browser.');
+    }
+    listOwn();
+    foot.textContent = `${scripts.length} script${scripts.length === 1 ? '' : 's'} added from ${picked.name}. Read a script before you run it: it can change the model.`;
+  });
   const drop = el('button', { textContent: 'Delete', title: 'Delete the saved script chosen' });
   drop.addEventListener('click', () => {
     if (!own.value) return;
@@ -1335,7 +1406,7 @@ export function openScriptConsole(store: Store, say: Say): void {
   body.append(
     el('p', { class: 'note', textContent: 'JavaScript, with bim.project (the model, read-only), bim.store (the editor\'s commands: addWall, addColumn, addRoomAt, select, change, deleteSelection and the rest) and bim.log(). Lengths are in metres; y runs down the plan.' }),
     el('div', { class: 'row' }, examples, run),
-    el('div', { class: 'row' }, own, name, keep, drop),
+    el('div', { class: 'row' }, own, name, keep, drop, packSave, packLoad, packFile),
     code,
     output,
   );
