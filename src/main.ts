@@ -41,6 +41,7 @@ import { LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
 import { readIfc } from './ifc-link';
 import { fillLegend, PLAN_TYPES, ViewSettings } from './visibility';
 import { readDxf } from './dxf';
+import { readPdfPage } from './pdf-link';
 import { fetchCentral, merge, readLink, sendCentral, watchCentral, writeLink } from './share';
 import { currentUnit, fromUnit, setUnit, toUnit, Unit, UNIT_NAMES, unitStep } from './units';
 import { beamSystem, modifyTool, PlanView, Tool, topoTool } from './plan';
@@ -952,17 +953,34 @@ $('open-view-props').addEventListener('click', () => openViewProperties(store, v
 const imageInput = $<HTMLInputElement>('image-file');
 const imageWidth = $<HTMLInputElement>('image-width');
 $('open-image').addEventListener('click', () => imageInput.click());
-imageInput.addEventListener('change', () => {
+/** Show a page of a PDF under the plan. Resolves with a line about it. */
+async function openPdf(bytes: Uint8Array, fileName: string, pageNumber: number): Promise<string> {
+  const { picture, pages, page } = await readPdfPage(bytes, pageNumber);
+  plan.setImage(picture, Math.max(0.1, Number(imageWidth.value) / 1000));
+  $<HTMLButtonElement>('clear-rvt').disabled = false;
+  return `Page ${page} of ${pages} of ${fileName} is under the plan, ${imageWidth.value} mm wide. Change "Image width" to scale it to a known distance${pages > 1 ? ', or "PDF page" and link it again for another page' : ''}. It is not saved with the project.`;
+}
+
+imageInput.addEventListener('change', async () => {
   const file = imageInput.files?.[0];
   imageInput.value = '';
   if (!file) return;
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+    status(`Reading ${file.name}…`);
+    try {
+      status(await openPdf(new Uint8Array(await file.arrayBuffer()), file.name, Number($<HTMLInputElement>('pdf-page').value)));
+    } catch (err) {
+      status(`Could not open ${file.name}. ${(err as Error).message}`, true);
+    }
+    return;
+  }
   const picture = new Image();
   picture.onload = () => {
     plan.setImage(picture, Math.max(0.1, Number(imageWidth.value) / 1000));
     $<HTMLButtonElement>('clear-rvt').disabled = false;
     status(`${file.name} is under the plan, ${imageWidth.value} mm wide. Change "Image width" to scale it to a known distance. It is not saved with the project.`);
   };
-  picture.onerror = () => status(`Could not open ${file.name}: it is not a picture this browser can show. PDF pages are not read; save the page as PNG first.`, true);
+  picture.onerror = () => status(`Could not open ${file.name}: it is not a picture this browser can show.`, true);
   picture.src = URL.createObjectURL(file);
 });
 imageWidth.addEventListener('change', () => {
@@ -2974,5 +2992,5 @@ view3d.fit();
 
 // For debugging from the browser console in development.
 if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
-  Object.assign(window, { bim: { workshare, store, plan, view3d, view, openRvt, openIfc, openDxf, toIfc, parseProject } });
+  Object.assign(window, { bim: { workshare, store, plan, view3d, view, openRvt, openIfc, openDxf, openPdf, toIfc, parseProject } });
 }

@@ -231,9 +231,10 @@
             <button class="tool" id="clear-rvt" title="Remove the reference model" disabled><svg viewBox="0 0 24 24"><path d="M4 20V4h10l6 6v10zM14 4v6h6M9.5 13l5 5M14.5 13l-5 5" /></svg><span>Remove link</span></button>
             <button class="tool" id="open-dxf" title="Open a DXF drawing as line work under the plan"><svg viewBox="0 0 24 24"><path d="M4 20V4h10l6 6v10zM14 4v6h6M8 17l3-4 2 2 3-4" /></svg><span>Link DXF</span></button>
             <input id="dxf-file" type="file" accept=".dxf" hidden />
-            <button class="tool" id="open-image" title="Open a picture (a scan or a drawing saved as PNG or JPEG) under the plan"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6" /><circle cx="8" cy="9" r="1.5" /></svg><span>Link image</span></button>
-            <input id="image-file" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden />
-            <div class="inline"><label>Image width (mm) <input id="image-width" type="number" min="100" step="500" value="20000" /></label></div>
+            <button class="tool" id="open-image" title="Open a picture or a page of a PDF (a scan or a drawing) under the plan"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6" /><circle cx="8" cy="9" r="1.5" /></svg><span>Link image / PDF</span></button>
+            <input id="image-file" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,application/pdf,.pdf" hidden />
+            <div class="inline"><label>Image width (mm) <input id="image-width" type="number" min="100" step="500" value="20000" /></label>
+              <label>PDF page <input id="pdf-page" type="number" min="1" step="1" value="1" /></label></div>
             <button class="tool" id="open-ifc" title="Open an IFC file as a reference model to design around"><svg viewBox="0 0 24 24"><path d="M4 20V4h10l6 6v10zM14 4v6h6M8 17v-4M11 17v-4h3M11 15h2M17 13h-1.5v4H17" /></svg><span>Link IFC</span></button>
             <input id="rvt-file" type="file" accept=".rvt,.rfa,.rte,.rft" hidden />
             <input id="ifc-file" type="file" accept=".ifc" hidden />
