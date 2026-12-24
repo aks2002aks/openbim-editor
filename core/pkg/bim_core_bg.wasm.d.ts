@@ -102,6 +102,7 @@ export const editor_roomBoundaryAt: (a: number, b: number, c: number, d: number,
 export const editor_rotateBy: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
 export const editor_scaleBy: (a: number, b: number, c: number, d: number, e: number) => void;
 export const editor_scene: (a: number) => number;
+export const editor_setAligned: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_setData: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
 export const editor_setEqualSpacing: (a: number, b: number, c: number, d: number) => void;
 export const editor_setName: (a: number, b: number, c: number) => void;

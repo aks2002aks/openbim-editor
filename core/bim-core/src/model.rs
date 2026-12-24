@@ -321,11 +321,11 @@ pub struct Grid {
     pub by: f64,
 }
 
-/// One end of a wall: what a dimension's point can be tied to.
+/// What a dimension's point can be tied to: one end of a wall, of a grid line or of a beam, or a column's centre.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct EndRef {
     pub id: String,
-    /// "a" for the wall's start, "b" for its end.
+    /// "a" for the start, "b" for the end; "c" for a column's centre.
     pub end: String,
 }
 
@@ -372,7 +372,7 @@ impl Dimension {
                 let x = self.ax.min(self.bx) - self.offset;
                 return (Point::new(x, self.ay), Point::new(x, self.by));
             }
-            Some("radial") | Some("diameter") | Some("spot") | Some("coord") | Some("angular") => return (Point::new(self.ax, self.ay), Point::new(self.bx, self.by)),
+            Some("radial") | Some("diameter") | Some("spot") | Some("coord") | Some("slope") | Some("angular") => return (Point::new(self.ax, self.ay), Point::new(self.bx, self.by)),
             _ => {}
         }
         let len = match (self.bx - self.ax).hypot(self.by - self.ay) {
@@ -957,6 +957,9 @@ pub struct Project {
     /// Model groups: elements picked and moved as one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<Group>,
+    /// Walls kept on a grid line, by wall id: the wall is moved to lie along it whenever either moves.
+    #[serde(default, rename = "alignedTo", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub aligned_to: std::collections::BTreeMap<String, String>,
     /// Sets of walls kept equally spaced: the first and last stay, those between are spread evenly.
     #[serde(default, rename = "equalSpacing", skip_serializing_if = "Vec::is_empty")]
     pub equal_spacing: Vec<Vec<String>>,
@@ -1439,18 +1442,33 @@ impl Project {
 
     /// The wall end at a point on a level, if there is one: what a dimension drawn from there is tied to.
     pub fn wall_end_at(&self, level: &str, p: Point) -> Option<EndRef> {
-        self.walls.iter().filter(|w| w.level_id == level).find_map(|w| {
-            let end = if w.a().distance(p) < 1e-3 { "a" } else if w.b().distance(p) < 1e-3 { "b" } else { return None };
-            Some(EndRef { id: w.id.clone(), end: end.into() })
-        })
+        let tie = |id: &str, end: &str| Some(EndRef { id: id.to_string(), end: end.into() });
+        let ends = |id: &str, a: Point, b: Point| if a.distance(p) < 1e-3 { tie(id, "a") } else if b.distance(p) < 1e-3 { tie(id, "b") } else { None };
+        // A wall end first; then a column's centre, a beam's end, or the end of a grid line (which is on every level).
+        self.walls
+            .iter()
+            .filter(|w| w.level_id == level)
+            .find_map(|w| ends(&w.id, w.a(), w.b()))
+            .or_else(|| self.columns.iter().filter(|c| c.level_id == level).find(|c| Point::new(c.x, c.y).distance(p) < 0.05).and_then(|c| tie(&c.id, "c")))
+            .or_else(|| self.members.iter().filter(|m| m.level_id == level).find_map(|m| ends(&m.id, Point::new(m.ax, m.ay), Point::new(m.bx, m.by))))
+            .or_else(|| self.grids.iter().find_map(|g| ends(&g.id, Point::new(g.ax, g.ay), Point::new(g.bx, g.by))))
     }
 
     /// A dimension as it stands now: its tied points moved to where their wall ends are.
     pub fn dimension_now(&self, d: &Dimension) -> Dimension {
         let at = |r: &Option<EndRef>| {
             let r = r.as_ref()?;
-            let w = self.wall(&r.id)?;
-            Some(if r.end == "a" { w.a() } else { w.b() })
+            let pick = |a: Point, b: Point| if r.end == "a" { a } else { b };
+            if let Some(w) = self.wall(&r.id) {
+                return Some(pick(w.a(), w.b()));
+            }
+            if let Some(c) = self.columns.iter().find(|c| c.id == r.id) {
+                return Some(Point::new(c.x, c.y));
+            }
+            if let Some(m) = self.members.iter().find(|m| m.id == r.id) {
+                return Some(pick(Point::new(m.ax, m.ay), Point::new(m.bx, m.by)));
+            }
+            self.grids.iter().find(|g| g.id == r.id).map(|g| pick(Point::new(g.ax, g.ay), Point::new(g.bx, g.by)))
         };
         let mut now = d.clone();
         if let Some(p) = at(&d.a_ref) {

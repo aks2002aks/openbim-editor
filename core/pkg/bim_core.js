@@ -2075,6 +2075,27 @@ export class Editor {
         return Scene.__wrap(ret);
     }
     /**
+     * @param {string} selection
+     * @param {string | null} [grid]
+     */
+    setAligned(selection, grid) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(selection, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            var ptr1 = isLikeNone(grid) ? 0 : passStringToWasm0(grid, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            var len1 = WASM_VECTOR_LEN;
+            wasm.editor_setAligned(retptr, this.__wbg_ptr, ptr0, len0, ptr1, len1);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeObject(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * `key` is "system", "load", "watts" or "rebar"; `json` is its value, or `null` to clear it.
      * @param {string} selection
      * @param {string} key

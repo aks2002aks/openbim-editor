@@ -45,8 +45,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Type selector for new elements | done | walls, floors, doors, windows and components, in Properties while the tool is active |
 | Clipboard: copy, cut, paste, paste to another level | done | Ctrl/Cmd+C, X, V; pasting on another level lands in the same place |
 | User Interface toggles (Properties, Project Browser, status bar) | done | View tab |
-| Parametric constraints (locks, equal spacing, aligned-to) | partial | a linear dimension drawn between wall ends can be locked, holding and driving the walls; three or more walls that run the same way can be kept equally spaced, those between following the outer two; no aligned-to constraint, and only walls are driven |
-| Bidirectional associativity across views | partial | plan, 3D, schedules, sheets and properties share one model; dimensions follow the wall ends they are drawn on |
+| Parametric constraints (locks, equal spacing, aligned-to) | partial | a linear dimension drawn between wall ends can be locked, holding and driving the walls; three or more walls that run the same way can be kept equally spaced; a wall can be kept on a grid line and follows it; only walls are driven |
+| Bidirectional associativity across views | done | plan, 3D, schedules, sheets and properties share one model; dimensions follow the wall ends, columns, beams and grid lines they are drawn on |
 | Phasing | done | named phases, created and demolished per element, a phase to view by; a phase filter sets how existing work (greyed, as new, hidden) and demolished work (red, hidden) show; schedules and the IFC export follow the phase shown |
 | Design options | done | named options in option sets; elements assigned in Properties; the views show the main model plus one option of each set; accept what is shown as the design |
 | Worksets / multi-user worksharing | partial | a central project on the worksharing server (`npm run share`, a Rust program; this machine only by default, with an optional password); worksets that elements are put in; a workset or the elements selected can be checked out, a change someone else makes to them is put back in their editor, and the server refuses a synchronise that changes them; names are as typed, not accounts |
@@ -135,9 +135,9 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 
 | Feature | Status | Notes |
 |---|---|---|
-| Aligned dimension | partial | between two points; drawn from wall end to wall end it follows those walls; not tied to other elements |
-| Linear, angular, radial, diameter, arc-length dimensions | partial | linear (across or down), angular, radial and diameter, between picked points; no arc length; not tied to elements |
-| Spot elevation, spot coordinate, spot slope | partial | spot elevation (the level's height, plus the ground's over a toposurface) and spot coordinate; no slopes |
+| Aligned dimension | done | between two points; drawn between wall ends, column centres, beam ends or grid lines it is tied to them and follows them |
+| Linear, angular, radial, diameter, arc-length dimensions | partial | linear (across or down), angular, radial and diameter; linear ones tie to wall ends, column centres, beam ends and grid lines; no arc length |
+| Spot elevation, spot coordinate, spot slope | done | spot elevation (the level's height, plus the ground's over a toposurface), spot coordinate, and spot slope reading the ramp, pitched roof or ground under it |
 | Text | done | several lines, bold and italic, plain, serif or fixed-width lettering, with an optional leader arrow |
 | Tag by category | partial | reads the element's name, type or family, material, area or any project parameter, in a box, round or pointed outline; no tag families of your own |
 | Tag all, room tag, area tag, material tag, keynotes | partial | Tag all not tagged (doors, windows, rooms, columns, components); material and area tags; keynotes as a project parameter that a tag reads; no keynote table file |

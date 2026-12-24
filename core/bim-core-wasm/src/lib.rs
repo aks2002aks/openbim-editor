@@ -317,6 +317,10 @@ impl Editor {
     pub fn set_equal_spacing(&mut self, selection: &str) -> Result<(), JsError> {
         self.inner.set_equal_spacing(&sels(selection)?).map_err(refused)
     }
+    #[wasm_bindgen(js_name = setAligned)]
+    pub fn set_aligned(&mut self, selection: &str, grid: Option<String>) -> Result<(), JsError> {
+        self.inner.set_aligned(&sels(selection)?, grid.as_deref()).map_err(refused)
+    }
     #[wasm_bindgen(js_name = clearEqualSpacing)]
     pub fn clear_equal_spacing(&mut self, selection: &str) -> Result<(), JsError> {
         self.inner.clear_equal_spacing(&sels(selection)?);

@@ -423,7 +423,7 @@ export interface Dimension {
   by: number;
   offset: number;
   /** What it measures; a straight distance from a to b unless set. */
-  kind?: 'linear-h' | 'linear-v' | 'radial' | 'diameter' | 'angular' | 'spot' | 'coord';
+  kind?: 'linear-h' | 'linear-v' | 'radial' | 'diameter' | 'angular' | 'spot' | 'coord' | 'slope';
   /** Angular: the angle from the first arm to the second, in degrees. */
   sweep?: number;
   /** The wall ends its points are tied to, where it was drawn on them. */
@@ -519,6 +519,8 @@ export interface Project {
   planViews?: PlanView[];
   /** Model groups: elements picked and moved as one. */
   groups?: { id: string; name: string; members: string[] }[];
+  /** Walls kept on a grid line, by wall id. */
+  alignedTo?: Record<string, string>;
   /** Sets of walls kept equally spaced, by id. */
   equalSpacing?: string[][];
   /** Worksets: named parts of the model that people check out to work on. */
@@ -1182,6 +1184,12 @@ export class Store {
   /** Keep the walls selected equally spaced from now on. Throws with the reason if they cannot be. */
   setEqualSpacing(): void {
     this.editor.setEqualSpacing(this.picked);
+    this.changed();
+  }
+
+  /** Keep the walls selected on a grid line, or with null let them go. Throws if a wall does not run its way. */
+  setAligned(gridId: string | null): void {
+    this.editor.setAligned(this.picked, gridId ?? undefined);
     this.changed();
   }
 

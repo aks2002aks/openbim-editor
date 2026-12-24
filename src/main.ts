@@ -2712,15 +2712,21 @@ function dimensionProps(d: Dimension): HTMLElement[] {
       deleteButton('Delete dimension'),
     ];
   }
-  if (d.kind === 'radial' || d.kind === 'spot') {
+  if (d.kind === 'spot' || d.kind === 'coord' || d.kind === 'slope') {
     return [
+      selectField('Reads', [['spot', 'Elevation'], ['coord', 'Coordinate'], ['slope', 'Slope']], d.kind, (v) => edit((x) => (x.kind = v as Dimension['kind']))),
       note(
-        d.kind === 'radial'
-          ? `A radius of ${lengthWithUnit(Math.hypot(d.bx - d.ax, d.by - d.ay))}, from the centre to the point on the circle. Drag either end.`
-          : "A spot elevation: the level's height at its point, plus the ground's where a toposurface is under it. Drag its ends to move the point or the label.",
+        d.kind === 'slope'
+          ? 'A spot slope: how steeply the ramp, pitched roof or ground under its point falls. Drag its ends to move the point or the label.'
+          : d.kind === 'coord'
+            ? 'A spot coordinate: how far east and north of the origin its point is. Drag its ends to move the point or the label.'
+            : "A spot elevation: the level's height at its point, plus the ground's where a toposurface is under it. Drag its ends to move the point or the label.",
       ),
       deleteButton('Delete dimension'),
     ];
+  }
+  if (d.kind === 'radial') {
+    return [note(`A radius of ${lengthWithUnit(Math.hypot(d.bx - d.ax, d.by - d.ay))}, from the centre to the point on the circle. Drag either end.`), deleteButton('Delete dimension')];
   }
   const measured = d.kind === 'linear-h' ? Math.abs(d.bx - d.ax) : d.kind === 'linear-v' ? Math.abs(d.by - d.ay) : Math.hypot(d.bx - d.ax, d.by - d.ay);
   return [
@@ -2736,7 +2742,7 @@ function dimensionProps(d: Dimension): HTMLElement[] {
           note(
             d.locked !== undefined
               ? 'Locked: the wall at its second point is moved to keep this length, whole if the length runs across it. Type a new length to move the walls to it.'
-              : `Measures ${lengthWithUnit(measured)} between the wall ends it is tied to, and follows them. Lock it to hold that length.`,
+              : `Measures ${lengthWithUnit(measured)} between the ends it is tied to (wall ends, column centres, beam ends or grid lines), and follows them. Lock it to hold that length where it is tied to walls.`,
           ),
         ]
       : [note(`Measures ${lengthWithUnit(measured)} between its two points. It is not tied to walls: draw it from one wall end to another to make it follow them and to lock it. A negative offset puts the line on the other side.`)]),
@@ -2993,6 +2999,16 @@ function renderProps(): void {
           status((err as Error).message, true);
         }
       };
+      // Aligned to a grid line: the wall lies along it and follows it.
+      if (store.project.grids.length) {
+        rows.splice(
+          rows.length - 1,
+          0,
+          selectField('Keep on grid line', [['', 'None'], ...store.project.grids.map((g) => [g.id, `Grid ${g.label}`] as [string, string])], store.project.alignedTo?.[store.selection.id] ?? '', (v) =>
+            attempt(() => store.setAligned(v || null), v ? 'The wall lies along that grid line and will follow it.' : 'The wall is free of its grid line.'),
+          ),
+        );
+      }
       if (held) {
         rows.splice(
           rows.length - 1,

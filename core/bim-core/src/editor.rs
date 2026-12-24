@@ -561,6 +561,33 @@ impl Editor {
         Ok(())
     }
 
+    /// Keep walls on a grid line from now on, or with None let them go. A wall must run the way the line does.
+    pub fn set_aligned(&mut self, sels: &[Sel], grid: Option<&str>) -> Result<(), String> {
+        let walls: Vec<String> = sels.iter().filter(|s| s.kind == Kind::Wall && self.project.wall(&s.id).is_some()).map(|s| s.id.clone()).collect();
+        if walls.is_empty() {
+            return Err("Select a wall first.".into());
+        }
+        if let Some(id) = grid {
+            let Some(g) = self.project.grids.iter().find(|g| g.id == id) else { return Err("That grid line is no longer in the project.".into()) };
+            let gl = (g.bx - g.ax).hypot(g.by - g.ay).max(1e-9);
+            for w in walls.iter().filter_map(|id| self.project.wall(id)) {
+                let cross = ((w.bx - w.ax) * (g.by - g.ay) - (w.by - w.ay) * (g.bx - g.ax)) / (w.length().max(1e-9) * gl);
+                if cross.abs() > 0.1 {
+                    return Err("That wall does not run the way the grid line does.".into());
+                }
+            }
+        }
+        self.checkpoint();
+        for id in walls {
+            match grid {
+                Some(g) => self.project.aligned_to.insert(id, g.to_string()),
+                None => self.project.aligned_to.remove(&id),
+            };
+        }
+        self.solve_constraints();
+        Ok(())
+    }
+
     /// Release the equal spacing any of these walls is held in.
     pub fn clear_equal_spacing(&mut self, sels: &[Sel]) {
         self.checkpoint();
@@ -580,7 +607,7 @@ impl Editor {
             for i in 0..self.project.dimensions.len() {
                 let d = self.project.dimension_now(&self.project.dimensions[i]);
                 let Some(want) = d.locked.filter(|l| *l > 0.001) else { continue };
-                if matches!(d.kind.as_deref(), Some("radial" | "diameter" | "angular" | "spot" | "coord")) {
+                if matches!(d.kind.as_deref(), Some("radial" | "diameter" | "angular" | "spot" | "coord" | "slope")) {
                     continue;
                 }
                 // Which point is moved, and which way away from the other is "longer".
@@ -606,6 +633,33 @@ impl Editor {
                 // Across the wall's line the whole wall goes; along it, only the end.
                 let whole = along.abs() < 0.5 * sx.hypot(sy);
                 let ends: Vec<Point> = if whole { vec![wa, wb] } else { vec![if tied.end == "a" { wa } else { wb }] };
+                for w in self.project.walls.iter_mut().filter(|w| w.level_id == wall.level_id) {
+                    if ends.iter().any(|e| e.distance(w.a()) < 0.001) {
+                        w.ax += sx;
+                        w.ay += sy;
+                    }
+                    if ends.iter().any(|e| e.distance(w.b()) < 0.001) {
+                        w.bx += sx;
+                        w.by += sy;
+                    }
+                }
+                moved = true;
+                put_right += 1;
+            }
+            // Walls kept on a grid line: each is moved whole, across itself, to lie along its line.
+            let (walls, grids) = (&self.project.walls, &self.project.grids);
+            self.project.aligned_to.retain(|w, g| walls.iter().any(|x| &x.id == w) && grids.iter().any(|x| &x.id == g));
+            let kept: Vec<(String, String)> = self.project.aligned_to.iter().map(|(w, g)| (w.clone(), g.clone())).collect();
+            for (wall_id, grid_id) in kept {
+                let (Some(wall), Some(g)) = (self.project.wall(&wall_id).cloned(), self.project.grids.iter().find(|g| g.id == grid_id).cloned()) else { continue };
+                let gl = (g.bx - g.ax).hypot(g.by - g.ay).max(1e-9);
+                let (nx, ny) = (-(g.by - g.ay) / gl, (g.bx - g.ax) / gl);
+                // How far the wall's middle stands off the line.
+                let off = ((wall.ax + wall.bx) / 2.0 - g.ax) * nx + ((wall.ay + wall.by) / 2.0 - g.ay) * ny;
+                if off.abs() < 1e-6 {
+                    continue;
+                }
+                let (sx, sy, ends) = (-nx * off, -ny * off, [wall.a(), wall.b()]);
                 for w in self.project.walls.iter_mut().filter(|w| w.level_id == wall.level_id) {
                     if ends.iter().any(|e| e.distance(w.a()) < 0.001) {
                         w.ax += sx;
@@ -2916,5 +2970,33 @@ mod tests {
         assert_eq!((other.project.walls[0].ax, other.project.walls[0].bx), (0.0, 4.0), "in the place it had");
         assert_eq!(other.project.openings[0].wall_id, other.project.walls[0].id);
         assert!(other.clipboard_import("nonsense").is_err());
+    }
+
+    #[test]
+    fn a_wall_kept_on_a_grid_line_follows_it() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let p = Point::new;
+        let wall = Sel::new(Kind::Wall, &e.add_wall(&level, p(0.4, 0.0), p(0.4, 5.0), None));
+        let joined = e.add_wall(&level, p(0.4, 5.0), p(6.0, 5.0), None);
+        let across = Sel::new(Kind::Wall, &joined);
+        let grid = e.add_grid(p(0.0, -1.0), p(0.0, 6.0));
+        assert!(e.set_aligned(&[across.clone()], Some(&grid)).is_err(), "a wall across the line cannot lie along it");
+        // The wall goes onto the line, and the wall joined to it stretches to stay joined.
+        e.set_aligned(&[wall.clone()], Some(&grid)).unwrap();
+        let x = |e: &Editor, id: &str| (e.project.wall(id).unwrap().ax, e.project.wall(id).unwrap().bx);
+        assert_eq!((x(&e, &wall.id), x(&e, &joined)), ((0.0, 0.0), (0.0, 6.0)));
+        // The grid line moves: the wall goes with it. The wall is pushed off: it comes back.
+        e.project.grids[0].ax = 1.5;
+        e.project.grids[0].bx = 1.5;
+        e.solve_constraints();
+        assert_eq!(x(&e, &wall.id), (1.5, 1.5));
+        e.project.walls[0].ax = 3.0;
+        e.project.walls[0].bx = 3.0;
+        e.solve_constraints();
+        assert_eq!(x(&e, &wall.id), (1.5, 1.5));
+        // Let go, it stays where it is put; with the grid line deleted there is nothing to keep to.
+        e.set_aligned(&[wall.clone()], None).unwrap();
+        assert!(e.project.aligned_to.is_empty());
     }
 }

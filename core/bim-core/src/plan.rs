@@ -264,11 +264,36 @@ impl Project {
                     let mm = ((level.elevation + ground) * 1000.0).round();
                     format!("{}{mm}", if mm >= 0.0 { "+" } else { "" })
                 }
+                // How steeply what is under the point falls: a ramp, a pitched roof, or the ground.
+                "slope" => {
+                    let at = Point::new(d.ax, d.ay);
+                    let ramp = self.ramps.iter().filter(|r| here(&r.level_id)).find(|r| {
+                        let (a, b) = (Point::new(r.ax, r.ay), Point::new(r.bx, r.by));
+                        to_segment(at, a, b) <= r.width / 2.0
+                    });
+                    let roof = self.slabs.iter().filter(|s| here(&s.level_id) && s.kind == "roof" && s.pitch > 0.0).find(|s| crate::geometry::in_polygon(at, &s.points));
+                    let ground = self.topos.iter().filter(|t| here(&t.level_id)).find_map(|t| {
+                        // The fall of the ground over a metre each way from the point.
+                        let h = |dx: f64, dy: f64| topo_height(t, Point::new(at.x + dx, at.y + dy));
+                        let (here_h, east, south) = (h(0.0, 0.0)?, h(0.5, 0.0).or(h(-0.5, 0.0))?, h(0.0, 0.5).or(h(0.0, -0.5))?);
+                        Some(((east - here_h) / 0.5).hypot((south - here_h) / 0.5))
+                    });
+                    match (ramp, roof, ground) {
+                        (Some(r), _, _) => {
+                            let top = r.profile();
+                            let run = top.get(1).map_or(1.0, |p| p.0).max(1e-9);
+                            format!("1 : {:.1}", run / top.get(1).map_or(r.rise, |p| p.1).max(1e-9))
+                        }
+                        (None, Some(s), _) => format!("{}°", (s.pitch * 10.0).round() / 10.0),
+                        (None, None, Some(g)) => format!("{:.1} %", g * 100.0),
+                        _ => "level".to_string(),
+                    }
+                }
                 _ => millimetres.to_string(),
             };
             out.push(Draw::Dimension {
                 id: d.id.clone(), ax: d.ax, ay: d.ay, bx: d.bx, by: d.by, px: p.x, py: p.y, qx: q.x, qy: q.y, millimetres,
-                kind: kind.trim_end_matches("-h").trim_end_matches("-v").into(), text,
+                kind: if kind == "slope" { "spot".into() } else { kind.trim_end_matches("-h").trim_end_matches("-v").into() }, text,
                 radius: d.offset, start: (d.by - d.ay).atan2(d.bx - d.ax), sweep: sweep.to_radians(),
             });
         }
@@ -701,5 +726,32 @@ mod tests {
         .unwrap();
         let tags: Vec<(String, String)> = p.plan("l").into_iter().filter_map(|d| if let Draw::Tag { label, shape, .. } = d { Some((label, shape)) } else { None }).collect();
         assert_eq!(tags, [("04 21 00.A1".to_string(), "hex".to_string()), ("Wall 1".to_string(), String::new())]);
+    }
+
+    #[test]
+    fn a_spot_slope_reads_what_is_under_it_and_dimensions_tie_to_columns_and_grids() {
+        let mut p = crate::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "ramps":[{"id":"r","levelId":"l","ax":0,"ay":0,"bx":6,"by":0,"width":1.2,"rise":0.5}],
+            "slabs":[{"id":"s","levelId":"l","kind":"roof","points":[{"x":10,"y":0},{"x":16,"y":0},{"x":16,"y":4},{"x":10,"y":4}],"thickness":0.2,"pitch":30}],
+            "topos":[{"id":"t","levelId":"l","points":[{"x":20,"y":0},{"x":30,"y":0},{"x":30,"y":10},{"x":20,"y":10}],"heights":[0,1,1,0]}],
+            "columns":[{"id":"c","levelId":"l","x":2,"y":8,"width":0.3,"depth":0.3,"height":3}],
+            "grids":[{"id":"g","label":"1","ax":7,"ay":8,"bx":7,"by":12}],
+            "dimensions":[{"id":"d1","levelId":"l","ax":3,"ay":0,"bx":3,"by":-1,"offset":0,"kind":"slope"},
+            {"id":"d2","levelId":"l","ax":12,"ay":2,"bx":12,"by":3,"offset":0,"kind":"slope"},
+            {"id":"d3","levelId":"l","ax":25,"ay":5,"bx":25,"by":6,"offset":0,"kind":"slope"},
+            {"id":"d4","levelId":"l","ax":40,"ay":5,"bx":40,"by":6,"offset":0,"kind":"slope"}]}"#,
+        )
+        .unwrap();
+        let texts: Vec<String> = p.plan("l").into_iter().filter_map(|d| if let Draw::Dimension { text, kind, .. } = d { Some(format!("{kind} {text}")) } else { None }).collect();
+        assert_eq!(texts, ["spot 1 : 12.0", "spot 30°", "spot 10.0 %", "spot level"]);
+        // A dimension from the column's centre to the grid line's end follows both.
+        let (a, b) = (p.wall_end_at("l", Point::new(2.0, 8.0)), p.wall_end_at("l", Point::new(7.0, 8.0)));
+        assert_eq!((a.as_ref().map(|r| r.end.as_str()), b.as_ref().map(|r| r.id.as_str())), (Some("c"), Some("g")));
+        p.dimensions.push(crate::model::Dimension { id: "x".into(), level_id: "l".into(), ax: 2.0, ay: 8.0, bx: 7.0, by: 8.0, offset: 1.0, kind: Some("linear-h".into()), a_ref: a, b_ref: b, sweep: None, locked: None });
+        p.columns[0].x = 3.0;
+        p.grids[0].ax = 9.0;
+        let now = p.dimension_now(p.dimensions.last().unwrap());
+        assert_eq!((now.ax, now.bx), (3.0, 9.0));
     }
 }

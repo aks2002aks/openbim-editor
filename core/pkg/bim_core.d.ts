@@ -237,6 +237,7 @@ export class Editor {
      * The whole model as triangles for the 3D view.
      */
     scene(): Scene;
+    setAligned(selection: string, grid?: string | null): void;
     /**
      * `key` is "system", "load", "watts" or "rebar"; `json` is its value, or `null` to clear it.
      */
@@ -494,6 +495,7 @@ export interface InitOutput {
     readonly editor_rotateBy: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
     readonly editor_scaleBy: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly editor_scene: (a: number) => number;
+    readonly editor_setAligned: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_setData: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_setEqualSpacing: (a: number, b: number, c: number, d: number) => void;
     readonly editor_setName: (a: number, b: number, c: number) => void;
