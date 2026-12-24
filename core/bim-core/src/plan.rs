@@ -4,7 +4,6 @@
 use crate::editor::{clamp_offset, Part};
 use crate::geometry::{polygon_area, wall_centre};
 use crate::geometry::in_polygon;
-use crate::library::family;
 use crate::model::{Detail, Kind, Point, Project, Sel, Wall};
 use serde::Serialize;
 
@@ -192,7 +191,7 @@ impl Project {
         }
         for c in self.components.iter().filter(|c| here(&c.level_id)) {
             // The family's short name: "Bed" for "Bed, double".
-            let label = family(&c.family).map_or("", |f| f.name.split(',').next().unwrap_or(""));
+            let label = self.family_info(&c.family).map_or(String::new(), |f| f.name.split(',').next().unwrap_or("").to_string());
             out.push(Draw::Component { id: c.id.clone(), x: c.x, y: c.y, rotation: c.rotation, width: c.width, depth: c.depth, label: label.into() });
         }
         for c in self.columns.iter().filter(|c| here(&c.level_id)) {

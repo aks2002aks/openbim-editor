@@ -501,7 +501,7 @@ pub fn roof_triangles(boundary: &[Point], pitch_degrees: f64, gable: bool) -> Ve
 
 /// A box of a component, in its own frame: x across its width, y up, z across
 /// its depth, measured from its centre on the floor.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct Part {
     pub x: f64,
     pub y: f64,

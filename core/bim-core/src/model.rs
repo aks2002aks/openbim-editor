@@ -504,6 +504,23 @@ pub struct Shaft {
     pub through: bool,
 }
 
+/// A family the project made or loaded: a component built from boxes.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FamilyDef {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    /// The size a new one starts at, and the size its boxes are given for.
+    pub width: f64,
+    pub depth: f64,
+    pub height: f64,
+    pub material_id: String,
+    /// Its boxes: each one's centre (x across, y up from the floor, z front to back) and size.
+    #[serde(default)]
+    pub parts: Vec<crate::geometry::Part>,
+}
+
 /// A parameter the project adds to its elements, such as a fire rating or a supplier.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Parameter {
@@ -784,6 +801,9 @@ pub struct Project {
     pub values: std::collections::BTreeMap<String, std::collections::BTreeMap<String, serde_json::Value>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub issues: Vec<Issue>,
+    /// The project's own component families, beside the built-in ones.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub families: Vec<FamilyDef>,
     #[serde(default)]
     pub sheets: Vec<Sheet>,
     #[serde(default)]
@@ -1202,6 +1222,27 @@ impl Project {
     pub fn assembly(&self, kind: &str, id: Option<&str>) -> Option<&AssemblyType> {
         let mut of_kind = self.types.iter().filter(|t| t.kind == kind);
         id.and_then(|id| self.types.iter().find(|t| t.kind == kind && t.id == id)).or_else(|| of_kind.next())
+    }
+
+    /// A component family by id: one of the project's own, or a built-in one.
+    pub fn family_info(&self, id: &str) -> Option<FamilyDef> {
+        self.families.iter().find(|f| f.id == id).cloned().or_else(|| {
+            crate::library::family(id).map(|f| FamilyDef {
+                id: f.id.into(), name: f.name.into(), category: f.category.into(), width: f.width, depth: f.depth, height: f.height,
+                material_id: f.material_id.into(), parts: vec![],
+            })
+        })
+    }
+
+    /// The boxes a component is built from. One of the project's own families is stretched from its family's size to the component's.
+    pub fn component_parts(&self, c: &Component) -> Vec<crate::geometry::Part> {
+        match self.families.iter().find(|f| f.id == c.family && !f.parts.is_empty()) {
+            Some(f) => {
+                let (kx, ky, kz) = (c.width / f.width.max(1e-6), c.height / f.height.max(1e-6), c.depth / f.depth.max(1e-6));
+                f.parts.iter().map(|q| crate::geometry::Part { x: q.x * kx, y: q.y * ky, z: q.z * kz, sx: q.sx * kx, sy: q.sy * ky, sz: q.sz * kz }).collect()
+            }
+            None => crate::geometry::component_parts(&c.family, c.width, c.depth, c.height),
+        }
     }
 
     /// A door or window type by id, or the first of that kind.

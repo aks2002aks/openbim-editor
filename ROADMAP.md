@@ -41,7 +41,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Tabbed and tiled views, resizable panels | partial | one plan window and one 3D window; no free tiling |
 | Quick-access bar, ribbon tabs | done | Architecture, Annotate, Insert, View, Modify |
 | Keyboard shortcuts | partial | tool keys, undo/redo, delete, duplicate; not customisable |
-| Type system (families and types) | partial | editable wall and floor types; built-in component families; no user-authored families |
+| Type system (families and types) | partial | editable wall, floor, door and window types; your own component families built from boxes, with a family editor; no parametric family editor |
 | Type selector for new elements | partial | walls, floors and components, in Properties while the tool is active |
 | Clipboard: copy, cut, paste, paste to another level | done | Ctrl/Cmd+C, X, V; pasting on another level lands in the same place |
 | User Interface toggles (Properties, Project Browser, status bar) | done | View tab |
@@ -70,7 +70,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Curved and elliptical walls, sweeps and reveals, embedded walls | partial | curved walls by a bulge at the middle, in plan, 3D, IFC and room detection; they host no doors or windows; no ellipses, sweeps or reveals |
 | Door, Window | done | hosted, cut openings, slide along the wall |
 | Door and window types, swing direction, flip | done | project-owned types (name, size, sill, leaves, swing/sliding/fixed) with a type editor; hinge side and flip |
-| Component | partial | twenty built-in families (furniture, casework, plumbing, mechanical, electrical, lighting, site) with size, material and identity fields; no family files or editor |
+| Component | partial | twenty built-in families plus your own, with size, material and identity fields |
 | In-place extrusion (solid and void) | partial | boundary, start and end, material; a void is shown and excluded from IFC but does not cut other elements; no work planes |
 | Column (architectural) | done | rectangular |
 | Roof by footprint | partial | flat; hip or gable on rectangles; single peak otherwise; overhang |
@@ -129,7 +129,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Link or import CAD (DWG, DXF, DGN), SKP, 3DM, OBJ, STEP | partial | text DXF line work (lines, polylines, circles, arcs) as a plan underlay; no blocks, text or hatches; DWG and DGN are proprietary formats |
 | Import PDF and images as underlays | partial | a picture (PNG, JPEG, SVG) under the plan at a set width; PDF pages are not read |
 | Point clouds | todo | |
-| Load family, load as group | todo | |
+| Load family, load as group | partial | load and save family files (.family.json); no groups |
 
 ## Annotate tab
 

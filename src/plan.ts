@@ -6,7 +6,7 @@
 
 import { type Host, type PlanItem, regularPolygon } from './core';
 import { FAMILIES } from './library';
-import { OpeningKind, Part, Point, Selection, SlabKind, Store } from './model';
+import { allFamilies, OpeningKind, Part, Point, Selection, SlabKind, Store } from './model';
 import { fillLegend, fillValue, planCategory, selectionCategory, ViewSettings } from './visibility';
 
 /** Tools that draw from one point to another. */
@@ -1614,7 +1614,7 @@ export class PlanView {
     if (tool === 'footing') return this.footing(this.cursor.x, this.cursor.y, 1, 1, true);
     if (tool === 'text' || tool === 'tag' || tool === 'paint' || isWallTool(tool)) return;
     if (tool === 'component') {
-      const f = FAMILIES.find((x) => x.id === this.store.family) ?? FAMILIES[0];
+      const f = allFamilies(this.store.project).find((x) => x.id === this.store.family) ?? FAMILIES[0];
       return this.component({ x: this.cursor.x, y: this.cursor.y, rotation: 0, width: f.width, depth: f.depth, label: '' }, true);
     }
     if (isArea(tool) && (this.areaShape === 'polygon' || this.areaShape === 'circle') && this.poly.length === 1) {

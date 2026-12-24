@@ -79,6 +79,7 @@ export class Editor {
      */
     copy(selection: string, level: string): number;
     delete(selection: string): void;
+    deleteFamily(id: string): void;
     deleteMaterial(id: string): void;
     deleteOpeningType(id: string): void;
     deleteType(id: string): void;
@@ -169,6 +170,7 @@ export class Editor {
      * Replace an element with the one in `json`; its id stays.
      */
     put(kind_word: string, id: string, json: string): void;
+    putFamily(json: string): void;
     putIssues(json: string): void;
     putLevel(id: string, json: string): void;
     putMaterial(json: string): void;
@@ -356,6 +358,7 @@ export interface InitOutput {
     readonly editor_contains: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
     readonly editor_copy: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_delete: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_deleteFamily: (a: number, b: number, c: number, d: number) => void;
     readonly editor_deleteMaterial: (a: number, b: number, c: number, d: number) => void;
     readonly editor_deleteOpeningType: (a: number, b: number, c: number, d: number) => void;
     readonly editor_deleteType: (a: number, b: number, c: number, d: number) => void;
@@ -382,6 +385,7 @@ export interface InitOutput {
     readonly editor_phaseStatuses: (a: number, b: number, c: number, d: number) => void;
     readonly editor_plan: (a: number, b: number, c: number, d: number) => void;
     readonly editor_put: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly editor_putFamily: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putIssues: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putLevel: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_putMaterial: (a: number, b: number, c: number, d: number) => void;

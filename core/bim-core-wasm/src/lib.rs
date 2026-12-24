@@ -302,6 +302,14 @@ impl Editor {
     pub fn set_name(&mut self, name: &str) {
         self.inner.set_name(name);
     }
+    #[wasm_bindgen(js_name = putFamily)]
+    pub fn put_family(&mut self, json: &str) -> Result<(), JsError> {
+        self.inner.put_family(json).map_err(refused)
+    }
+    #[wasm_bindgen(js_name = deleteFamily)]
+    pub fn delete_family(&mut self, id: &str) -> Result<(), JsError> {
+        self.inner.delete_family(id).map_err(refused)
+    }
     #[wasm_bindgen(js_name = putOptions)]
     pub fn put_options(&mut self, json: &str) -> Result<(), JsError> {
         self.inner.put_options(json).map_err(refused)

@@ -29,14 +29,15 @@ import {
   Wall,
   assemblyType,
   Component,
+  allFamilies,
   findElement,
   Selection,
   SelectionKind,
   wallLength,
   wallType,
 } from './model';
-import { openWorksharing, openEnergy, openScriptConsole, openViewTemplates, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
-import { FAMILIES, LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
+import { openWorksharing, openEnergy, openScriptConsole, openFamilies, openViewTemplates, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
+import { LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
 import { readIfc } from './ifc-link';
 import { fillLegend, PLAN_TYPES, ViewSettings } from './visibility';
 import { readDxf } from './dxf';
@@ -277,6 +278,14 @@ sidesInput.addEventListener('change', () => {
 $('open-materials').addEventListener('click', () => openMaterialBrowser(store, status));
 $('open-phases').addEventListener('click', () => openPhases(store, status));
 $('open-energy').addEventListener('click', () => openEnergy(store));
+$('open-families').addEventListener('click', () => openFamilies(store, status, (text, fileName) => {
+  // Under its own name, not the project's: the file is for other projects too.
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}));
 
 // ---- worksharing ----------------------------------------------------------
 
@@ -1471,7 +1480,7 @@ function renderBrowser(): void {
   );
   group(
     [branch('Components', true)],
-    onLevel(project.components).map((c) => [store.label({ kind: 'component', id: c.id }) ?? 'Component', FAMILIES.find((f) => f.id === c.family)?.name ?? '', selection?.id === c.id, () => store.select({ kind: 'component', id: c.id })]),
+    onLevel(project.components).map((c) => [store.label({ kind: 'component', id: c.id }) ?? 'Component', allFamilies(store.project).find((f) => f.id === c.family)?.name ?? '', selection?.id === c.id, () => store.select({ kind: 'component', id: c.id })]),
   );
   group(
     [branch('Railings', true)],
@@ -2308,12 +2317,12 @@ function toolProps(): { title: string; icon: keyof typeof KIND_ICONS; rows: HTML
     };
   }
   if (plan.tool === 'component') {
-    const family = FAMILIES.find((f) => f.id === store.family) ?? FAMILIES[0];
+    const family = allFamilies(store.project).find((f) => f.id === store.family) ?? allFamilies(store.project)[0];
     return {
       title: 'New component',
       icon: 'component',
       rows: [
-        selectField('Family', FAMILIES.map((f) => [f.id, `${f.category}: ${f.name}`]), family.id, (v) => {
+        selectField('Family', allFamilies(store.project).map((f) => [f.id, `${f.category}: ${f.name}`]), family.id, (v) => {
           store.family = v;
           renderProps();
         }),
@@ -2347,10 +2356,10 @@ function componentProps(c: Component): HTMLElement[] {
     return row;
   };
   return [
-    selectField('Family', FAMILIES.map((f) => [f.id, f.name]), c.family, (v) =>
+    selectField('Family', allFamilies(store.project).map((f) => [f.id, f.name]), c.family, (v) =>
       edit((x) => {
         // A new family brings its own size.
-        const f = FAMILIES.find((y) => y.id === v)!;
+        const f = allFamilies(store.project).find((y) => y.id === v)!;
         Object.assign(x, { family: v, width: f.width, depth: f.depth, height: f.height });
       }),
     ),

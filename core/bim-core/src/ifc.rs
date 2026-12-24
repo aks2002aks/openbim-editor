@@ -4,8 +4,7 @@
 //! becomes IFC (x, -y): the building reads the same way round seen from above.
 //! Lengths are metres.
 
-use crate::geometry::{component_parts, wall_centre};
-use crate::library::family;
+use crate::geometry::wall_centre;
 use crate::model::{Point, Project};
 
 const GUID_CHARS: &[u8; 64] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$";
@@ -460,13 +459,13 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
         }
 
         for (i, c) in project.components.iter().filter(|c| c.level_id == level.id).enumerate() {
-            let fam = family(&c.family);
+            let fam = project.family_info(&c.family);
             let turn = c.rotation.to_radians();
             // Its own frame: x across its width, y toward its back (plan y is flipped), z up.
             let frame = w.axis(c.x, -c.y, 0.0, turn.cos(), -turn.sin());
             let component_placement = w.placement(Some(&storey_placement), &frame);
             let mut boxes: Vec<String> = Vec::new();
-            for part in component_parts(&c.family, c.width, c.depth, c.height) {
+            for part in project.component_parts(c) {
                 let profile = w.rectangle(part.x, -part.z, part.sx, part.sz);
                 let at = w.axis(0.0, 0.0, part.y - part.sy / 2.0, 1.0, 0.0);
                 boxes.push(w.extrude(&profile, part.sy, Some(&at)));
@@ -475,8 +474,8 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             let id = w.guid();
             contained.push(w.add(format!(
                 "IFCFURNISHINGELEMENT('{id}',$,{},$,{},{component_placement},{component_shape},$)",
-                text(&format!("{} {}", fam.map_or("Component", |f| f.name), i + 1)),
-                text(fam.map_or("", |f| f.category))
+                text(&format!("{} {}", fam.as_ref().map_or("Component", |f| f.name.as_str()), i + 1)),
+                text(fam.as_ref().map_or("", |f| f.category.as_str()))
             )));
         }
 

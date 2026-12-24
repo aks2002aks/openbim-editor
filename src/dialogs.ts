@@ -9,7 +9,7 @@ import {
   typeThickness,
   WALL_FUNCTIONS,
 } from './library';
-import { Issue, newId, OpeningKind, OpeningType, Parameter, Phase, Project, Revision, SelectionKind, Sheet, SheetView, Store } from './model';
+import { FamilyDef, Issue, newId, OpeningKind, OpeningType, Parameter, Phase, Project, Revision, SelectionKind, Sheet, SheetView, Store } from './model';
 import { CATEGORIES, CATEGORIES_3D, ViewSettings } from './visibility';
 import { readLink, writeLink } from './share';
 
@@ -1215,4 +1215,130 @@ export function openWorksharing(actions: { create: () => Promise<string>; open: 
     ),
   );
   state();
+}
+
+/** Families: the project's own components, each built from boxes. They can be saved to and loaded from family files. */
+export function openFamilies(store: Store, say: Say, save: (text: string, fileName: string) => void): void {
+  const { body, foot } = dialog('Families', true);
+  body.classList.add('stack');
+  let current = store.project.families?.[0]?.id ?? '';
+  const attempt = (change: () => void) => {
+    try {
+      change();
+      foot.textContent = '';
+    } catch (err) {
+      say((err as Error).message, true);
+      foot.textContent = (err as Error).message;
+    }
+    render();
+  };
+  const file = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
+  file.addEventListener('change', async () => {
+    const picked = file.files?.[0];
+    file.value = '';
+    if (!picked) return;
+    let loaded: FamilyDef[];
+    try {
+      const data = JSON.parse(await picked.text());
+      loaded = Array.isArray(data) ? data : [data];
+    } catch {
+      return void (foot.textContent = `${picked.name} is not a family file.`);
+    }
+    let count = 0;
+    attempt(() => {
+      for (const family of loaded) {
+        // A material this project does not have is replaced by a plain one, so that the family still loads.
+        const materialId = store.project.materials.some((m) => m.id === family.materialId) ? family.materialId : store.project.materials[0].id;
+        store.putFamily({ ...family, materialId });
+        current = family.id;
+        count++;
+      }
+    });
+    if (count) say(`Loaded ${count} famil${count === 1 ? 'y' : 'ies'} from ${picked.name}.`);
+  });
+  function render(): void {
+    const list = store.project.families ?? [];
+    const family = list.find((f) => f.id === current) ?? list[0];
+    current = family?.id ?? '';
+    const pick = el('select');
+    pick.setAttribute('aria-label', 'Family');
+    pick.append(...list.map((f) => new Option(`${f.category}: ${f.name}`, f.id)));
+    pick.value = current;
+    pick.addEventListener('change', () => {
+      current = pick.value;
+      render();
+    });
+    const fresh = el('button', { textContent: 'New family' });
+    fresh.addEventListener('click', () =>
+      attempt(() => {
+        const id = newId('family');
+        // A block to start from.
+        store.putFamily({ id, name: `Family ${list.length + 1}`, category: 'Generic models', width: 1, depth: 1, height: 1, materialId: store.project.materials[0].id, parts: [{ x: 0, y: 0.5, z: 0, sx: 1, sy: 1, sz: 1 }] });
+        current = id;
+      }),
+    );
+    const load = el('button', { textContent: 'Load family file…', title: 'Add the families in a .family.json file to this project' });
+    load.addEventListener('click', () => file.click());
+    const head = el('div', { class: 'row' }, ...(list.length ? [pick] : []), fresh, load, file);
+    if (!family) {
+      return body.replaceChildren(
+        el('p', { class: 'note', textContent: 'A family is a component you define: a name, a category, a size, and the boxes it is built from. The built-in families stay as they are.' }),
+        head,
+        el('div', { class: 'empty', textContent: 'This project has no families of its own yet.' }),
+      );
+    }
+    const put = (edit: Partial<FamilyDef>) => attempt(() => store.putFamily({ ...family, ...edit }));
+    const text = (label: string, key: 'name' | 'category') => {
+      const input = el('input', { value: family[key] });
+      input.addEventListener('change', () => put({ [key]: input.value.trim() }));
+      return el('label', { class: 'field' }, label, input);
+    };
+    const size = (label: string, key: 'width' | 'depth' | 'height') => {
+      const input = el('input', { type: 'number', value: String(Math.round(family[key] * 1000)), step: '50', min: '10' });
+      input.style.width = '6em';
+      input.addEventListener('change', () => put({ [key]: Number(input.value) / 1000 }));
+      return el('label', { class: 'field' }, label, input);
+    };
+    const material = el('select');
+    material.append(...store.project.materials.map((m) => new Option(m.name, m.id)));
+    material.value = family.materialId;
+    material.addEventListener('change', () => put({ materialId: material.value }));
+    const table = el('table');
+    table.createTHead().append(el('tr', {}, ...['Box', 'Across', 'Up to its middle', 'Back', 'Wide', 'High', 'Deep', ''].map((h) => el('th', { textContent: h }))));
+    const rows = table.createTBody();
+    family.parts.forEach((part, i) => {
+      const cell = (key: keyof typeof part) => {
+        const input = el('input', { type: 'number', value: String(Math.round(part[key] * 1000)), step: '10' });
+        input.setAttribute('aria-label', `${key} of box ${i + 1} in millimetres`);
+        input.style.width = '5.5em';
+        input.addEventListener('change', () => put({ parts: family.parts.map((q, k) => (k === i ? { ...q, [key]: Number(input.value) / 1000 } : q)) }));
+        return el('td', {}, input);
+      };
+      const del = el('button', { textContent: '✕', title: 'Remove this box', disabled: family.parts.length === 1 });
+      del.addEventListener('click', () => put({ parts: family.parts.filter((_, k) => k !== i) }));
+      rows.append(el('tr', {}, el('td', { textContent: String(i + 1) }), cell('x'), cell('y'), cell('z'), cell('sx'), cell('sy'), cell('sz'), el('td', {}, del)));
+    });
+    const add = el('button', { textContent: 'Add box' });
+    add.addEventListener('click', () => put({ parts: [...family.parts, { x: 0, y: family.height / 2, z: 0, sx: 0.2, sy: family.height, sz: 0.2 }] }));
+    const saveOne = el('button', { textContent: 'Save family file', title: 'Save this family to a file that other projects can load' });
+    saveOne.addEventListener('click', () => {
+      save(JSON.stringify(family, null, 2), `${family.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'family'}.family.json`);
+      say(`Saved ${family.name} as a family file.`);
+    });
+    const used = store.project.components.filter((c) => c.family === family.id).length;
+    const remove = el('button', { textContent: 'Delete family', disabled: used > 0, title: used ? 'In use: delete its components first' : 'Remove this family from the project' });
+    remove.addEventListener('click', () => attempt(() => store.deleteFamily(family.id)));
+    body.replaceChildren(
+      el('p', { class: 'note', textContent: 'Sizes are in millimetres. Boxes are placed from the middle of the family on the floor: across is left and right, back is front to back, and "up to its middle" is the height of the box\'s centre. A placed component stretches the boxes to its own size.' }),
+      head,
+      text('Name', 'name'),
+      text('Category', 'category'),
+      el('div', { class: 'row' }, size('Width', 'width'), size('Depth', 'depth'), size('Height', 'height')),
+      el('label', { class: 'field' }, 'Material', material),
+      el('div', { class: 'table' }, table),
+      el('div', { class: 'row' }, add, saveOne, remove),
+    );
+    if (!foot.textContent) foot.textContent = `${family.parts.length} box${family.parts.length === 1 ? '' : 'es'}; placed ${used} time${used === 1 ? '' : 's'}. Place it with the Component tool.`;
+  }
+  render();
 }

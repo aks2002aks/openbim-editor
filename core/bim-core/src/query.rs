@@ -1,7 +1,6 @@
 //! Questions about a project: what an element is called, where its middle is,
 //! which level it is on, and what material it shows.
 
-use crate::library::family;
 use crate::model::{Kind, Material, Point, Project, Sel};
 
 impl Project {
@@ -106,7 +105,8 @@ impl Project {
             }
             Kind::Component => {
                 let c = self.components.iter().find(|c| c.id == sel.id)?;
-                self.material(c.material_id.as_deref().or(family(&c.family).map(|f| f.material_id))?)
+                let own = self.family_info(&c.family).map(|f| f.material_id);
+                self.material(c.material_id.as_deref().or(own.as_deref())?)
             }
             Kind::Column => self.columns.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
             Kind::Stair => self.stairs.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),

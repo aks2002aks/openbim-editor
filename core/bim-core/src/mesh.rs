@@ -5,7 +5,7 @@
 //! line of facts beside it saying whose it is and how to shade it. Triangles
 //! wind counter-clockwise seen from outside.
 
-use crate::geometry::{component_parts, delaunay, in_polygon, offset_polygon, roof_faces, roof_height, stair_shape, wall_arc, wall_centre};
+use crate::geometry::{delaunay, in_polygon, offset_polygon, roof_faces, roof_height, stair_shape, wall_arc, wall_centre};
 use crate::model::{Kind, Point, Project, Sel, Wall};
 use serde::Serialize;
 
@@ -582,7 +582,7 @@ pub fn scene(project: &Project) -> Scene {
         let Some(level) = p.level(&c.level_id) else { continue };
         let frame = Frame::new(Point::new(c.x, c.y), level.elevation, c.rotation.to_radians());
         let start = b.mark();
-        for part in component_parts(&c.family, c.width, c.depth, c.height) {
+        for part in p.component_parts(c) {
             let (hx, hy, hz) = (part.sx / 2.0, part.sy / 2.0, part.sz / 2.0);
             b.boxed(&frame, part.x - hx, part.x + hx, part.y - hy, part.y + hy, part.z - hz, part.z + hz);
         }

@@ -2,7 +2,6 @@
 //! progress. Every change to a project goes through a command here, and each
 //! command is one step of undo.
 
-use crate::library::family;
 use crate::model::*;
 use crate::parse::new_project;
 
@@ -502,13 +501,13 @@ impl Editor {
     }
 
     pub fn add_component(&mut self, level: &str, family_id: &str, at: Point) -> Option<String> {
-        let f = family(family_id)?;
+        let f = self.project.family_info(family_id)?;
         let id = self.new_id("component");
         self.checkpoint();
         self.project.components.push(Component {
             id: id.clone(),
             level_id: level.into(),
-            family: f.id.into(),
+            family: f.id.clone(),
             x: at.x,
             y: at.y,
             rotation: 0.0,
@@ -553,6 +552,43 @@ impl Editor {
     }
 
     /// Replace the list of phases. Elements keep their phasing where their phase is still there.
+    /// Add a family of the project's own, or replace the one with its id.
+    pub fn put_family(&mut self, json: &str) -> Result<(), String> {
+        let f: FamilyDef = serde_json::from_str(json).map_err(|e| format!("That family is not valid: {e}"))?;
+        if f.name.trim().is_empty() || f.id.trim().is_empty() {
+            return Err("A family needs a name.".into());
+        }
+        if crate::library::family(&f.id).is_some() {
+            return Err("That is a built-in family: duplicate it to change it.".into());
+        }
+        if !(f.width > 0.0 && f.depth > 0.0 && f.height > 0.0) {
+            return Err("A family needs a width, depth and height above zero.".into());
+        }
+        if f.parts.is_empty() || f.parts.iter().any(|q| !(q.sx > 0.0 && q.sy > 0.0 && q.sz > 0.0)) {
+            return Err("A family needs at least one box, and every box a size above zero.".into());
+        }
+        if self.project.material(&f.material_id).is_none() {
+            return Err("That family's material is not in this project.".into());
+        }
+        self.checkpoint();
+        match self.project.families.iter_mut().find(|x| x.id == f.id) {
+            Some(slot) => *slot = f,
+            None => self.project.families.push(f),
+        }
+        Ok(())
+    }
+
+    pub fn delete_family(&mut self, id: &str) -> Result<(), String> {
+        let name = self.project.families.iter().find(|f| f.id == id).ok_or("That family is not one of this project's own.")?.name.clone();
+        let uses = self.project.components.iter().filter(|c| c.family == id).count();
+        if uses > 0 {
+            return Err(format!("{name} is used by {uses} component{}. Delete or change them first.", if uses == 1 { "" } else { "s" }));
+        }
+        self.checkpoint();
+        self.project.families.retain(|f| f.id != id);
+        Ok(())
+    }
+
     /// Replace the design options. Elements in an option that is gone go back to being in every option.
     pub fn put_options(&mut self, json: &str) -> Result<(), String> {
         let options: Vec<Phase> = serde_json::from_str(json).map_err(|e| format!("Those options are not valid: {e}"))?;
@@ -1870,5 +1906,27 @@ mod tests {
         e.put_issues(r#"[{"id":"i1","title":"Door clashes with column","status":"open"}]"#).unwrap();
         e.delete(&[wall]);
         assert!(e.project.values.is_empty() && e.project.issues.len() == 1);
+    }
+
+    #[test]
+    fn a_projects_own_family_is_built_from_its_boxes_and_stretches() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let json = r#"{"id":"bench","name":"Bench","category":"Furniture","width":2.0,"depth":0.5,"height":0.5,"materialId":"hardwood",
+            "parts":[{"x":0,"y":0.45,"z":0,"sx":2.0,"sy":0.1,"sz":0.5},{"x":-0.9,"y":0.2,"z":0,"sx":0.1,"sy":0.4,"sz":0.5},{"x":0.9,"y":0.2,"z":0,"sx":0.1,"sy":0.4,"sz":0.5}]}"#;
+        e.put_family(json).unwrap();
+        assert!(e.put_family(&json.replace("\"bench\"", "\"table\"")).unwrap_err().contains("built-in"));
+        let id = e.add_component(&level, "bench", Point::new(1.0, 1.0)).unwrap();
+        let c = e.project.components[0].clone();
+        assert_eq!((c.width, c.height), (2.0, 0.5));
+        assert_eq!(e.project.component_parts(&c).len(), 3);
+        // Made twice as wide, its boxes are twice as wide and twice as far apart.
+        e.project.components[0].width = 4.0;
+        let parts = e.project.component_parts(&e.project.components[0]);
+        assert_eq!((parts[0].sx, parts[2].x), (4.0, 1.8));
+        assert_eq!(e.project.label(&Sel::new(Kind::Component, &id)).as_deref(), Some("Component 1"));
+        assert!(e.delete_family("bench").unwrap_err().contains("used by 1 component"));
+        e.delete(&[Sel::new(Kind::Component, &id)]);
+        e.delete_family("bench").unwrap();
     }
 }

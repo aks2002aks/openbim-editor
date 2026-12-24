@@ -1,7 +1,6 @@
 //! Schedules: the model as tables of elements with their quantities.
 
 use crate::geometry::{polygon_area, polygon_perimeter, stair_steps};
-use crate::library::family;
 use crate::model::{Project, Wall};
 use serde::Serialize;
 
@@ -177,13 +176,13 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
             columns = vec!["Name", "Level", "Family", "Category", "Material", "Width (mm)", "Depth (mm)", "Height (mm)", "Mark", "Manufacturer", "Model"];
             summed = vec![];
             for c in &p.components {
-                let fam = family(&c.family);
-                let material = c.material_id.as_deref().or(fam.map(|f| f.material_id)).and_then(|id| p.material(id));
+                let fam = p.family_info(&c.family);
+                let material = c.material_id.as_deref().or(fam.as_ref().map(|f| f.material_id.as_str())).and_then(|id| p.material(id));
                 rows.push(vec![
                     numbered("Component", p.components.iter().filter(|x| x.level_id == c.level_id), |x| x.id == c.id).into(),
                     level(&c.level_id).into(),
-                    fam.map_or(c.family.as_str(), |f| f.name).into(),
-                    fam.map_or("", |f| f.category).into(),
+                    fam.as_ref().map_or(c.family.as_str(), |f| f.name.as_str()).into(),
+                    fam.as_ref().map_or("", |f| f.category.as_str()).into(),
                     material.map_or("", |m| m.name.as_str()).into(),
                     mm(c.width).into(),
                     mm(c.depth).into(),

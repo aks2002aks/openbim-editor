@@ -231,6 +231,25 @@ export interface Footing {
   materialId?: string;
 }
 
+/** A family the project made or loaded: a component built from boxes. */
+export interface FamilyDef {
+  id: string;
+  name: string;
+  category: string;
+  width: number;
+  depth: number;
+  height: number;
+  materialId: string;
+  /** Its boxes: each one's centre (x across, y up from the floor, z front to back) and size. */
+  parts: { x: number; y: number; z: number; sx: number; sy: number; sz: number }[];
+}
+
+/** Every family a component can be: the built-in ones, then the project's own. */
+export const allFamilies = (p: Project): { id: string; name: string; category: string; width: number; depth: number; height: number; materialId: string }[] => [
+  ...FAMILIES,
+  ...(p.families ?? []),
+];
+
 /** A parameter the project adds to its elements. */
 export interface Parameter {
   id: string;
@@ -422,6 +441,8 @@ export interface Project {
   details: Detail[];
   topos: Topo[];
   sheets: Sheet[];
+  /** The project's own component families, beside the built-in ones. */
+  families?: FamilyDef[];
   /** Design options, and the option each element is in, by element id. */
   options?: Phase[];
   optionOf?: Record<string, string>;
@@ -964,6 +985,18 @@ export class Store {
     const made = this.editor.addWallFoundations(this.picked);
     if (made) this.changed();
     return made;
+  }
+
+  /** Add a family of the project's own, or replace the one with its id. Throws with the reason if it is not valid. */
+  putFamily(family: FamilyDef): void {
+    this.editor.putFamily(JSON.stringify(family));
+    this.changed();
+  }
+
+  /** Remove one of the project's own families. Throws if it is in use. */
+  deleteFamily(id: string): void {
+    this.editor.deleteFamily(id);
+    this.changed();
   }
 
   /** Replace the design options. Throws with the reason if they are not valid. */
