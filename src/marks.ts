@@ -19,11 +19,21 @@ export function paintMarks(ctx: CanvasRenderingContext2D, marks: ViewMark[], map
   ctx.lineWidth = size;
   ctx.font = `${11 * size}px system-ui, sans-serif`;
   ctx.textBaseline = 'alphabetic';
+  // Lettering has a pale edge, so that it reads over a filled cut or a dark face.
+  const label = (text: string, x: number, y: number) => {
+    ctx.save();
+    ctx.strokeStyle = 'rgb(255 255 255 / 0.85)';
+    ctx.lineWidth = 3 * size;
+    ctx.lineJoin = 'round';
+    ctx.strokeText(text, x, y);
+    ctx.restore();
+    ctx.fillText(text, x, y);
+  };
   for (const m of marks) {
     const [ax, ay] = map.toScreen(m.ax, m.ay);
     if (m.kind === 'text') {
       ctx.textAlign = 'left';
-      ctx.fillText(m.text ?? '', ax, ay);
+      label(m.text ?? '', ax, ay);
     } else if (m.kind === 'spot') {
       // A target on the point, a shelf beside it, and the height above the project's zero.
       const t = 5 * size;
@@ -38,7 +48,7 @@ export function paintMarks(ctx: CanvasRenderingContext2D, marks: ViewMark[], map
       ctx.lineTo(ax + t * 12, ay);
       ctx.stroke();
       ctx.textAlign = 'left';
-      ctx.fillText(`${m.ay >= 0 ? '+' : '−'}${lengthText(Math.abs(m.ay))}`, ax + t * 1.6, ay - t * 0.7);
+      label(`${m.ay >= 0 ? '+' : '−'}${lengthText(Math.abs(m.ay))}`, ax + t * 1.6, ay - t * 0.7);
     } else {
       const [bx, by] = map.toScreen(m.bx ?? m.ax, m.by ?? m.ay);
       const length = Math.hypot(bx - ax, by - ay) || 1;
@@ -61,7 +71,7 @@ export function paintMarks(ctx: CanvasRenderingContext2D, marks: ViewMark[], map
       if (angle > Math.PI / 2 - 1e-6 || angle < -Math.PI / 2 - 1e-6) angle += Math.PI;
       ctx.rotate(angle);
       ctx.textAlign = 'center';
-      ctx.fillText(markLength(m), 0, -4 * size);
+      label(markLength(m), 0, -4 * size);
       ctx.restore();
     }
   }
@@ -79,13 +89,15 @@ export class ViewMarks {
   /** A dimension's first point, while its second is awaited. */
   private first: [number, number] | null = null;
   private hover: [number, number] | null = null;
+  /** The corner of the model the pointer has caught on, to show it. */
+  private caught: [number, number] | null = null;
   private ctx: CanvasRenderingContext2D;
 
   constructor(
     private canvas: HTMLCanvasElement,
     private store: Store,
     /** The view shown and how its plane lands on a canvas of a size; null when it is not an elevation or section. */
-    private flat: (w: number, h: number) => { name: string; map: FlatMap } | null,
+    private flat: (w: number, h: number) => { name: string; map: FlatMap; points: [number, number][] } | null,
     private say: (message: string, isError?: boolean) => void,
     /** Called when the tool changes, to light its button. */
     private onTool: () => void,
@@ -105,6 +117,7 @@ export class ViewMarks {
   setTool(tool: MarkTool): void {
     this.tool = this.flat(1, 1) ? tool : '';
     this.first = null;
+    this.caught = null;
     this.canvas.style.pointerEvents = this.tool ? 'auto' : 'none';
     this.canvas.style.cursor = this.tool === 'erase' ? 'not-allowed' : this.tool ? 'crosshair' : '';
     this.onTool();
@@ -126,6 +139,13 @@ export class ViewMarks {
       return;
     }
     paintMarks(this.ctx, this.of(view.name), view.map);
+    if (this.tool && this.tool !== 'erase' && this.caught) {
+      // A small square on the corner the next click will take.
+      const [x, y] = view.map.toScreen(this.caught[0], this.caught[1]);
+      this.ctx.strokeStyle = '#12a5f4';
+      this.ctx.lineWidth = 1.5;
+      this.ctx.strokeRect(x - 4, y - 4, 8, 8);
+    }
     if (this.tool === 'dim' && this.first && this.hover) {
       const end = this.squared(this.first, this.hover, view.map);
       paintMarks(this.ctx, [{ id: '', view: view.name, kind: 'dim', ax: this.first[0], ay: this.first[1], bx: end[0], by: end[1] }], view.map, 1, '#12a5f4');
@@ -137,8 +157,18 @@ export class ViewMarks {
     const view = this.flat(rect.width, rect.height);
     if (!view) return null;
     const [u, v] = view.map.fromScreen(e.clientX - rect.left, e.clientY - rect.top);
-    // Heights catch on the levels: their floors and the tops of their walls.
-    const [, y] = view.map.toScreen(u, v);
+    // A point catches on the nearest corner of the model, if one is close.
+    const [x, y] = view.map.toScreen(u, v);
+    let best: [number, number] | null = null;
+    let reach = 9;
+    for (const q of view.points) {
+      const [qx, qy] = view.map.toScreen(q[0], q[1]);
+      const d = Math.hypot(qx - x, qy - y);
+      if (d < reach) [best, reach] = [q, d];
+    }
+    this.caught = best;
+    if (best) return best;
+    // Otherwise heights catch on the levels: their floors and the tops of their walls.
     const levels = this.store.project.levels.flatMap((l) => [l.elevation, l.elevation + l.height]);
     const near = levels.find((h) => Math.abs(view.map.toScreen(u, h)[1] - y) < 7);
     return [Math.round(u * 1000) / 1000, near ?? Math.round(v * 1000) / 1000];

@@ -64,7 +64,7 @@ const marks: ViewMarks = new ViewMarks(
   store,
   (w, h) => {
     const map = view3d.flatMap(w, h);
-    return map ? { name: view3d.viewName, map } : null;
+    return map ? { name: view3d.viewName, map, points: view3d.flatPoints() } : null;
   },
   (message, isError) => status(message, isError),
   () => markTools.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.classList.toggle('on', b.dataset.mark === marks.tool)),
@@ -569,11 +569,13 @@ function buildSheetView(v: SheetView, wMm: number, hMm: number): { content: HTML
   if (v.kind === 'schedule') {
     const schedule = buildSchedule(p, v.target);
     const table = document.createElement('table');
+    // Lengths are in the unit chosen, as in the schedule itself.
+    const isLength = schedule.columns.map((name) => name.endsWith('(mm)'));
     const line = (cells: (string | number)[], tag: 'th' | 'td') => {
       const tr = document.createElement('tr');
-      for (const value of cells) {
+      for (const [i, raw] of cells.entries()) {
         const cell = document.createElement(tag);
-        cell.textContent = String(value);
+        cell.textContent = String(tag === 'th' && isLength[i] ? String(raw).replace('(mm)', `(${unitLabel() || 'ft-in'})`) : isLength[i] && typeof raw === 'number' ? lengthText(raw / 1000) : raw);
         tr.append(cell);
       }
       return tr;

@@ -53,6 +53,107 @@ export class View3D {
   /** Half the height the flat camera shows at zoom 1, in metres. */
   private orthoHalf = 10;
   viewName: ViewName = '3d';
+  /** What fills the faces a section cuts through: kept apart from the model, so that it is never picked or styled. */
+  private caps = new THREE.Group();
+  /** Counts the times the model was rebuilt, so that what is worked out from it can be kept until the next. */
+  private built = 0;
+  private flatPointsKey = '';
+  private flatPointsKept: [number, number][] = [];
+
+  /**
+   * The model's corners as they lie in the plane of the elevation or section shown: across the view, and
+   * height. In a section, only what is beyond the cut, and where the cut passes through an edge.
+   */
+  flatPoints(): [number, number][] {
+    if (['3d', 'walk', 'top'].includes(this.viewName)) return [];
+    const s = this.sectionLine();
+    const key = `${this.built}|${this.viewName}|${s ? [s.ax, s.ay, s.bx, s.by].join() : ''}`;
+    if (key === this.flatPointsKey) return this.flatPointsKept;
+    this.ortho.updateMatrixWorld();
+    const right = new THREE.Vector3().setFromMatrixColumn(this.ortho.matrixWorld, 0);
+    const plane = s ? this.cutPlane(s) : null;
+    const seen = new Set<string>();
+    const out: [number, number][] = [];
+    const add = (x: number, y: number, z: number) => {
+      const [u, v] = [Math.round((x * right.x + z * right.z) * 1000) / 1000, Math.round(y * 1000) / 1000];
+      const k = `${u},${v}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        out.push([u, v]);
+      }
+    };
+    this.group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const p = mesh.geometry.getAttribute('position').array as Float32Array;
+      const side = (i: number) => (plane ? plane.normal.x * p[i] + plane.normal.y * p[i + 1] + plane.normal.z * p[i + 2] + plane.constant : 1);
+      for (let t = 0; t + 8 < p.length; t += 9) {
+        for (let k = 0; k < 3; k++) {
+          const [i, j] = [t + k * 3, t + ((k + 1) % 3) * 3];
+          const [di, dj] = [side(i), side(j)];
+          if (di >= -1e-6) add(p[i], p[i + 1], p[i + 2]);
+          // Where the cut passes through this edge.
+          if ((di < -1e-6 && dj > 1e-6) || (di > 1e-6 && dj < -1e-6)) {
+            const f = di / (di - dj);
+            add(p[i] + (p[j] - p[i]) * f, p[i + 1] + (p[j + 1] - p[i + 1]) * f, p[i + 2] + (p[j + 2] - p[i + 2]) * f);
+          }
+        }
+      }
+    });
+    this.flatPointsKey = key;
+    this.flatPointsKept = out;
+    return out;
+  }
+
+  /** The plane a section cuts on: what is kept lies on the side its normal points to. */
+  private cutPlane(s: { ax: number; ay: number; bx: number; by: number }): THREE.Plane {
+    const len = Math.hypot(s.bx - s.ax, s.by - s.ay) || 1;
+    const normal = new THREE.Vector3((s.by - s.ay) / len, 0, -(s.bx - s.ax) / len);
+    return new THREE.Plane(normal, -normal.dot(new THREE.Vector3(s.ax, 0, s.ay)));
+  }
+
+  /**
+   * Fill the faces a section cuts through. Every solid is drawn twice into the stencil, back faces counting up
+   * and front faces down, which leaves a count wherever the cut passes through its inside; a sheet on the
+   * cut is then painted only there.
+   */
+  private fillCut(plane: THREE.Plane | null): void {
+    for (const child of [...this.caps.children]) {
+      this.caps.remove(child);
+      if (child.userData.own) (child as THREE.Mesh).geometry.dispose();
+    }
+    if (!plane) return;
+    this.group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      // Only a closed solid has an inside to fill; an open surface, such as a pitched roof, has none.
+      if (!mesh.isMesh || !mesh.userData.closed) return;
+      const back = new THREE.Mesh(mesh.geometry, this.stencilBack);
+      const front = new THREE.Mesh(mesh.geometry, this.stencilFront);
+      back.renderOrder = front.renderOrder = 1;
+      this.caps.add(back, front);
+    });
+    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), this.capMaterial);
+    sheet.userData.own = true;
+    // Just beyond the cut, so that the cut does not take the sheet with it.
+    sheet.position.copy(plane.normal).multiplyScalar(-plane.constant + 0.002);
+    sheet.lookAt(sheet.position.clone().add(plane.normal));
+    sheet.renderOrder = 2;
+    sheet.onAfterRender = (renderer) => renderer.clearStencil();
+    this.caps.add(sheet);
+  }
+
+  private stencilBack = stencilMaterial(THREE.BackSide, THREE.IncrementWrapStencilOp);
+  private stencilFront = stencilMaterial(THREE.FrontSide, THREE.DecrementWrapStencilOp);
+  private capMaterial = new THREE.MeshBasicMaterial({
+    color: 0x3a4250,
+    side: THREE.DoubleSide,
+    stencilWrite: true,
+    stencilRef: 0,
+    stencilFunc: THREE.NotEqualStencilFunc,
+    stencilFail: THREE.ReplaceStencilOp,
+    stencilZFail: THREE.ReplaceStencilOp,
+    stencilZPass: THREE.ReplaceStencilOp,
+  });
   /** Called after each frame is drawn, for what is laid over it. */
   onFrame: (() => void) | null = null;
   /** Draws what lies over a picture of a view made for a sheet. */
@@ -143,7 +244,7 @@ export class View3D {
     private view: ViewSettings,
   ) {
     view.subscribe(() => (this.dirty = true));
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.scene.background = new THREE.Color(0xf4f5fb);
     this.camera.position.set(12, 10, 14);
@@ -161,7 +262,7 @@ export class View3D {
     this.scene.add(this.sun, this.sun.target, this.ground);
     const grid = new THREE.GridHelper(60, 60, 0xaab3bf, 0xd5dae1);
     grid.position.y = -0.001;
-    this.scene.add(grid, this.group);
+    this.scene.add(grid, this.group, this.caps);
 
     let down: [number, number] | null = null;
     canvas.addEventListener('pointerdown', (e) => (down = [e.clientX, e.clientY]));
@@ -247,9 +348,11 @@ export class View3D {
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.userData.sel = { kind: item.kind, id: item.id };
       mesh.userData.levelId = item.levelId;
+      mesh.userData.closed = isClosed(geometry.getAttribute('position').array as Float32Array);
       this.group.add(mesh);
     }
     if (!this.exporting && this.style !== 'shaded') this.applyStyle();
+    this.built += 1;
     this.cut();
   }
 
@@ -465,13 +568,16 @@ export class View3D {
     }
     if (!s || this.exporting) {
       this.renderer.clippingPlanes = box;
+      this.fillCut(null);
       return;
     }
     const len = Math.hypot(s.bx - s.ax, s.by - s.ay) || 1;
     const normal = new THREE.Vector3((s.by - s.ay) / len, 0, -(s.bx - s.ax) / len);
     const onLine = new THREE.Vector3(s.ax, 0, s.ay);
-    // Keep what is beyond the line, the way the view looks.
-    this.renderer.clippingPlanes = [new THREE.Plane(normal, -normal.dot(onLine)), ...box];
+    // Keep what is beyond the line, the way the view looks, and fill what the cut passes through.
+    const plane = new THREE.Plane(normal, -normal.dot(onLine));
+    this.renderer.clippingPlanes = [plane, ...box];
+    this.fillCut(plane);
   }
 
   /** Size the flat camera's box to the canvas. */
@@ -587,4 +693,38 @@ export class View3D {
       .addScaledVector(new THREE.Vector3(1, 0.8, 1).normalize(), distance * 1.1);
     this.controls.target.copy(sphere.center);
   }
+}
+
+/** A material that draws nothing but counts in the stencil: one face of a solid, up or down. */
+function stencilMaterial(side: THREE.Side, op: THREE.StencilOp): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({
+    side,
+    depthWrite: false,
+    depthTest: false,
+    colorWrite: false,
+    stencilWrite: true,
+    stencilFunc: THREE.AlwaysStencilFunc,
+    stencilFail: op,
+    stencilZFail: op,
+    stencilZPass: op,
+  });
+}
+
+/** Whether a triangle soup is a closed solid: every edge is shared by exactly two triangles, running opposite ways. */
+function isClosed(p: Float32Array): boolean {
+  if (p.length < 36) return false;
+  const key = (i: number) => `${Math.round(p[i] * 1e4)},${Math.round(p[i + 1] * 1e4)},${Math.round(p[i + 2] * 1e4)}`;
+  const edges = new Map<string, number>();
+  for (let t = 0; t + 8 < p.length; t += 9) {
+    const k = [key(t), key(t + 3), key(t + 6)];
+    if (k[0] === k[1] || k[1] === k[2] || k[0] === k[2]) continue; // a sliver with no area
+    for (let e = 0; e < 3; e++) {
+      const [a, b] = [k[e], k[(e + 1) % 3]];
+      // One way adds, the other way takes away: a closed solid comes out even on every edge.
+      if (a < b) edges.set(`${a}|${b}`, (edges.get(`${a}|${b}`) ?? 0) + 1);
+      else edges.set(`${b}|${a}`, (edges.get(`${b}|${a}`) ?? 0) - 1);
+    }
+  }
+  for (const n of edges.values()) if (n !== 0) return false;
+  return edges.size > 0;
 }

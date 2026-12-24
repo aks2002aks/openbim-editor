@@ -50,7 +50,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Phasing | partial | named phases, created and demolished per element, a phase to view by (existing greyed, demolition red, future hidden); schedules follow the phase shown; exports include every phase |
 | Design options | partial | named options; elements assigned in Properties; the views show the main model plus one option; accept an option as the design; no option sets |
 | Worksets / multi-user worksharing | partial | a central project on the worksharing server (`npm run share`, a Rust program; this machine only by default, with an optional password); no worksets, borrowing or element locks |
-| Units and project settings | partial | lengths in mm, cm, m, inches, feet, or feet and inches with fractions (per browser) in Properties, the lists, schedules and annotations; ribbon fields, CSV and sheet schedules stay in mm |
+| Units and project settings | partial | lengths in mm, cm, m, inches, feet, or feet and inches with fractions (per browser) in Properties, the lists, schedules (also on sheets) and annotations; ribbon fields and CSV stay in mm |
 | Selection: multi-select, window select | done | shift-click and a selection box; group move, copy, rotate, mirror, delete |
 | Selection filters, select all instances | done | Select all instances on the level by kind and type; a filter that keeps chosen kinds in the selection |
 
@@ -150,9 +150,9 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 |---|---|---|
 | Floor plan per level | done | |
 | 3D view (perspective orbit) | done | |
-| Elevations (north, south, east, west) and top view | partial | camera views of the 3D model, placed on sheets as hidden-line drawings; text, dimensions and spot elevations can be drawn on the four elevations and show on sheets; points catch on levels only, not on the model |
+| Elevations (north, south, east, west) and top view | partial | camera views of the 3D model, placed on sheets as hidden-line drawings; text, dimensions and spot elevations can be drawn on the four elevations, catching on the model's corners, and show on sheets; an annotation does not move when the model does |
 | Visual styles | partial | shaded, shaded with edges, hidden line, wireframe; no realistic or ray trace |
-| Section | partial | a line in plan gives a cut, flat view of the model, which can be placed on a sheet; text, dimensions and spot elevations can be drawn on it; cut faces are not filled |
+| Section | partial | a line in plan gives a cut, flat view of the model with its cut faces filled, which can be placed on a sheet; text, dimensions and spot elevations can be drawn on it, catching on the model's and the cut's corners; one fill for every material |
 | Callout, drafting view, legend | partial | callouts framed on a plan and shown enlarged on a sheet; a legend view of materials, line types and colour fill; no drafting views |
 | Reflected ceiling plan, structural plan, area plan | partial | plan kinds (floor, reflected ceiling, structural, services) as category presets of the one plan window; not separate saved views |
 | Camera and walkthrough | partial | a walkthrough view at eye height, walked with the keyboard; saved cameras (per browser); no recorded paths |
