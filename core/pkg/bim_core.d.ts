@@ -115,6 +115,7 @@ export class Editor {
      */
     duplicate(selection: string, dx: number, dy: number): string;
     endBatch(): void;
+    extendLine(line: string, boundary: string): void;
     /**
      * Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
      */
@@ -200,6 +201,7 @@ export class Editor {
     put(kind_word: string, id: string, json: string): void;
     putFamily(json: string): void;
     putIssues(json: string): void;
+    putKeynotes(json: string): void;
     putLevel(id: string, json: string): void;
     putMaterial(json: string): void;
     putNotes(json: string): void;
@@ -263,6 +265,7 @@ export class Editor {
      */
     snap(level: string, x: number, y: number, free: boolean, from_x: number | null | undefined, from_y: number | null | undefined, reach: number): Float64Array;
     solveConstraints(): number;
+    splitRun(selection: string): string;
     /**
      * Returns the id of the new second half, or nothing if the cut is too near an end.
      */
@@ -454,6 +457,7 @@ export interface InitOutput {
     readonly editor_dragTo: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly editor_duplicate: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_endBatch: (a: number) => void;
+    readonly editor_extendLine: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_extendWall: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_flipWall: (a: number, b: number, c: number) => void;
     readonly editor_group: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
@@ -479,6 +483,7 @@ export interface InitOutput {
     readonly editor_put: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_putFamily: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putIssues: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_putKeynotes: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putLevel: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_putMaterial: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putNotes: (a: number, b: number, c: number, d: number) => void;
@@ -512,6 +517,7 @@ export interface InitOutput {
     readonly editor_setWorkset: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_snap: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => void;
     readonly editor_solveConstraints: (a: number) => number;
+    readonly editor_splitRun: (a: number, b: number, c: number, d: number) => void;
     readonly editor_splitWall: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly editor_splitWallAt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_transform: (a: number, b: number, c: number, d: number, e: number, f: number) => void;

@@ -27,11 +27,11 @@ const STORAGE_KEY = 'web-bim-editor.view';
 
 /** Kinds of plan: each shows the categories its drawing is about. */
 export const PLAN_TYPES: [id: string, name: string, hidden: string[]][] = [
-  ['floor', 'Floor plan', []],
-  ['ceiling', 'Reflected ceiling plan', ['floor', 'room', 'door', 'stair', 'ramp', 'railing', 'component', 'structure', 'services', 'underlay', 'roof']],
-  ['structural', 'Structural plan', ['door', 'window', 'room', 'ceiling', 'roof', 'component', 'services', 'railing', 'tag', 'text', 'underlay']],
+  ['floor', 'Floor plan', ['areaplan']],
+  ['ceiling', 'Reflected ceiling plan', ['floor', 'room', 'door', 'stair', 'ramp', 'railing', 'component', 'structure', 'services', 'underlay', 'roof', 'areaplan']],
+  ['structural', 'Structural plan', ['door', 'window', 'room', 'ceiling', 'roof', 'component', 'services', 'railing', 'tag', 'text', 'underlay', 'areaplan']],
   ['area', 'Area plan', ['door', 'window', 'floor', 'ceiling', 'roof', 'column', 'stair', 'ramp', 'railing', 'component', 'structure', 'services', 'underlay', 'topo', 'pad', 'shaft', 'extrusion']],
-  ['services', 'Services plan', ['room', 'ceiling', 'roof', 'component', 'railing', 'structure', 'underlay']],
+  ['services', 'Services plan', ['room', 'ceiling', 'roof', 'component', 'railing', 'structure', 'underlay', 'areaplan']],
 ];
 
 export class ViewSettings {
@@ -183,7 +183,7 @@ export function planCategory(item: PlanItem): string {
     case 'opening':
       return item.kind;
     case 'roomLabel':
-      return 'room';
+      return (item as { own?: boolean }).own ? 'areaplan' : 'room';
     case 'member':
       return item.role === 'beam' || item.role === 'strip' || item.role === 'brace' ? 'structure' : 'services';
     case 'fitting':

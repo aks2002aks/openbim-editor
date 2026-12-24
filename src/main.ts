@@ -462,7 +462,41 @@ const workshare = {
 };
 $('open-share').addEventListener('click', () => openWorksharing(workshare, status, store, checkOuts));
 watchLink();
-$('open-script').addEventListener('click', () => openScriptConsole(store, status));
+$('open-script').addEventListener('click', () => openScriptConsole(store, status, renderMyTools));
+/** Saved scripts as buttons of their own on the Manage tab: a click runs one, as one undo step. */
+function renderMyTools(): void {
+  let saved: Record<string, string> = {};
+  try {
+    saved = JSON.parse(localStorage.getItem('web-bim-editor.scripts') ?? '{}');
+  } catch {
+    // No tools of your own.
+  }
+  const holder = $('my-tools');
+  holder.replaceChildren(
+    ...Object.entries(saved).map(([name, code]) => {
+      const button = document.createElement('button');
+      button.className = 'tool';
+      button.title = `Run your script "${name}"`;
+      button.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 4l14 8-14 8z" /></svg>';
+      const label = document.createElement('span');
+      label.textContent = name.length > 14 ? `${name.slice(0, 13)}…` : name;
+      button.append(label);
+      button.addEventListener('click', () => {
+        const lines: string[] = [];
+        const api = { store, project: store.project, log: (...parts: unknown[]) => lines.push(parts.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')) };
+        try {
+          store.batch(() => new Function('bim', `"use strict";\n${code}`)(api));
+          status(`${name} ran.${lines.length ? ` ${lines.slice(-2).join(' ')}` : ''}`);
+        } catch (err) {
+          status(`${name}: ${(err as Error).message}`, true);
+        }
+      });
+      return button;
+    }),
+  );
+  holder.hidden = !holder.children.length;
+}
+renderMyTools();
 $('open-graph').addEventListener('click', () => openGraph(store, status));
 $('open-options').addEventListener('click', () => openDesignOptions(store, view, status));
 $('open-parameters').addEventListener('click', () =>
@@ -526,13 +560,15 @@ const planType = $<HTMLSelectElement>('plan-type');
 planType.append(...PLAN_TYPES.map(([value, text]) => new Option(text, value)));
 // Plan views kept under a name, in the project: a level as a kind of plan, with what it shows.
 let currentPlanView = '';
+/** The drawing scale the plan was last set to on screen, kept with a view that is saved; 0 if none. */
+let planScale = 0;
 $('save-plan-view').addEventListener('click', () => {
   const kindName = PLAN_TYPES.find(([id]) => id === planType.value)?.[1] ?? 'Plan';
   const list = store.project.planViews ?? [];
   let name = `${store.activeLevel.name} - ${kindName}`;
   for (let n = 2; list.some((v) => v.name === name); n++) name = `${store.activeLevel.name} - ${kindName} ${n}`;
   const id = `view-${Date.now().toString(36)}`;
-  store.putPlanViews([...list, { id, name, levelId: store.activeLevelId, kind: planType.value, detail: view.detail, cutHeight: view.cutHeight, colourFill: view.colourFill, hidden: [...view.planHidden] }]);
+  store.putPlanViews([...list, { id, name, levelId: store.activeLevelId, kind: planType.value, detail: view.detail, cutHeight: view.cutHeight, colourFill: view.colourFill, hidden: [...view.planHidden], ...(planScale ? { scale: planScale } : {}) }]);
   currentPlanView = id;
   status(`Kept as "${name}" under Floor Plans in the Project Browser. Click it there to come back to this plan as it is now.`);
 });
@@ -547,11 +583,18 @@ function showPlanView(id: string): void {
   colourFill.value = view.colourFill;
   if (['coarse', 'medium', 'fine'].includes(saved.detail)) view.detail = saved.detail as typeof view.detail;
   if (saved.cutHeight > 0) view.cutHeight = saved.cutHeight;
+  // Its drawing scale, if it was kept at one.
+  if (saved.scale) {
+    planScale = saved.scale;
+    plan.setPaperScale(saved.scale);
+  }
   currentPlanView = id;
   view.changed();
   render();
   status(`${saved.name}. Shift-click it in the Project Browser to remove it.`);
 }
+// Areas with their own boundary show in Area plans only, from the start.
+view.planHidden.add('areaplan');
 planType.addEventListener('change', () => {
   const [, name, hidden] = PLAN_TYPES.find(([id]) => id === planType.value)!;
   view.planHidden = new Set(hidden);
@@ -729,6 +772,24 @@ function buildSheetView(v: SheetView, wMm: number, hMm: number): { content: HTML
     img.alt = sheetViewName(p, v);
     return { content: img, scale: null };
   }
+  if (v.kind === 'keynotes') {
+    // A keynote legend: each key the tags on the drawings read, with what the table says it means.
+    const block = document.createElement('div');
+    block.className = 'legend';
+    const title = document.createElement('h4');
+    title.textContent = 'Keynotes';
+    block.append(title);
+    const keyParam = (p.parameters ?? []).find((q) => /keynote/i.test(q.name));
+    const used = new Set(keyParam ? Object.values(p.values ?? {}).map((x) => String((x as Record<string, unknown>)[keyParam.id] ?? '')).filter(Boolean) : []);
+    const table = Object.entries(p.keynotes ?? {}).filter(([key]) => !used.size || used.has(key));
+    for (const [key, text] of table) {
+      const row = document.createElement('div');
+      row.textContent = `${key}   ${text}`;
+      block.append(row);
+    }
+    if (!table.length) block.append('Load a keynote table from Project parameters.');
+    return { content: block, scale: null };
+  }
   if (v.kind === 'notes') {
     // A note block: the project's general notes, numbered.
     const block = document.createElement('div');
@@ -863,6 +924,8 @@ function buildSheet(): HTMLElement {
   // What the title block says beyond these: shown when it is set.
   const more = p.titleBlock ?? {};
   for (const [key, label] of TITLE_FIELDS) if (more[key]) cells.splice(cells.length - 1, 0, [label, more[key]]);
+  // Its layout: a strip across the foot of the sheet, or a block in the corner.
+  if (more.layout === 'corner') block.classList.add('corner');
   block.style.gridTemplateColumns = cells.map(([label]) => (label === 'Project' || label === 'Drawing' ? '2fr' : label === 'Rev' ? '0.6fr' : '1fr')).join(' ');
   for (const [label, value, strong] of cells) {
     const cell = document.createElement('div');
@@ -986,6 +1049,20 @@ $('sheet-title').addEventListener('click', () => {
   note.textContent = 'These show on every sheet, beside the project name, drawing, scale, date, revision and sheet number. A field left empty is left off the sheet.';
   body.append(note);
   const fields = { ...(store.project.titleBlock ?? {}) };
+  {
+    const row = document.createElement('label');
+    row.className = 'field';
+    const layout = document.createElement('select');
+    layout.append(new Option('A strip across the foot of the sheet', ''), new Option('A block in the corner', 'corner'));
+    layout.value = fields.layout ?? '';
+    layout.addEventListener('change', () => {
+      fields.layout = layout.value;
+      store.putTitleBlock(fields);
+      renderSheet();
+    });
+    row.append('Layout', layout);
+    body.append(row);
+  }
   for (const [key, label] of TITLE_FIELDS) {
     const row = document.createElement('label');
     row.className = 'field';
@@ -1642,7 +1719,8 @@ plan.onZoom = (percent) => ($('plan-zoom').textContent = `${percent}%`);
 $<HTMLSelectElement>('plan-scale').addEventListener('change', (e) => {
   const select = e.target as HTMLSelectElement;
   if (!select.value) return;
-  plan.setPaperScale(Number(select.value));
+  planScale = Number(select.value);
+  plan.setPaperScale(planScale);
   status(`The plan is at 1 : ${select.value} on a screen of 96 dots to the inch. Scrolling zooms away from it.`);
   select.value = '';
 });
@@ -2568,6 +2646,24 @@ function slabProps(slab: Slab): HTMLElement[] {
       checkField('Gutter', slab.gutter ?? false, (v) => edit((s) => (v ? (s.gutter = true) : delete s.gutter))),
       checkField('Soffit under the overhang', slab.soffit ?? false, (v) => edit((s) => (v ? (s.soffit = true) : delete s.soffit))),
     );
+    if (slab.pitch > 0 && !['shed', 'butterfly', 'barrel', 'profile'].includes(slab.shape ?? '')) {
+      // Gable ends, edge by edge: the slopes beside a gable run out to it; every other edge has its own slope.
+      const gables = new Set(slab.gables ?? []);
+      rows.push(
+        note('Gable ends: tick the edges that stand upright. Edge 1 runs from the first point of its outline to the second.'),
+        ...slab.points.map((_, i) =>
+          checkField(`Edge ${i + 1} is a gable end`, gables.has(i), (v) =>
+            edit((s) => {
+              const next = new Set(s.gables ?? []);
+              if (v) next.add(i);
+              else next.delete(i);
+              if (next.size && next.size < s.points.length) s.gables = [...next].sort((a, b) => a - b);
+              else delete s.gables;
+            }),
+          ),
+        ),
+      );
+    }
     if (slab.pitch > 0) {
       rows.push(
         selectField(
@@ -2678,7 +2774,8 @@ function roomProps(room: Room): HTMLElement[] {
         else delete r.department;
       }),
     ),
-    note(`Area ${polygonArea(room.points).toFixed(2)} m².`),
+    checkField('An area with its own boundary, not a room', room.area ?? false, (v) => edit((r) => (v ? (r.area = true) : delete r.area))),
+    note(`Area ${polygonArea(room.points).toFixed(2)} m².${room.area ? ' It shows in Area plans only, and is listed in the Areas schedule.' : ''}`),
     deleteButton('Delete room'),
   ];
 }
@@ -2816,6 +2913,7 @@ function textProps(t: TextNote): HTMLElement[] {
     checkField('Bold', t.bold ?? false, (v) => edit((x) => (v ? (x.bold = true) : delete x.bold))),
     checkField('Italic', t.italic ?? false, (v) => edit((x) => (v ? (x.italic = true) : delete x.italic))),
     selectField('Lettering', [['', 'Plain'], ['serif', 'Serif'], ['mono', 'Fixed width']], t.font ?? '', (v) => edit((x) => (v ? (x.font = v) : delete x.font))),
+    checkField('Model text: also on the floor in 3D', t.model ?? false, (v) => edit((x) => (v ? (x.model = true) : delete x.model))),
     mmField('Letter height', t.size, 20, (v) => edit((x) => (x.size = v))),
     checkField('Leader', !!t.leader, (v) =>
       edit((x) => {
@@ -2836,6 +2934,8 @@ function textProps(t: TextNote): HTMLElement[] {
 
 function tagProps(t: Tag): HTMLElement[] {
   return [
+    optionalTextField('Words before', t.prefix ?? '', (v) => editor('tag', t.id)((x) => (v ? (x.prefix = v) : delete x.prefix))),
+    optionalTextField('Words after', t.suffix ?? '', (v) => editor('tag', t.id)((x) => (v ? (x.suffix = v) : delete x.suffix))),
     selectField('Outline', [['', 'Box'], ['round', 'Round ends'], ['hex', 'Pointed ends']], t.shape ?? '', (v) =>
       editor('tag', t.id)((x) => {
         if (v) x.shape = v;
@@ -2858,6 +2958,13 @@ function railingProps(r: Railing): HTMLElement[] {
   const edit = editor('railing', r.id);
   return [
     mmField('Height', r.height, 300, (v) => edit((x) => (x.height = v))),
+    mmField('Rise to its end', store.project.data?.[r.id]?.rise ?? 0, -50000, (v) => {
+      try {
+        store.setData('rise', Math.abs(v) < 0.001 ? null : v);
+      } catch (err) {
+        status((err as Error).message, true);
+      }
+    }),
     note(`${lengthWithUnit(Math.hypot(r.bx - r.ax, r.by - r.ay))} long, with a top rail, a mid rail and posts no more than a metre apart.`),
     deleteButton('Delete railing'),
   ];
@@ -2893,11 +3000,11 @@ function renderProps(): void {
         : []),
       note('Drag one to move them all. The Modify tab copies, rotates, mirrors, arrays or offsets them together. Shift-click adds or removes an element.'),
       // Two walls: the first picked can be extended or trimmed to the line of the second.
-      ...(walls.length === 2 && all.length === 2
+      ...(all.length === 2 && all.every((x) => ['wall', 'member', 'railing', 'grid', 'ramp'].includes(x.kind))
         ? [
             linkButton(`Extend ${store.label(all[0]) ?? 'the first'} to ${store.label(all[1]) ?? 'the second'}`, () => {
               try {
-                store.extendWall(all[0].id, all[1].id);
+                store.extendLine(all[0], all[1]);
                 status(`${store.label(all[0]) ?? 'The wall'} now ends on the line of ${store.label(all[1]) ?? 'the other'}, which was left as it is.`);
               } catch (err) {
                 status((err as Error).message, true);
@@ -3049,11 +3156,11 @@ function renderProps(): void {
         }
       };
       // Aligned to a grid line: the wall lies along it and follows it.
-      if (store.project.grids.length) {
+      if (store.project.grids.length || store.project.details.some((d) => d.shape === 'refplane')) {
         rows.splice(
           rows.length - 1,
           0,
-          selectField('Keep on grid line', [['', 'None'], ...store.project.grids.map((g) => [g.id, `Grid ${g.label}`] as [string, string])], store.project.alignedTo?.[store.selection.id] ?? '', (v) =>
+          selectField('Keep on a line', [['', 'None'], ...store.project.grids.map((g) => [g.id, `Grid ${g.label}`] as [string, string]), ...store.project.details.filter((d) => d.shape === 'refplane').map((d) => [d.id, d.name ?? 'Reference plane'] as [string, string])], store.project.alignedTo?.[store.selection.id] ?? '', (v) =>
             attempt(() => store.setAligned(v || null), v ? 'The wall lies along that grid line and will follow it.' : 'The wall is free of its grid line.'),
           ),
         );
@@ -3077,7 +3184,7 @@ function renderProps(): void {
     const sel = store.selection;
     const data = store.project.data?.[sel.id] ?? {};
     const item = findElement(store.project, sel) as { role?: string; family?: string } | undefined;
-    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section', value: unknown) => {
+    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo', value: unknown) => {
       try {
         store.setData(key, value);
       } catch (err) {
@@ -3090,6 +3197,14 @@ function renderProps(): void {
     if (services) {
       // Everything joined to this run, end to end, through its fittings.
       extra.push(
+        linkButton('Cut into stock lengths', () => {
+          try {
+            const pieces = store.splitRun();
+            status(`Cut into ${pieces} pieces, end to end, each a run of its own on the same system. Undo joins them again.`);
+          } catch (err) {
+            status((err as Error).message, true);
+          }
+        }),
         linkButton('Select connected runs', () => {
           const all = store.project.members.filter((m) => m.levelId === (item as Member).levelId && m.role === item?.role);
           const ends = (m: Member): [number, number][] => [[m.ax, m.ay], [m.bx, m.by]];
@@ -3138,7 +3253,7 @@ function renderProps(): void {
       );
     }
     if (sel.kind === 'member' && ['beam', 'brace'].includes(item?.role ?? '')) {
-      extra.push(selectField('Section', [['', 'Rectangular'], ['i', 'Rolled I section']], data.section ?? '', (v) => set('section', v || null)));
+      extra.push(selectField('Section', [['', 'Rectangular'], ['i', 'Rolled I section'], ['channel', 'Channel'], ['tube', 'Rectangular tube']], data.section ?? '', (v) => set('section', v || null)));
     }
     if (sel.kind === 'wall' && !(item as { curtain?: unknown }).curtain) {
       // How this wall meets the one at each end: mitred, or running through with the other stopping against it.
@@ -3152,6 +3267,25 @@ function renderProps(): void {
         selectField('Join at start', [['', 'Mitred'], ['butt', 'Butt: this wall runs through']], at('a') ? 'butt' : '', (v) => set('butt', next('a', v === 'butt'))),
         selectField('Join at end', [['', 'Mitred'], ['butt', 'Butt: this wall runs through']], at('b') ? 'butt' : '', (v) => set('butt', next('b', v === 'butt'))),
       );
+    }
+    if (sel.kind === 'wall' && !(item as { curtain?: unknown }).curtain) {
+      // A sweep: a band along the exterior face, such as a cornice near the top or a skirting at the foot.
+      const sweep = data.sweep;
+      extra.push(
+        checkField('Sweep along its face', !!sweep, (v) => set('sweep', v ? { height: Math.max(0, (item as unknown as Wall).height - 0.3), size: 0.15, depth: 0.08 } : null)),
+        ...(sweep
+          ? [
+              mmField('Sweep height above the base', sweep.height, 0, (v) => set('sweep', { ...sweep, height: v })),
+              mmField('Sweep size', sweep.size, 10, (v) => set('sweep', { ...sweep, size: v })),
+              mmField('Sweep stands out by', sweep.depth, 10, (v) => set('sweep', { ...sweep, depth: v })),
+            ]
+          : []),
+      );
+      if ((item as unknown as Wall).attach) {
+        // Which roof or floor its top attaches to: whatever is overhead, or one that is named.
+        const over = store.project.slabs.filter((x) => x.kind === 'roof' || x.kind === 'floor');
+        extra.push(selectField('Attaches to', [['', 'Whatever is overhead'], ...over.map((x) => [x.id, store.label({ kind: 'slab', id: x.id }) ?? x.kind] as [string, string])], data.attachTo ?? '', (v) => set('attachTo', v || null)));
+      }
     }
     if (sel.kind === 'column') extra.push(checkField('Base plate with anchors', !!data.baseplate, (v) => set('baseplate', v ? true : null)));
     if (sel.kind === 'wall') {

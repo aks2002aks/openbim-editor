@@ -42,7 +42,8 @@ pub enum Draw {
     Section { id: String, ax: f64, ay: f64, bx: f64, by: f64, name: String },
     Column { id: String, x: f64, y: f64, width: f64, depth: f64, rotation: f64 },
     /// A room's name and area, at its middle.
-    RoomLabel { id: String, name: String, area: f64, x: f64, y: f64 },
+    /// `own` marks an area with a boundary of its own, which shows in Area plans only.
+    RoomLabel { id: String, name: String, area: f64, x: f64, y: f64, own: bool },
     Grid { id: String, ax: f64, ay: f64, bx: f64, by: f64, label: String },
     /// A dimension: the two points measured, the two ends of its own line, and its length in millimetres.
     /// `kind` is "aligned", "linear", "radial", "angular" or "spot"; `text` is what it reads.
@@ -124,7 +125,7 @@ impl Project {
             out.push(Draw::Topo { id: t.id.clone(), points: t.points.clone(), heights: t.heights.clone(), triangles: crate::geometry::delaunay(&t.points) });
         }
         out.extend(self.slabs.iter().filter(|s| here(&s.level_id) && s.kind == "floor").map(|s| area(&s.id, "floor", &s.points)));
-        out.extend(self.rooms.iter().filter(|r| here(&r.level_id)).map(|r| area(&r.id, "room", &r.points)));
+        out.extend(self.rooms.iter().filter(|r| here(&r.level_id)).map(|r| area(&r.id, if r.area == Some(true) { "areaplan" } else { "room" }, &r.points)));
 
         for t in self.footings.iter().filter(|t| here(&t.level_id)) {
             out.push(Draw::Footing { id: t.id.clone(), x: t.x, y: t.y, width: t.width, depth: t.depth });
@@ -230,7 +231,7 @@ impl Project {
         out.extend(self.slabs.iter().filter(|s| here(&s.level_id) && s.kind != "floor").map(|s| area(&s.id, &s.kind, &s.points)));
         for r in self.rooms.iter().filter(|r| here(&r.level_id)) {
             if let Some(mid) = self.anchor(&Sel::new(Kind::Room, &r.id)) {
-                out.push(Draw::RoomLabel { id: r.id.clone(), name: r.name.clone(), area: polygon_area(&r.points), x: mid.x, y: mid.y });
+                out.push(Draw::RoomLabel { id: r.id.clone(), name: r.name.clone(), area: polygon_area(&r.points), x: mid.x, y: mid.y, own: r.area == Some(true) });
             }
         }
         for g in &self.grids {
@@ -244,7 +245,13 @@ impl Project {
             let d = &self.dimension_now(d);
             let (p, q) = d.line();
             let kind = d.kind.as_deref().unwrap_or("aligned");
+            // Tied to the two ends of one curved wall, it measures round the wall's arc.
+            let arc = match (&d.a_ref, &d.b_ref) {
+                (Some(a), Some(b)) if a.id == b.id && a.end != b.end => self.wall(&a.id).and_then(crate::geometry::wall_arc).map(|pts| pts.windows(2).map(|s| s[0].distance(s[1])).sum::<f64>()),
+                _ => None,
+            };
             let metres = match kind {
+                _ if arc.is_some() => arc.unwrap_or(0.0),
                 "linear-h" => (d.bx - d.ax).abs(),
                 "linear-v" => (d.by - d.ay).abs(),
                 _ => (d.bx - d.ax).hypot(d.by - d.ay),
@@ -289,6 +296,7 @@ impl Project {
                         _ => "level".to_string(),
                     }
                 }
+                _ if arc.is_some() => format!("⌒ {millimetres}"),
                 _ => millimetres.to_string(),
             };
             out.push(Draw::Dimension {
@@ -321,6 +329,8 @@ impl Project {
                         .unwrap_or(name),
                     _ => name,
                 };
+                // Words of your own before and after what it reads.
+                let label = format!("{}{label}{}", tag.prefix.as_deref().unwrap_or(""), tag.suffix.as_deref().unwrap_or(""));
                 out.push(Draw::Tag { id: tag.id.clone(), x: tag.x, y: tag.y, label, tx: at.x, ty: at.y, shape: tag.shape.clone().unwrap_or_default() });
             }
         }
@@ -753,5 +763,22 @@ mod tests {
         p.grids[0].ax = 9.0;
         let now = p.dimension_now(p.dimensions.last().unwrap());
         assert_eq!((now.ax, now.bx), (3.0, 9.0));
+    }
+
+    #[test]
+    fn a_dimension_round_a_curved_wall_reads_its_arc_and_a_tag_takes_words_of_your_own() {
+        let p = crate::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"w","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.2,"height":3,"bulge":2}],
+            "dimensions":[{"id":"d","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"offset":1,"aRef":{"id":"w","end":"a"},"bRef":{"id":"w","end":"b"}}],
+            "tags":[{"id":"t","levelId":"l","target":{"kind":"wall","id":"w"},"x":2,"y":3,"prefix":"FR ","suffix":" min"}]}"#,
+        )
+        .unwrap();
+        let drawn = p.plan("l");
+        // Half a circle of radius 2: about 6283 mm, read round the arc and not across it.
+        let text = drawn.iter().find_map(|d| if let Draw::Dimension { text, millimetres, .. } = d { Some((text.clone(), *millimetres)) } else { None }).unwrap();
+        assert!(text.0.starts_with('⌒') && (text.1 - 6283.0).abs() < 25.0, "{text:?}");
+        let label = drawn.iter().find_map(|d| if let Draw::Tag { label, .. } = d { Some(label.clone()) } else { None }).unwrap();
+        assert_eq!(label, "FR Wall 1 min");
     }
 }

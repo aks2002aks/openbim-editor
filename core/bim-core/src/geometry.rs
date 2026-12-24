@@ -179,7 +179,21 @@ pub fn roof_faces(slab: &crate::model::Slab) -> Vec<f64> {
     if let Some(tris) = roof_extruded(&outline, slab) {
         return tris;
     }
-    let mut tris = roof_triangles(&outline, slab.pitch, slab.shape.as_deref() == Some("gable"));
+    let mut tris = if slab.gables.iter().any(|g| *g < outline.len()) {
+        // Gable ends chosen edge by edge: the slopes beside each run out to it, on any outline.
+        let slope = slab.pitch.min(80.0).to_radians().tan();
+        let mut tris = vec![];
+        for q in hip_quads_with(&outline, &slab.gables) {
+            for k in [[0, 1, 2], [0, 2, 3]] {
+                for c in k {
+                    tris.extend([q[c * 3], slope * q[c * 3 + 2], q[c * 3 + 1]]);
+                }
+            }
+        }
+        tris
+    } else {
+        roof_triangles(&outline, slab.pitch, slab.shape.as_deref() == Some("gable"))
+    };
     tris.iter_mut().skip(1).step_by(3).for_each(|h| *h -= drop);
     tris
 }
@@ -511,38 +525,52 @@ pub fn stair_shape(stair: &crate::model::Stair, rise: f64) -> (Vec<StairBlock>, 
 /// outline's straight skeleton). Each piece is the strip an edge sweeps between two moments: four corners of
 /// (plan x, plan y, distance in from the edge), from which the height follows by the pitch.
 pub fn hip_quads(boundary: &[Point]) -> Vec<[f64; 12]> {
+    hip_quads_with(boundary, &[])
+}
+
+/// The same, with some edges left standing as gable ends: `gables` are the edges (by the number of the
+/// boundary point each starts at) that do not move in, so that the slopes beside them run out to them.
+pub fn hip_quads_with(boundary: &[Point], gables: &[usize]) -> Vec<[f64; 12]> {
     const EPS: f64 = 1e-7;
-    let signed = |pts: &[Point]| -> f64 {
-        (0..pts.len()).map(|i| pts[i].x * pts[(i + 1) % pts.len()].y - pts[(i + 1) % pts.len()].x * pts[i].y).sum::<f64>() / 2.0
+    // A corner, and how fast the edge that leaves it moves in: 1 for a slope, 0 for a gable end.
+    type Corner = (Point, f64);
+    let signed = |pts: &[Corner]| -> f64 {
+        (0..pts.len()).map(|i| pts[i].0.x * pts[(i + 1) % pts.len()].0.y - pts[(i + 1) % pts.len()].0.x * pts[i].0.y).sum::<f64>() / 2.0
     };
     // Drop points that repeat, and spikes that go out and come straight back.
-    let clean = |mut pts: Vec<Point>| -> Vec<Point> {
+    let clean = |mut pts: Vec<Corner>| -> Vec<Corner> {
         loop {
             let n = pts.len();
             if n < 3 {
                 return pts;
             }
             let near = |a: Point, b: Point| (a.x - b.x).hypot(a.y - b.y) < 1e-6;
-            let Some(i) = (0..n).find(|&i| near(pts[i], pts[(i + 1) % n]) || near(pts[(i + n - 1) % n], pts[(i + 1) % n])) else { return pts };
+            let Some(i) = (0..n).find(|&i| near(pts[i].0, pts[(i + 1) % n].0) || near(pts[(i + n - 1) % n].0, pts[(i + 1) % n].0)) else { return pts };
             pts.remove(i);
         }
     };
-    let mut start = clean(boundary.to_vec());
-    if start.len() < 3 {
-        return vec![];
+    let mut start: Vec<Corner> = boundary.iter().enumerate().map(|(i, p)| (*p, if gables.contains(&i) { 0.0 } else { 1.0 })).collect();
+    if start.len() >= 3 && signed(&start) < 0.0 {
+        // Turned the other way round, each edge leaves from what was its far end.
+        let n = start.len();
+        start = (0..n).map(|k| (start[n - 1 - k].0, start[(2 * n - 2 - k) % n].1)).collect();
     }
-    if signed(&start) < 0.0 {
-        start.reverse();
+    let start = clean(start);
+    // With every edge a gable there is nothing to slope.
+    if start.len() < 3 || start.iter().all(|c| c.1 == 0.0) {
+        return vec![];
     }
     let mut quads = vec![];
     let mut work = vec![(start, 0.0f64)];
     let mut steps = 0;
-    while let Some((pts, t0)) = work.pop() {
+    while let Some((corners, t0)) = work.pop() {
         steps += 1;
-        let n = pts.len();
-        if n < 3 || signed(&pts) < 1e-9 || steps > 40 * boundary.len() + 40 {
+        let n = corners.len();
+        if n < 3 || signed(&corners) < 1e-9 || steps > 40 * boundary.len() + 40 {
             continue;
         }
+        let pts: Vec<Point> = corners.iter().map(|c| c.0).collect();
+        let speed: Vec<f64> = corners.iter().map(|c| c.1).collect();
         // Each edge's direction and inward normal, and how fast each corner moves as its two edges close in.
         let dir: Vec<(f64, f64)> = (0..n)
             .map(|i| {
@@ -554,9 +582,16 @@ pub fn hip_quads(boundary: &[Point]) -> Vec<[f64; 12]> {
         let normal = |i: usize| (-dir[i].1, dir[i].0);
         let vel: Vec<(f64, f64)> = (0..n)
             .map(|i| {
-                let (p, q) = (normal((i + n - 1) % n), normal(i));
-                let k = (1.0 + p.0 * q.0 + p.1 * q.1).max(1e-6);
-                ((p.0 + q.0) / k, (p.1 + q.1) / k)
+                let before = (i + n - 1) % n;
+                let (p, q, sp, sq) = (normal(before), normal(i), speed[before], speed[i]);
+                // The corner stays on both its edges as each moves at its own speed.
+                let det = p.0 * q.1 - p.1 * q.0;
+                if det.abs() < 1e-6 {
+                    let s = (sp + sq) / 2.0;
+                    (p.0 * s, p.1 * s)
+                } else {
+                    ((sp * q.1 - sq * p.1) / det, (p.0 * sq - q.0 * sp) / det)
+                }
             })
             .collect();
         let at = |i: usize, t: f64| Point { x: pts[i].x + vel[i].0 * t, y: pts[i].y + vel[i].1 * t };
@@ -585,7 +620,7 @@ pub fn hip_quads(boundary: &[Point]) -> Vec<[f64; 12]> {
                 }
                 let m = normal(e);
                 let away = (pts[r].x - pts[e].x) * m.0 + (pts[r].y - pts[e].y) * m.1;
-                let rate = 1.0 - (vel[r].0 * m.0 + vel[r].1 * m.1);
+                let rate = speed[e] - (vel[r].0 * m.0 + vel[r].1 * m.1);
                 if rate < EPS || away < -EPS {
                     continue;
                 }
@@ -607,11 +642,15 @@ pub fn hip_quads(boundary: &[Point]) -> Vec<[f64; 12]> {
         }
         let t = first.max(0.0);
         for i in 0..n {
+            // A gable end sweeps nothing: it stands where it is.
+            if speed[i] < 1e-9 {
+                continue;
+            }
             let j = (i + 1) % n;
             let (a, b, c, d) = (pts[i], pts[j], at(j, t), at(i, t));
             quads.push([a.x, a.y, t0, b.x, b.y, t0, c.x, c.y, t0 + t, d.x, d.y, t0 + t]);
         }
-        let moved: Vec<Point> = (0..n).map(|i| at(i, t)).collect();
+        let moved: Vec<Corner> = (0..n).map(|i| (at(i, t), speed[i])).collect();
         match split {
             None => work.push((clean(moved), t0 + t)),
             Some((r, e)) => {
@@ -625,7 +664,8 @@ pub fn hip_quads(boundary: &[Point]) -> Vec<[f64; 12]> {
                     }
                     k = (k + 1) % n;
                 }
-                let mut two = vec![moved[r]];
+                // In the other half, the edge that leaves the corner is the rest of the edge it landed on.
+                let mut two = vec![(moved[r].0, speed[e])];
                 let mut k = (e + 1) % n;
                 while k != r {
                     two.push(moved[k]);
@@ -843,7 +883,7 @@ mod tests {
         assert!((min + 0.5).abs() < 1e-9 && (max - 4.5).abs() < 1e-9);
         let slab = |overhang| crate::model::Slab {
             id: "r".into(), level_id: "l".into(), kind: "roof".into(), points: rect(4.0, 3.0), thickness: 0.2, pitch: 45.0,
-            overhang, profile: None, fascia: None, gutter: None, soffit: None, structural: None, shape: None, height: None, type_id: None, material_id: None,
+            overhang, profile: None, fascia: None, gutter: None, soffit: None, structural: None, gables: vec![], shape: None, height: None, type_id: None, material_id: None,
         };
         let top = |t: &[f64]| t.chunks(3).map(|v| v[1]).fold(f64::MIN, f64::max);
         let low = |t: &[f64]| t.chunks(3).map(|v| v[1]).fold(f64::MAX, f64::min);
@@ -904,7 +944,7 @@ mod tests {
     fn a_roof_by_extrusion_pushes_a_section_along_a_rectangle() {
         let slab = |shape: &str, profile: Option<Vec<Point>>| crate::model::Slab {
             id: "r".into(), level_id: "l".into(), kind: "roof".into(), points: rect(6.0, 4.0), thickness: 0.2, pitch: 45.0,
-            overhang: None, profile, fascia: None, gutter: None, soffit: None, structural: None, shape: Some(shape.into()), height: None, type_id: None, material_id: None,
+            overhang: None, profile, fascia: None, gutter: None, soffit: None, structural: None, gables: vec![], shape: Some(shape.into()), height: None, type_id: None, material_id: None,
         };
         let top = |t: &[f64]| t.chunks(3).map(|v| v[1]).fold(f64::MIN, f64::max);
         // A shed climbs the whole 4 m width at 45 degrees; a barrel and a butterfly rise half of that.
@@ -993,5 +1033,32 @@ fn hip_roofs_on_any_outline() {
         // Turning left, it goes the other way.
         let left = crate::model::Stair { turn: Some("left".into()), ..stair };
         assert!(stair_shape(&left, 3.06).0[1].angle < 0.0);
+    }
+
+    #[test]
+    fn gable_ends_can_be_chosen_edge_by_edge_on_any_outline() {
+        let p = |x: f64, y: f64| Point { x, y };
+        let measure = |pts: &[Point], gables: &[usize]| {
+            let quads = hip_quads_with(pts, gables);
+            let area: f64 = quads.iter().map(|q| (((q[3] - q[0]) * (q[10] - q[1]) - (q[9] - q[0]) * (q[4] - q[1])).abs() + ((q[6] - q[3]) * (q[10] - q[4]) - (q[9] - q[3]) * (q[7] - q[4])).abs()) / 2.0).sum();
+            let top = quads.iter().flat_map(|q| [q[2], q[5], q[8], q[11]]).fold(0.0, f64::max);
+            (area, top, quads.len())
+        };
+        // A rectangle 8 by 4 with its two short ends as gables: two slopes meeting on a ridge the whole length.
+        let rect = [p(0.0, 0.0), p(8.0, 0.0), p(8.0, 4.0), p(0.0, 4.0)];
+        let (area, top, pieces) = measure(&rect, &[1, 3]);
+        assert!((area - 32.0).abs() < 1e-6 && (top - 2.0).abs() < 1e-6 && pieces == 2, "{area} {top} {pieces}");
+        // Drawn the other way round, the same edges are still the gables.
+        let turned: Vec<Point> = rect.iter().rev().cloned().collect();
+        let (area, top, pieces) = measure(&turned, &[1, 3]);
+        assert!((area - 32.0).abs() < 1e-6 && (top - 2.0).abs() < 1e-6 && pieces == 2, "{area} {top} {pieces}");
+        // One gable end only: a hip at the other. Still covered once.
+        let (area, top, _) = measure(&rect, &[1]);
+        assert!((area - 32.0).abs() < 1e-6 && (top - 2.0).abs() < 1e-6, "{area} {top}");
+        // An L with a gable at the end of each wing.
+        let l = [p(0.0, 0.0), p(10.0, 0.0), p(10.0, 4.0), p(4.0, 4.0), p(4.0, 10.0), p(0.0, 10.0)];
+        let (area, top, _) = measure(&l, &[1, 4]);
+        assert!((area - 64.0).abs() < 1e-6 && (top - 2.0).abs() < 1e-6, "{area} {top}");
+        assert!(hip_quads_with(&rect, &[0, 1, 2, 3]).is_empty());
     }
 }

@@ -221,6 +221,9 @@ pub struct Slab {
     /// A floor that carries load as part of the structure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structural: Option<bool>,
+    /// Pitched roofs: the edges that are gable ends, each by the number of the boundary point it starts at.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gables: Vec<usize>,
     /// Roofs only: slope in degrees; 0 is a flat roof.
     #[serde(default)]
     pub pitch: f64,
@@ -308,6 +311,9 @@ pub struct Room {
     /// What the room belongs to, for colour-fill plans.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub department: Option<String>,
+    /// An area with a boundary of its own, not a room: gross, rentable and the like. It shows in Area plans only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area: Option<bool>,
 }
 
 /// A grid line, shown on every level.
@@ -405,6 +411,9 @@ pub struct TextNote {
     /// Its lettering: "serif" or "mono"; plain otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
+    /// Model text: it lies on the floor in the 3D view too, at its real size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<bool>,
 }
 
 /// A label that names another element and points at it.
@@ -423,6 +432,11 @@ pub struct Tag {
     /// Its outline: "round" or "hex"; a box otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shape: Option<String>,
+    /// Words before and after what it reads, as a tag of your own make: "FR " and " min".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suffix: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -628,6 +642,9 @@ pub struct Parameter {
     pub category: String,
     /// "text", "number" or "yesno".
     pub kind: String,
+    /// An id of its own that stays the same in every project it is shared with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guid: Option<String>,
 }
 
 /// Something to sort out, noted against the model.
@@ -783,6 +800,11 @@ pub struct Material {
     /// W/(m·K)
     #[serde(default)]
     pub conductivity: f64,
+    /// Appearance in the realistic style: how rough its surface is (0 mirror-smooth to 1 matt) and how metallic (0 to 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roughness: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metalness: Option<f64>,
 }
 
 /// One layer of a compound wall or floor, listed from the exterior (or top) inward.
@@ -876,6 +898,9 @@ pub struct PlanView {
     /// The categories left out of it.
     #[serde(default)]
     pub hidden: Vec<String>,
+    /// The drawing scale it is shown at on screen, as the 100 of 1:100; none if it was not set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f64>,
 }
 
 /// A model group: elements that are picked and moved as one.
@@ -975,6 +1000,9 @@ pub struct Project {
     /// Walls kept on a grid line, by wall id: the wall is moved to lie along it whenever either moves.
     #[serde(default, rename = "alignedTo", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub aligned_to: std::collections::BTreeMap<String, String>,
+    /// The keynote table: each key with what it says.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub keynotes: std::collections::BTreeMap<String, String>,
     /// Sets of walls kept equally spaced: the first and last stay, those between are spread evenly.
     #[serde(default, rename = "equalSpacing", skip_serializing_if = "Vec::is_empty")]
     pub equal_spacing: Vec<Vec<String>>,
@@ -1564,6 +1592,16 @@ impl Project {
         (points, heights, triangles)
     }
 
+    /// A line that walls can be kept on, by its id: a grid line, or a reference plane's first run.
+    pub fn guide(&self, id: &str) -> Option<(Point, Point)> {
+        self.grids
+            .iter()
+            .find(|g| g.id == id)
+            .map(|g| (Point::new(g.ax, g.ay), Point::new(g.bx, g.by)))
+            .or_else(|| self.details.iter().find(|d| d.id == id && d.shape == "refplane" && d.points.len() >= 2).map(|d| (d.points[0], d.points[1])))
+            .filter(|(a, b)| a.distance(*b) > 1e-6)
+    }
+
     /// The steel connections of the model: each as (the element's id, "start", "end" or "base", its kind, the
     /// plate's width, height and thickness in metres, and its number of bolts).
     pub fn connections(&self) -> Vec<(String, &'static str, String, f64, f64, f64, u32)> {
@@ -1805,10 +1843,13 @@ impl Project {
         if length < 0.001 {
             return plain;
         }
+        // The one roof or floor it is told to attach to, if it is told; otherwise whatever is overhead.
+        let chosen = self.data.get(&wall.id).and_then(|d| d.get("attachTo")).and_then(|v| v.as_str()).filter(|id| self.slabs.iter().any(|s| s.id == *id));
+        let wanted = |s: &Slab| chosen.is_none_or(|id| s.id == id);
         let roofs: Vec<Vec<f64>> = self
             .slabs
             .iter()
-            .filter(|s| s.kind == "roof" && s.pitch > 0.0 && s.level_id == wall.level_id && s.points.len() >= 3)
+            .filter(|s| wanted(s) && s.kind == "roof" && s.pitch > 0.0 && (chosen.is_some() || s.level_id == wall.level_id) && s.points.len() >= 3)
             .map(crate::geometry::roof_faces)
             .collect();
         // What is flat above the wall: this level's flat roofs, and the floors of the next level up, each with
@@ -1818,7 +1859,7 @@ impl Project {
         let flats: Vec<(&Vec<Point>, f64)> = self
             .slabs
             .iter()
-            .filter(|s| s.points.len() >= 3)
+            .filter(|s| s.points.len() >= 3 && wanted(s))
             .filter_map(|s| {
                 if s.kind == "roof" && s.pitch <= 0.0 && s.level_id == wall.level_id {
                     Some((&s.points, level.elevation + level.height - base))

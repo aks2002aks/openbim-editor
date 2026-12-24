@@ -40,6 +40,7 @@ pub fn new_project(level_id: &str) -> Project {
         option_of: Default::default(),
         worksets: vec![],
         equal_spacing: vec![],
+        keynotes: Default::default(),
         aligned_to: Default::default(),
         groups: vec![],
         plan_views: vec![],

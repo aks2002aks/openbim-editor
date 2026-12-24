@@ -33,6 +33,9 @@ fn material(id: &str, name: &str, category: &str, color: u32, cut: &str, density
         cut_pattern: cut.into(),
         density,
         conductivity,
+        // Metals shine; everything else is matt unless it is told otherwise.
+        roughness: if category == "Metal" { Some(0.35) } else if category == "Glass" || category == "Stone" || category == "Ceramic" { Some(0.25) } else { None },
+        metalness: if category == "Metal" { Some(0.9) } else { None },
     }
 }
 

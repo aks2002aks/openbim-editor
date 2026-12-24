@@ -6,7 +6,7 @@ use serde::Serialize;
 
 /// The schedules on offer, in the order the editor lists them.
 pub const SCHEDULES: &[&str] = &[
-    "Walls", "Doors", "Windows", "Rooms", "Columns", "Floors, roofs and ceilings", "Stairs", "Components", "Beams, ducts and pipes", "Fittings", "Fabrication parts", "Steel connections", "Precast panels", "Materials", "Project parameters",
+    "Walls", "Doors", "Windows", "Rooms", "Areas", "Columns", "Floors, roofs and ceilings", "Stairs", "Components", "Beams, ducts and pipes", "Fittings", "Fabrication parts", "Steel connections", "Precast panels", "Materials", "Project parameters",
 ];
 
 /// A word with its first letter raised.
@@ -139,10 +139,11 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                 ]);
             }
         }
-        "Rooms" => {
+        "Rooms" | "Areas" => {
+            // Rooms are bounded by walls; areas have a boundary of their own and are listed apart.
             columns = vec!["Name", "Level", "Area (m²)", "Perimeter (mm)"];
             summed = vec![2];
-            for r in &p.rooms {
+            for r in p.rooms.iter().filter(|r| (r.area == Some(true)) == (name == "Areas")) {
                 ids.push(r.id.clone());
                 rows.push(vec![
                     r.name.as_str().into(),

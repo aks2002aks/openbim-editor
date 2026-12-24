@@ -431,7 +431,7 @@ impl Editor {
             overhang: None,
             profile: None,
             fascia: None,
-            gutter: None, soffit: None, structural: None,
+            gutter: None, soffit: None, structural: None, gables: vec![],
             shape: None,
             height,
             type_id: ty.map(|t| t.id),
@@ -459,7 +459,7 @@ impl Editor {
         let id = self.new_id("room");
         let name = format!("Room {}", self.project.rooms.len() + 1);
         self.checkpoint();
-        self.project.rooms.push(Room { id: id.clone(), level_id: level.into(), name, points, seed: None, department: None });
+        self.project.rooms.push(Room { id: id.clone(), level_id: level.into(), name, points, seed: None, department: None, area: None });
         id
     }
 
@@ -472,6 +472,14 @@ impl Editor {
             room.seed = Some(p);
         }
         Ok(id)
+    }
+
+    /// Replace the keynote table: a map of key to what it says.
+    pub fn put_keynotes(&mut self, json: &str) -> Result<(), String> {
+        let table: std::collections::BTreeMap<String, String> = serde_json::from_str(json).map_err(|e| format!("That keynote table is not valid: {e}"))?;
+        self.checkpoint();
+        self.project.keynotes = table.into_iter().map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).filter(|(k, v)| !k.is_empty() && !v.is_empty()).collect();
+        Ok(())
     }
 
     /// Set what the sheets' title block says: a map of field to text. Empty fields are dropped.
@@ -614,10 +622,10 @@ impl Editor {
             return Err("Select a wall first.".into());
         }
         if let Some(id) = grid {
-            let Some(g) = self.project.grids.iter().find(|g| g.id == id) else { return Err("That grid line is no longer in the project.".into()) };
-            let gl = (g.bx - g.ax).hypot(g.by - g.ay).max(1e-9);
+            let Some((ga, gb)) = self.project.guide(id) else { return Err("That grid line or reference plane is no longer in the project.".into()) };
+            let gl = ga.distance(gb).max(1e-9);
             for w in walls.iter().filter_map(|id| self.project.wall(id)) {
-                let cross = ((w.bx - w.ax) * (g.by - g.ay) - (w.by - w.ay) * (g.bx - g.ax)) / (w.length().max(1e-9) * gl);
+                let cross = ((w.bx - w.ax) * (gb.y - ga.y) - (w.by - w.ay) * (gb.x - ga.x)) / (w.length().max(1e-9) * gl);
                 if cross.abs() > 0.1 {
                     return Err("That wall does not run the way the grid line does.".into());
                 }
@@ -672,6 +680,20 @@ impl Editor {
                     continue;
                 }
                 let (sx, sy) = (dx / now * (want - now), dy / now * (want - now));
+                // A column it is tied to is moved; so is a beam, whole.
+                if let Some(c) = self.project.columns.iter_mut().find(|c| c.id == tied.id) {
+                    c.x += sx;
+                    c.y += sy;
+                    moved = true;
+                    put_right += 1;
+                    continue;
+                }
+                if let Some(m) = self.project.members.iter_mut().find(|m| m.id == tied.id) {
+                    (m.ax, m.ay, m.bx, m.by) = (m.ax + sx, m.ay + sy, m.bx + sx, m.by + sy);
+                    moved = true;
+                    put_right += 1;
+                    continue;
+                }
                 let Some(wall) = self.project.wall(&tied.id).cloned() else { continue };
                 let (wa, wb) = (wall.a(), wall.b());
                 let length = wa.distance(wb).max(1e-9);
@@ -693,15 +715,16 @@ impl Editor {
                 put_right += 1;
             }
             // Walls kept on a grid line: each is moved whole, across itself, to lie along its line.
-            let (walls, grids) = (&self.project.walls, &self.project.grids);
-            self.project.aligned_to.retain(|w, g| walls.iter().any(|x| &x.id == w) && grids.iter().any(|x| &x.id == g));
+            let guides: Vec<String> = self.project.aligned_to.values().filter(|g| self.project.guide(g).is_some()).cloned().collect();
+            let walls = &self.project.walls;
+            self.project.aligned_to.retain(|w, g| walls.iter().any(|x| &x.id == w) && guides.contains(g));
             let kept: Vec<(String, String)> = self.project.aligned_to.iter().map(|(w, g)| (w.clone(), g.clone())).collect();
             for (wall_id, grid_id) in kept {
-                let (Some(wall), Some(g)) = (self.project.wall(&wall_id).cloned(), self.project.grids.iter().find(|g| g.id == grid_id).cloned()) else { continue };
-                let gl = (g.bx - g.ax).hypot(g.by - g.ay).max(1e-9);
-                let (nx, ny) = (-(g.by - g.ay) / gl, (g.bx - g.ax) / gl);
+                let (Some(wall), Some((ga, gb))) = (self.project.wall(&wall_id).cloned(), self.project.guide(&grid_id)) else { continue };
+                let gl = ga.distance(gb).max(1e-9);
+                let (nx, ny) = (-(gb.y - ga.y) / gl, (gb.x - ga.x) / gl);
                 // How far the wall's middle stands off the line.
-                let off = ((wall.ax + wall.bx) / 2.0 - g.ax) * nx + ((wall.ay + wall.by) / 2.0 - g.ay) * ny;
+                let off = ((wall.ax + wall.bx) / 2.0 - ga.x) * nx + ((wall.ay + wall.by) / 2.0 - ga.y) * ny;
                 if off.abs() < 1e-6 {
                     continue;
                 }
@@ -835,7 +858,7 @@ impl Editor {
     pub fn add_text(&mut self, level: &str, at: Point) -> String {
         let id = self.new_id("text");
         self.checkpoint();
-        self.project.texts.push(TextNote { id: id.clone(), level_id: level.into(), x: at.x, y: at.y, text: "Text".into(), size: 0.25, bold: None, italic: None, leader: None, font: None });
+        self.project.texts.push(TextNote { id: id.clone(), level_id: level.into(), x: at.x, y: at.y, text: "Text".into(), size: 0.25, bold: None, italic: None, leader: None, font: None, model: None });
         id
     }
 
@@ -843,7 +866,7 @@ impl Editor {
     pub fn add_tag(&mut self, level: &str, target: Sel, at: Point) -> String {
         let id = self.new_id("tag");
         self.checkpoint();
-        self.project.tags.push(Tag { id: id.clone(), level_id: level.into(), target, x: at.x, y: at.y, show: None, shape: None });
+        self.project.tags.push(Tag { id: id.clone(), level_id: level.into(), target, x: at.x, y: at.y, show: None, shape: None, prefix: None, suffix: None });
         id
     }
 
@@ -944,7 +967,11 @@ impl Editor {
             "precast" => value.as_f64().is_some_and(|w| (0.3..=12.0).contains(&w)),
             // A wall that runs through at an end, the wall it meets stopping against it; a beam's rolled section.
             "butt" => value.as_str().is_some_and(|k| ["a", "b", "both"].contains(&k)),
-            "section" => value.as_str() == Some("i"),
+            "section" => value.as_str().is_some_and(|k| ["i", "channel", "tube"].contains(&k)),
+            // A railing that climbs; a band along a wall's face (a cornice, a skirting); the roof or floor a wall attaches to.
+            "rise" => value.as_f64().is_some_and(|r| r.abs() <= 50.0),
+            "sweep" => ["height", "size", "depth"].iter().all(|k| value.get(k).and_then(|n| n.as_f64()).is_some_and(|n| n >= 0.0)),
+            "attachTo" => value.as_str().is_some_and(|id| self.project.slabs.iter().any(|s| s.id == id)),
             _ => return Err("That is not a kind of engineering data.".into()),
         };
         if !value.is_null() && !fits {
@@ -1145,7 +1172,7 @@ impl Editor {
             if !["A4", "A3", "A2", "A1"].contains(&s.size.as_str()) {
                 return Err("A sheet is A4, A3, A2 or A1.".into());
             }
-            if s.views.iter().any(|v| !["plan", "callout", "schedule", "legend", "notes", "view3d"].contains(&v.kind.as_str())) {
+            if s.views.iter().any(|v| !["plan", "callout", "schedule", "legend", "notes", "view3d", "keynotes"].contains(&v.kind.as_str())) {
                 return Err("A sheet holds plans, callouts, 3D views, schedules, legends and notes.".into());
             }
             if s.views.iter().filter_map(|v| v.frame).any(|f| f.iter().any(|n| !(0.0..=1.0).contains(n)) || f[2] < 0.02 || f[3] < 0.02) {
@@ -1943,6 +1970,71 @@ impl Editor {
         }
         self.project.clamp_openings_of(wall);
         Ok(())
+    }
+
+    /// Extend or trim any line (a beam, a duct, a pipe, a railing, a grid line) to another line: its nearer
+    /// end is put where its own line meets the other's. The other is left as it is.
+    pub fn extend_line(&mut self, line: &Sel, boundary: &Sel) -> Result<(), String> {
+        if line.kind == Kind::Wall && boundary.kind == Kind::Wall {
+            return self.extend_wall(&line.id, &boundary.id);
+        }
+        let (Some((a, b)), Some((c, d))) = (self.project.ends(line), self.project.ends(boundary)) else {
+            return Err("Select two lines: the one to extend, then the one to extend it to.".into());
+        };
+        let (l, m) = (a.distance(b).max(1e-9), c.distance(d).max(1e-9));
+        let (u, v) = (((b.x - a.x) / l, (b.y - a.y) / l), ((d.x - c.x) / m, (d.y - c.y) / m));
+        let cross = u.0 * v.1 - u.1 * v.0;
+        if cross.abs() < 0.02 {
+            return Err("Those lines run the same way: they never meet.".into());
+        }
+        let t = ((c.x - a.x) * v.1 - (c.y - a.y) * v.0) / cross;
+        let meet = Point::new(round_to(a.x + u.0 * t, 1e-6), round_to(a.y + u.1 * t, 1e-6));
+        self.checkpoint();
+        if t.abs() < (t - l).abs() {
+            self.project.set_ends(line, meet, b);
+        } else {
+            self.project.set_ends(line, a, meet);
+        }
+        Ok(())
+    }
+
+    /// Cut a run of duct, pipe, tray or conduit into the lengths it is made in: each piece a run of its own,
+    /// end to end, the last one what is left over. Returns the pieces.
+    pub fn split_run(&mut self, sel: &Sel) -> Result<Vec<Sel>, String> {
+        let Some(run) = self.project.members.iter().find(|m| m.id == sel.id && sel.kind == Kind::Member).cloned() else { return Err("Select a duct, pipe, tray or conduit.".into()) };
+        let stock = match run.role.as_str() {
+            "duct" => 1.5,
+            "pipe" => 6.0,
+            "tray" | "conduit" => 3.0,
+            _ => return Err("Only ducts, pipes, trays and conduits are made in stock lengths.".into()),
+        };
+        let length = (run.bx - run.ax).hypot(run.by - run.ay);
+        let pieces = (length / stock - 1e-9).ceil() as usize;
+        if pieces < 2 {
+            return Err("It is no longer than one stock length.".into());
+        }
+        self.checkpoint();
+        let data = self.project.data.get(&run.id).cloned();
+        let at = |x: f64| (run.ax + (run.bx - run.ax) * x / length, run.ay + (run.by - run.ay) * x / length, run.offset + run.rise * x / length);
+        let mut made = vec![];
+        for i in 0..pieces {
+            let (from, to) = (stock * i as f64, (stock * (i + 1) as f64).min(length));
+            let ((ax, ay, low), (bx, by, high)) = (at(from), at(to));
+            let piece = crate::model::Member { id: if i == 0 { run.id.clone() } else { self.new_id(&run.role) }, ax, ay, bx, by, offset: low, rise: high - low, ..run.clone() };
+            // Each piece stays on the run's system.
+            if let (Some(d), true) = (&data, i > 0) {
+                self.project.data.insert(piece.id.clone(), d.clone());
+            }
+            made.push(Sel::new(Kind::Member, &piece.id));
+            if i == 0 {
+                if let Some(first) = self.project.members.iter_mut().find(|m| m.id == run.id) {
+                    *first = piece;
+                }
+            } else {
+                self.project.members.push(piece);
+            }
+        }
+        Ok(made)
     }
 
     /// What was copied, as a text to keep in a file: a group to load into another project.
@@ -3064,5 +3156,30 @@ mod tests {
         e.put_title_block(r#"{"client":" Acme Homes ","drawnBy":"","job":"24-017"}"#).unwrap();
         assert_eq!(e.project.title_block.len(), 2);
         assert_eq!(e.project.title_block["client"], "Acme Homes");
+    }
+
+    #[test]
+    fn lines_extend_runs_split_and_a_locked_dimension_moves_a_column() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let p = Point::new;
+        let beam = Sel::new(Kind::Member, &e.add_member(&level, "beam", p(0.0, 0.0), p(4.0, 0.0)));
+        let duct = Sel::new(Kind::Member, &e.add_member(&level, "duct", p(6.0, -3.0), p(6.0, 4.0)));
+        // The beam grows to the duct's line.
+        e.extend_line(&beam, &duct).unwrap();
+        assert_eq!(e.project.members[0].bx, 6.0);
+        // Seven metres of duct in 1.5 m lengths: five pieces, the last a metre long, end to end.
+        let pieces = e.split_run(&duct).unwrap();
+        assert_eq!(pieces.len(), 5);
+        let ducts: Vec<&crate::model::Member> = e.project.members.iter().filter(|m| m.role == "duct").collect();
+        assert!((ducts[4].by - ducts[4].ay - 1.0).abs() < 1e-9 && ducts.windows(2).all(|w| (w[0].by - w[1].ay).abs() < 1e-9));
+        assert!(e.split_run(&beam).is_err());
+        // A dimension from a wall end to a column, locked: typing a length moves the column.
+        let wall = e.add_wall(&level, p(0.0, 10.0), p(0.0, 14.0), None);
+        let column = e.add_column(&level, p(5.0, 10.0));
+        let end = |id: &str, end: &str| Some(crate::model::EndRef { id: id.to_string(), end: end.to_string() });
+        e.project.dimensions.push(Dimension { id: "d".into(), level_id: level.clone(), ax: 0.0, ay: 10.0, bx: 5.0, by: 10.0, offset: 1.0, kind: Some("linear-h".into()), a_ref: end(&wall, "a"), b_ref: end(&column, "c"), sweep: None, locked: Some(7.5) });
+        e.solve_constraints();
+        assert_eq!(e.project.columns[0].x, 7.5);
     }
 }

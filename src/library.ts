@@ -32,6 +32,9 @@ export interface Material {
   density: number;
   /** W/(m·K) */
   conductivity: number;
+  /** Appearance in the realistic style: 0 smooth to 1 matt, and 0 to 1 metallic. */
+  roughness?: number;
+  metalness?: number;
 }
 
 /** One layer of a compound wall or floor, listed from the exterior (or top) inward. */

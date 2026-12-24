@@ -293,6 +293,25 @@ impl Editor {
     pub fn clipboard_import(&mut self, json: &str) -> Result<usize, JsError> {
         self.inner.clipboard_import(json).map_err(refused)
     }
+    #[wasm_bindgen(js_name = putKeynotes)]
+    pub fn put_keynotes(&mut self, json: &str) -> Result<(), JsError> {
+        self.inner.put_keynotes(json).map_err(refused)
+    }
+    #[wasm_bindgen(js_name = extendLine)]
+    pub fn extend_line(&mut self, line: &str, boundary: &str) -> Result<(), JsError> {
+        let (a, b) = (sels(line)?, sels(boundary)?);
+        match (a.first(), b.first()) {
+            (Some(a), Some(b)) => self.inner.extend_line(a, b).map_err(refused),
+            _ => Err(JsError::new("Select two lines.")),
+        }
+    }
+    #[wasm_bindgen(js_name = splitRun)]
+    pub fn split_run(&mut self, selection: &str) -> Result<String, JsError> {
+        let picked = sels(selection)?;
+        let Some(first) = picked.first() else { return Err(JsError::new("Select a run.")) };
+        let made = self.inner.split_run(first).map_err(refused)?;
+        Ok(serde_json::to_string(&made).unwrap_or_else(|_| "[]".into()))
+    }
     #[wasm_bindgen(js_name = putTitleBlock)]
     pub fn put_title_block(&mut self, json: &str) -> Result<(), JsError> {
         self.inner.put_title_block(json).map_err(refused)

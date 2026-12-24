@@ -9,7 +9,7 @@ import {
   typeThickness,
   WALL_FUNCTIONS,
 } from './library';
-import { solidsClash } from './core';
+import { buildSchedule, solidsClash } from './core';
 import { FamilyDef, Issue, newId, OpeningKind, OpeningType, Parameter, Phase, Project, Revision, SelectionKind, Sheet, SheetView, Store, System } from './model';
 import { CATEGORIES, CATEGORIES_3D, ViewSettings } from './visibility';
 import { readLink, writeLink } from './share';
@@ -206,12 +206,12 @@ export function openMaterialBrowser(store: Store, say: Say, startAt?: string): v
       });
       return input;
     };
-    const number = (key: 'cost' | 'transparency' | 'density' | 'conductivity', min: number, max: number, step: string) => {
-      const input = el('input', { type: 'number', value: String(m[key]), step });
+    const number = (key: 'cost' | 'transparency' | 'density' | 'conductivity' | 'roughness' | 'metalness', min: number, max: number, step: string) => {
+      const input = el('input', { type: 'number', value: String(m[key] ?? (key === 'roughness' ? 0.9 : 0)), step });
       input.addEventListener('change', () => {
         const value = Number(input.value);
         if (input.value === '' || !Number.isFinite(value) || value < min || value > max) {
-          input.value = String(m[key]);
+          input.value = String(m[key] ?? 0);
           return say(`Enter a number from ${min} to ${max}.`, true);
         }
         change((x) => (x[key] = value));
@@ -247,7 +247,9 @@ export function openMaterialBrowser(store: Store, say: Say, startAt?: string): v
         field('Transparency (%)', number('transparency', 0, 100, '5')),
         field('Surface pattern', select(PATTERNS, m.surfacePattern, (v) => change((x) => (x.surfacePattern = v as Material['surfacePattern'])))),
         field('Cut pattern', select(PATTERNS, m.cutPattern, (v) => change((x) => (x.cutPattern = v as Material['cutPattern'])))),
-        el('p', { class: 'note', textContent: 'The cut pattern hatches walls in plan. The colour and transparency shade the 3D view.' }),
+        field('Roughness (0 smooth to 1 matt)', number('roughness', 0, 1, '0.05')),
+        field('Metal (0 to 1)', number('metalness', 0, 1, '0.05')),
+        el('p', { class: 'note', textContent: 'The cut pattern hatches walls in plan. The colour and transparency shade the 3D view; roughness and metal set how it takes the light, best seen in the Realistic style.' }),
       );
     } else if (tab === 'Physical') {
       fields.push(
@@ -723,6 +725,7 @@ export function sheetViewName(p: Project, v: SheetView): string {
   if (v.kind === 'callout') return p.details.find((d) => d.id === v.target)?.name ?? 'Deleted callout';
   if (v.kind === 'schedule') return `${v.target} schedule`;
   if (v.kind === 'notes') return 'General notes';
+  if (v.kind === 'keynotes') return 'Keynotes';
   if (v.kind === 'view3d') {
     const names: Record<string, string> = { '3d': '3D view', top: 'Top view', south: 'South elevation', north: 'North elevation', east: 'East elevation', west: 'West elevation' };
     return names[v.target] ?? p.sections.find((s) => `section:${s.id}` === v.target)?.name ?? 'Deleted section';
@@ -795,6 +798,7 @@ export function openSheetEditor(store: Store, say: Say, sheetId: string, onClose
       ...SHEET_SCHEDULES.map((n) => [`${n} schedule`, { kind: 'schedule', target: n }] as [string, SheetView]),
       ['Legend', { kind: 'legend', target: '' }],
       ['General notes', { kind: 'notes', target: '' }],
+      ['Keynote legend', { kind: 'keynotes', target: '' }],
       ...(['3d', 'south', 'north', 'east', 'west', 'top'] as const).map((t) => [sheetViewName(p, { kind: 'view3d', target: t }), { kind: 'view3d', target: t }] as [string, SheetView]),
       ...p.sections.map((s) => [`Section: ${s.name}`, { kind: 'view3d', target: `section:${s.id}` }] as [string, SheetView]),
     ];
@@ -978,6 +982,22 @@ export function openParameters(store: Store, say: Say, save?: (text: string, fil
     if (!picked) return;
     foot.textContent = loadShared(await picked.text(), picked.name);
   });
+  const keyFile = el('input', { type: 'file', accept: '.csv,.txt,text/csv,text/plain', hidden: true });
+  keyFile.addEventListener('change', async () => {
+    const picked = keyFile.files?.[0];
+    keyFile.value = '';
+    if (!picked) return;
+    const table: Record<string, string> = {};
+    for (const line of (await picked.text()).split(/\r?\n/)) {
+      // A key, then a comma, a tab or a semicolon, then its text; quotation marks round either are dropped.
+      const m = /^\s*"?([^",;\t]+)"?\s*[,;\t]\s*"?(.*?)"?\s*$/.exec(line);
+      if (m && m[2]) table[m[1].trim()] = m[2].trim();
+    }
+    if (!Object.keys(table).length) return void (foot.textContent = `${picked.name} holds no keynotes: each line should be a key, a comma, and its text.`);
+    store.putKeynotes({ ...(store.project.keynotes ?? {}), ...table });
+    foot.textContent = `${Object.keys(table).length} keynotes loaded from ${picked.name}.`;
+    render();
+  });
   /** Add a parameter file's parameters that this project does not have. Returns what to say. */
   function loadShared(text: string, fileName: string): string {
     let found: unknown;
@@ -989,10 +1009,10 @@ export function openParameters(store: Store, say: Say, save?: (text: string, fil
     if (!Array.isArray(found)) return `${fileName} is not a parameter file.`;
     const list = store.project.parameters ?? [];
     const fresh = (found as Partial<Parameter>[]).filter(
-      (p): p is Parameter => typeof p.name === 'string' && !!p.name.trim() && typeof p.category === 'string' && ['text', 'number', 'yesno'].includes(p.kind ?? '') && !list.some((x) => x.name === p.name && x.category === p.category),
+      (p): p is Parameter => typeof p.name === 'string' && !!p.name.trim() && typeof p.category === 'string' && ['text', 'number', 'yesno'].includes(p.kind ?? '') && !list.some((x) => (p.guid && x.guid === p.guid) || (x.name === p.name && x.category === p.category)),
     );
     if (!fresh.length) return `Every parameter in ${fileName} is already in this project.`;
-    put([...list, ...fresh.map((p) => ({ id: newId('param'), name: p.name.trim(), category: p.category, kind: p.kind }))]);
+    put([...list, ...fresh.map((p) => ({ id: newId('param'), name: p.name.trim(), category: p.category, kind: p.kind, ...(typeof p.guid === 'string' ? { guid: p.guid } : {}) }))]);
     return `${fresh.length} parameter${fresh.length === 1 ? '' : 's'} added from ${fileName}.`;
   }
   const put = (parameters: Parameter[]) => {
@@ -1044,15 +1064,21 @@ export function openParameters(store: Store, say: Say, save?: (text: string, fil
     const saveFile = el('button', { textContent: 'Save to a file', title: 'Save these parameters, without their values, for other projects' });
     saveFile.disabled = !list.length || !save;
     saveFile.addEventListener('click', () => {
-      save?.(JSON.stringify({ sharedParameters: list.map(({ name, category, kind }) => ({ name, category, kind })) }, null, 2), 'shared-parameters.json');
+      // Each carries an id of its own, given the first time it is shared, so that it is the same parameter in every project.
+      const shared = list.map((x) => ({ ...x, guid: x.guid ?? crypto.randomUUID() }));
+      if (shared.some((x, i) => x.guid !== list[i].guid)) put(shared);
+      save?.(JSON.stringify({ sharedParameters: shared.map(({ name, category, kind, guid }) => ({ name, category, kind, guid })) }, null, 2), 'shared-parameters.json');
       foot.textContent = `${list.length} parameter${list.length === 1 ? '' : 's'} saved to shared-parameters.json.`;
     });
+    const loadKeys = el('button', { textContent: 'Load keynote table', title: 'A CSV file: a key, a comma or tab, and what the key says, a line each' });
+    loadKeys.addEventListener('click', () => keyFile.click());
     const loadFile = el('button', { textContent: 'Load from a file', title: 'Add the parameters of a parameter file that this project does not have yet' });
     loadFile.addEventListener('click', () => file.click());
     body.replaceChildren(
       el('p', { class: 'note', textContent: 'A parameter adds a field to Properties for the elements it applies to. The Project parameters schedule lists every value.' }),
       el('div', { class: 'table' }, list.length ? table : el('div', { class: 'empty', textContent: 'No project parameters yet.' })),
-      el('div', { class: 'row' }, add, saveFile, loadFile, file),
+      el('div', { class: 'row' }, add, saveFile, loadFile, file, loadKeys, keyFile),
+      el('p', { class: 'note', textContent: `Keynote table: ${Object.keys(store.project.keynotes ?? {}).length} keys. Load one as a CSV file of key and text; add a parameter called Keynote, give elements their key, and have tags read it. A Keynote legend on a sheet lists the keys used.` }),
     );
   }
   render();
@@ -1368,7 +1394,7 @@ const SCRIPT_EXAMPLES: [string, string][] = [
 ];
 
 /** A console for scripts that read and change the model through the editor's own commands. */
-export function openScriptConsole(store: Store, say: Say): void {
+export function openScriptConsole(store: Store, say: Say, onSaved: () => void = () => undefined): void {
   const { body, foot } = dialog('Script', true);
   body.classList.add('stack');
   const code = el('textarea', { value: SCRIPT_EXAMPLES[0][1], rows: 12, spellcheck: false });
@@ -1387,7 +1413,11 @@ export function openScriptConsole(store: Store, say: Say): void {
   };
   const own = el('select');
   own.setAttribute('aria-label', 'Saved scripts');
-  const listOwn = () => own.replaceChildren(new Option('Saved scripts…', ''), ...Object.keys(saved()).map((n) => new Option(n, n)));
+  const listOwn = () => {
+    own.replaceChildren(new Option('Saved scripts…', ''), ...Object.keys(saved()).map((n) => new Option(n, n)));
+    // Each saved script is a button of its own on the Manage tab.
+    onSaved();
+  };
   listOwn();
   own.addEventListener('change', () => {
     if (own.value) code.value = saved()[own.value];
@@ -1869,7 +1899,20 @@ export function openSystems(store: Store, say: Say): void {
           }
         }
         if (carried.size) lines.unshift(`Flow shared among ${components.filter((c) => !isSource(c)).length} terminals`);
-        if (friction > 0) lines.push(`Friction along its runs: ${friction < 1000 ? `${friction.toFixed(0)} Pa` : `${(friction / 1000).toFixed(1)} kPa`}, all runs added together; fittings are not counted`);
+        // And at its fittings: a share of the velocity head at each, by the kind of fitting.
+        const fittings = buildSchedule(store.project, 'Fittings');
+        let atFittings = 0;
+        fittings.rows.forEach((row, i) => {
+          const m = members.find((x) => x.id === fittings.ids[i]);
+          if (!m) return;
+          const round = m.role === 'pipe' || m.role === 'conduit';
+          const area = round ? (Math.PI * m.width * m.width) / 4 : m.width * m.depth;
+          const speed = area > 0 ? (carried.get(m.id) ?? system.design / 1000) / area : 0;
+          const k = ({ Elbow: 0.3, Tee: 1.0, Cross: 1.5, Coupling: 0.05 } as Record<string, number>)[String(row[0])] ?? 0.5;
+          atFittings += (k * density * speed * speed) / 2;
+        });
+        const pa = (v: number) => (v < 1000 ? `${v.toFixed(0)} Pa` : `${(v / 1000).toFixed(1)} kPa`);
+        if (friction > 0) lines.push(`Pressure lost: ${pa(friction)} along its runs${atFittings > 0 ? ` and ${pa(atFittings)} at its fittings` : ''}, all added together`);
         if (lines.length === (carried.size ? 1 : 0) + (friction > 0 ? 1 : 0)) lines.push(members.length && system.design ? `All within ${limit} m/s` : members.length ? 'Give a design flow to size it' : 'Nothing on it yet');
       }
       const show = el('button', { textContent: 'Show', title: 'Select what is on this system', disabled: !ids.length });

@@ -45,7 +45,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Type selector for new elements | done | walls, floors, doors, windows and components, in Properties while the tool is active |
 | Clipboard: copy, cut, paste, paste to another level | done | Ctrl/Cmd+C, X, V; pasting on another level lands in the same place |
 | User Interface toggles (Properties, Project Browser, status bar) | done | View tab |
-| Parametric constraints (locks, equal spacing, aligned-to) | partial | a linear dimension drawn between wall ends can be locked, holding and driving the walls; three or more walls that run the same way can be kept equally spaced; a wall can be kept on a grid line and follows it; only walls are driven |
+| Parametric constraints (locks, equal spacing, aligned-to) | done | a linear dimension can be locked, holding and driving the walls, columns and beams it is tied to; three or more walls can be kept equally spaced; a wall can be kept on a grid line or a reference plane and follows it |
 | Bidirectional associativity across views | done | plan, 3D, schedules, sheets and properties share one model; dimensions follow the wall ends, columns, beams and grid lines they are drawn on |
 | Phasing | done | named phases, created and demolished per element, a phase to view by; a phase filter sets how existing work (greyed, as new, hidden) and demolished work (red, hidden) show; schedules and the IFC export follow the phase shown |
 | Design options | done | named options in option sets; elements assigned in Properties; the views show the main model plus one option of each set; accept what is shown as the design |
@@ -63,37 +63,37 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Wall location line | partial | centreline or either finish face; no core lines |
 | Wall function, structural usage, base offset, flip | done | function is on the type |
 | Top constraint to a level | done | a wall tied to a level keeps reaching it when the level moves; top offset |
-| Attach walls to a roof | partial | a wall can follow the underside of a pitched roof, or stop under a flat roof or the floor of the level above, in 3D and in the IFC export; no choice of which roof or floor |
+| Attach walls to a roof | done | a wall can follow the underside of a pitched roof, or stop under a flat roof or the floor of the level above, whatever is overhead or one you name, in 3D and in the IFC export |
 | Slanted walls | partial | angle from vertical in 3D and IFC; doors and windows lean with the wall; plan shows the base |
 | Tapered walls, wall profile editing | partial | a thickness at the top for a taper; the top edge edited as points along the wall; no cut-outs in the profile |
 | Wall joins and clean-up | partial | two walls meeting at a corner are mitred, or butt jointed with either running through, in 3D, plans and the IFC export; three or more still overlap square; a wall that is both attached and mitred is exported with square ends; either end can be set not to join; joined ends follow when dragged |
-| Curved and elliptical walls, sweeps and reveals, embedded walls | partial | curved walls by a bulge at the middle, in plan, 3D, IFC and room detection, hosting doors and windows round the arc; no ellipses, sweeps or reveals |
+| Curved and elliptical walls, sweeps and reveals, embedded walls | partial | curved walls by a bulge at the middle, in plan, 3D, IFC and room detection, hosting doors and windows round the arc; a sweep along a wall's face (a cornice or skirting); no ellipses or reveals |
 | Door, Window | done | hosted, cut openings, slide along the wall |
 | Door and window types, swing direction, flip | done | project-owned types (name, size, sill, leaves, swing/sliding/fixed) with a type editor; hinge side and flip |
 | Component | done | twenty-four built-in families plus your own, with size, material and identity fields |
 | In-place extrusion (solid and void) | partial | boundary, start and end, material; a void cuts the walls and slabs it passes, in 3D and IFC; no work planes, sweeps or blends |
 | Column (architectural) | done | rectangular |
-| Roof by footprint | partial | flat; hip on any outline with hips, valleys and ridges (L, T, U shapes), in 3D and the IFC export; gable on rectangles; overhang; one pitch for every edge |
+| Roof by footprint | done | flat; hip on any outline with hips, valleys and ridges; gable ends chosen edge by edge on any outline; overhang; in 3D and the IFC export |
 | Roof by extrusion, by face; fascia, gutter, soffit | partial | a section pushed along a rectangle (shed, butterfly, barrel vault, or your own points); fascia boards, gutters and a soffit under the overhang (3D only); no roof by face |
 | Ceiling | done | boundary and height |
 | Floor | done | boundary by corners or rectangle, layered types; no slope or openings |
 | Sketch aids: rectangle, polygon, circle | partial | for floors, roofs, ceilings, rooms and extrusions; no arcs or splines |
 | Curtain wall, curtain grid, mullion | partial | glass or solid panels in an even grid of mullions; doors and windows stand in it, framed by mullions; one panel kind for the whole wall, no per-line grid editing |
 | Stair | partial | straight, straight with a landing, L (quarter turn), U (half turn) and spiral round a post with a handrail round its outside, turning left or right; no winders or sketched stairs |
-| Railing | partial | runs with posts, mid and top rail, drawn click by click along a path; handrails on a stair's flights, round its landings and round a spiral; no sloping railing of its own |
+| Railing | done | runs with posts, mid and top rail, drawn click by click along a path, level or climbing to their end; handrails on a stair's flights, round its landings and round a spiral |
 | Ramp | partial | straight and solid, with an optional level landing half way up, in plan, 3D and the IFC export; no turning ramps |
-| Model text, model line, model group | partial | model lines in plan and 3D; model groups: elements grouped on the Modify tab are picked and moved as one, Alt-click picking one alone; a group copied and pasted is a group again, and can be saved to a file and loaded into another project; no model text |
+| Model text, model line, model group | done | model lines in plan and 3D; model text lying on its floor in 3D; model groups picked and moved as one, copied as groups, and saved to and loaded from files |
 | Room, room separator, room tag | done | click inside walls to place a room at their faces, and it follows those walls when they move; room separation lines; sketch as an alternative; name, department, area, tags |
-| Area and area boundary, colour-fill legends | partial | colour fill by name, department or area band, with a legend; an Area plan kind; rooms serve as areas, no separate area boundaries |
+| Area and area boundary, colour-fill legends | done | colour fill by name, department or area band, with a legend; areas with a boundary of their own, shown in Area plans only and listed in an Areas schedule |
 | Openings: by face, shaft, wall, vertical, dormer | partial | shaft openings through floors, ceilings and flat roofs; empty wall openings (door height or with a sill); no face or dormer openings |
-| Reference planes, work planes | partial | named reference planes as guide lines in plan; points snap onto them and onto grid lines, and to where two cross; no work planes, and nothing stays locked to a plane after it is drawn |
+| Reference planes, work planes | partial | named reference planes as guide lines in plan; points snap onto them and onto grid lines; a wall can be kept on a reference plane and follows it; no work planes for drawing off the level |
 
 ## Structure tab
 
 | Feature | Status | Notes |
 |---|---|---|
-| Structural column | partial | same element as the architectural column; can be turned to any angle |
-| Beam | partial | rectangular or rolled I section hung from the top of the level; beam systems; braces; trusses (two chords and diagonals) from a line; the I section is in 3D only, and there are no channels, angles or tubes |
+| Structural column | done | the same element as the architectural column; can be turned to any angle; base plate, load and reinforcement |
+| Beam | partial | rectangular, rolled I, channel or tube section hung from the top of the level; beam systems; braces; trusses from a line; rolled sections are in 3D only, the IFC export writes a rectangle |
 | Structural wall and floor | partial | structural usage on walls; a floor can be marked structural, shown in its schedule and in the IFC export; walls and floors are the architectural elements, not separate structural ones |
 | Foundation: isolated | done | pad footings, strip foundations under walls and slab foundations (the pad element, exported as a base slab) |
 | Rebar, area and path reinforcement, fabric | partial | main bars and links on columns, beams and wall foundations, and mesh in floors and slab foundations, drawn in 3D; a schedule with steel weight; no path reinforcement |
@@ -112,10 +112,10 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Ducts | partial | straight rectangular runs at a height, with fittings (elbow, tee, cross) where runs meet; diffuser, damper, fan and air handling unit families; no transitions or flexible duct |
-| Pipes | partial | straight round runs with a slope, with fittings where runs meet; plumbing fixtures, valve and pump families as components; friction loss along a system's runs; losses at fittings and valves are not counted |
+| Pipes | done | straight round runs with a slope, with fittings where runs meet; plumbing fixtures, valve and pump families as components; pressure lost along a system's runs and at its fittings |
 | Cable trays, conduits, electrical equipment, devices, lighting | done | straight cable trays and conduits with fittings where they meet; panelboard, socket, switch and light families; circuits through Systems |
-| Systems, circuits, panel schedules, sizing and analysis | partial | named systems with elements assigned in Properties; where runs form a network the design flow is shared among the terminals and each run is sized for what it feeds; friction pressure loss along the runs; circuit load, current, breaker and cable; a Fittings schedule; losses at fittings are not counted and there is no index-run or balancing calculation |
-| Fabrication parts (LOD 400) | partial | a Fabrication parts schedule cuts each duct, pipe, tray and conduit run into stock lengths with its cut piece and joints; fittings are in their own schedule; the parts are a list, not separate elements |
+| Systems, circuits, panel schedules, sizing and analysis | partial | named systems with elements assigned in Properties; flow shared among the terminals of a network and each run sized for what it feeds; pressure lost along the runs and at the fittings; circuit load, current, breaker and cable; no index-run or balancing calculation |
+| Fabrication parts (LOD 400) | done | a Fabrication parts schedule cuts each duct, pipe, tray and conduit run into stock lengths with its cut piece and joints; a run can be cut into those lengths as runs of their own |
 
 ## Insert tab
 
@@ -136,11 +136,11 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Aligned dimension | done | between two points; drawn between wall ends, column centres, beam ends or grid lines it is tied to them and follows them |
-| Linear, angular, radial, diameter, arc-length dimensions | partial | linear (across or down), angular, radial and diameter; linear ones tie to wall ends, column centres, beam ends and grid lines; no arc length |
+| Linear, angular, radial, diameter, arc-length dimensions | done | linear (across or down), angular, radial and diameter; linear ones tie to wall ends, column centres, beam ends and grid lines; drawn between the two ends of a curved wall, a dimension reads the length round its arc |
 | Spot elevation, spot coordinate, spot slope | done | spot elevation (the level's height, plus the ground's over a toposurface), spot coordinate, and spot slope reading the ramp, pitched roof or ground under it |
 | Text | done | several lines, bold and italic, plain, serif or fixed-width lettering, with an optional leader arrow |
-| Tag by category | partial | reads the element's name, type or family, material, area or any project parameter, in a box, round or pointed outline; no tag families of your own |
-| Tag all, room tag, area tag, material tag, keynotes | partial | Tag all not tagged (doors, windows, rooms, columns, components); material and area tags; keynotes as a project parameter that a tag reads; no keynote table file |
+| Tag by category | done | reads the element's name, type or family, material, area or any project parameter, with words of your own before and after, in a box, round or pointed outline |
+| Tag all, room tag, area tag, material tag, keynotes | done | Tag all not tagged; material and area tags; keynotes as a parameter a tag reads, with a keynote table loaded from a file and a keynote legend on sheets |
 | Detail line, region (filled, masking), detail component, insulation | done | detail lines, filled and masking regions, and batt insulation on plans; detail components for a steel I section, a timber section and a masonry unit, and ones of your own made from drawn lines |
 | Symbols, revision cloud | done | revision clouds and a revision table on sheets; a north arrow; drafting symbols on plans (break line, centre line, level mark, slope arrow, arrow), and symbols of your own made from drawn lines |
 
@@ -158,12 +158,12 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Camera and walkthrough | done | a walkthrough view at eye height, walked with the keyboard; saved cameras (per browser), a path that glides through them in turn, and that walk saved as a video |
 | Schedules / quantities | partial | fixed columns per category with a column chooser, totals, CSV export; sort and filter; a row selects its element; rows follow the phase and design option shown; sizes, names and marks can be typed over in the cells; values that come from a type or are measured are not editable |
 | Sheet list, note block | done | sheet list; general notes as a note block on sheets |
-| Sheets, title blocks, print to PDF | partial | sheets stored in the project with several views (plans, callouts, 3D views, elevations, sections, schedules, legends, notes), shared evenly or dragged into place; a title block with client, address, job number, drawn and checked fields you set; one title block layout |
+| Sheets, title blocks, print to PDF | done | sheets stored in the project with several views, shared evenly or dragged into place; a title block with fields you set, as a strip across the foot or a block in the corner |
 | Viewports, sheet list, revisions on sheets | done | sheet list, revisions with a table on every sheet; views dragged and sized on the sheet, or placed by typed position |
 | Visibility/Graphics by category, per view kind | done | plan and 3D; remembered per browser |
 | Hide in view, reveal hidden | done | until the session ends |
-| Graphic overrides per element, view templates, filters | partial | a colour per element in the views (per session); view templates saved in the browser; view filters that colour, hide, dash or thicken elements by rule (kind, field, test, value); line styles apply in plan, not in 3D |
-| View range, crop region, scale, detail level | partial | plan cut plane height; view depth to this level only or down to the level below; a drawing scale on screen (1:20 to 1:500); coarse, medium and fine detail (wall layers at fine); crop to the model or to a callout; the scale is a zoom, not kept with a view |
+| Graphic overrides per element, view templates, filters | done | a colour per element in the views (per session); view templates saved in the browser; view filters that colour, hide, dash or thicken elements by rule, in plan and 3D |
+| View range, crop region, scale, detail level | done | plan cut plane height; view depth; a drawing scale on screen, kept with a saved view; coarse, medium and fine detail; crop to the model or to a callout |
 | Section box | done | six sliders cut into the 3D model from each side |
 | Rendering, sun and shadows | partial | sun shadows for a latitude, date and hour; no ray-traced rendering |
 
@@ -177,7 +177,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Mirror | done | left to right, top to bottom, or across a line you draw, keeping the original if wanted |
 | Array | done | linear, and radial round a centre you click |
 | Delete | done | |
-| Align, offset, trim/extend to corner, split | partial | walls only; offset also on other lines; a wall can be extended or trimmed to the line of another, which is left as it is; lines other than walls cannot be trimmed |
+| Align, offset, trim/extend to corner, split | done | walls, beams, ducts, pipes, railings, ramps and grid lines can be extended or trimmed to the line of another; offset; trim two walls to a corner; split |
 | Scale, pin | done | scale about the middle of the selection (lines and boundaries stretch, sections stay); pin in place |
 | Join / unjoin geometry, cut, paint, wall joins | partial | a void extrusion cuts the walls, floors, ceilings, pads and flat roofs it passes, in 3D and in the IFC export; paint; no join |
 | Copy / paste between levels, match type, create similar | done | copy, cut and paste to the same place on another level; Create similar; Match type |
@@ -198,13 +198,13 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Worksharing, sync with central, coordination review | done | create, open and synchronise with central; element-by-element merge, first to synchronise wins a conflict; what came in from others is named and selected; a notice when someone else synchronises; an optional server password |
 | Clash detection | done | Interference check between two groups on the elements' real shapes (one passing through the other, or lying inside it; touching is not reported), with a tolerance you set; click a result to select the pair, or save the list as a CSV report |
 | Energy, daylight, heating and cooling loads, carbon | partial | a steady-state heat-loss estimate (fabric and ventilation); a peak cooling load with sun through the windows by the way they face and internal gains; an average daylight factor for each room; embodied carbon of walls and slabs from typical figures; estimates by rule of thumb, not an hourly simulation |
-| Material Browser | partial | project materials with Identity, Graphics, Physical and Thermal properties; search, categories, new, duplicate, delete; a material library saved to a file and loaded into other projects; no appearance assets |
+| Material Browser | partial | project materials with Identity, Graphics, Physical and Thermal properties, and roughness and metal for the realistic style; search, categories, new, duplicate, delete; a material library saved to a file and loaded into other projects; no image textures |
 | Paint | partial | paints whole elements, not single faces |
 | Material take-off | done | Materials schedule: volume, mass and cost of every material in walls, slabs and roofs (layer by layer), columns, beams, braces and footings |
-| Project parameters, shared parameters, project units | partial | project parameters (text, number, yes/no) by category, edited in Properties and listed in a schedule; parameters can be saved to a file and loaded into other projects; shared parameters carry no ids of their own across projects |
+| Project parameters, shared parameters, project units | done | project parameters (text, number, yes/no) by category, edited in Properties and listed in a schedule; saved to a file and loaded into other projects, each with an id of its own that stays the same across them |
 | Purge, transfer project standards, warnings review | done | Purge unused materials and types; transfer materials, types and families from another project file; a warnings review |
-| Visual programming (Dynamo-style) | partial | a Graph editor on the Manage tab: nodes for numbers, ranges, points, grids and circles and a formula node of your own, wired by clicking, that build walls, columns and floors with the editor's own commands; a run is one undo step; graphs kept in the browser and saved to files; thirteen node kinds |
-| Scripting API and plug-ins | partial | a script console running JavaScript against the editor's own commands, a run being one undo step; scripts saved under a name in the browser, and passed on as a pack file; a pack is a set of scripts, not an installed plug-in with its own buttons |
+| Visual programming (Dynamo-style) | done | a Graph editor on the Manage tab: nodes for numbers, ranges, points, grids and circles and a formula node of your own, wired by clicking, that build walls, columns and floors; a run is one undo step; graphs kept in the browser and saved to files |
+| Scripting API and plug-ins | done | a script console running JavaScript against the editor's own commands, a run being one undo step; saved scripts appear as buttons of their own on the Manage tab and are passed on as a pack file |
 | Issue tracking, mobile and offline field sync | partial | issues with status and note, tied to elements and saved in the project, and saved as a CSV list; no mobile or field sync |
 
 ## Sources

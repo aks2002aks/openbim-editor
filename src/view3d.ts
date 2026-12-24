@@ -32,13 +32,14 @@ export class View3D {
   private wallMaterial = new THREE.MeshStandardMaterial({ color: 0xd9d4cb, roughness: 0.9 });
   /** One drawing material per colour and transparency a project material uses. */
   private shades = new Map<string, THREE.Material>();
-  private shade(m: { color: number; transparency: number }): THREE.Material {
-    const key = `${m.color}:${m.transparency}`;
+  private shade(m: { color: number; transparency: number; roughness?: number; metalness?: number }): THREE.Material {
+    const key = `${m.color}:${m.transparency}:${m.roughness ?? ''}:${m.metalness ?? ''}`;
     let made = this.shades.get(key);
     if (!made) {
       made = new THREE.MeshStandardMaterial({
         color: m.color,
-        roughness: 0.9,
+        roughness: m.roughness ?? 0.9,
+        metalness: m.metalness ?? 0,
         transparent: m.transparency > 0,
         opacity: 1 - Math.min(m.transparency, 95) / 100,
         side: THREE.DoubleSide,
@@ -262,7 +263,7 @@ export class View3D {
     this.scene.add(this.sun, this.sun.target, this.ground);
     const grid = new THREE.GridHelper(60, 60, 0xaab3bf, 0xd5dae1);
     grid.position.y = -0.001;
-    this.scene.add(grid, this.group, this.caps);
+    this.scene.add(grid, this.group, this.caps, this.modelText);
 
     let down: [number, number] | null = null;
     canvas.addEventListener('pointerdown', (e) => (down = [e.clientX, e.clientY]));
@@ -339,7 +340,7 @@ export class View3D {
           : this.view.colourOf(item.id) && !this.exporting
             ? this.shade({ color: parseInt(this.view.colourOf(item.id)!.slice(1), 16), transparency: 0 })
           : item.color !== undefined
-            ? this.shade({ color: item.color, transparency: item.transparency ?? 0 })
+            ? this.shade({ color: item.color, transparency: item.transparency ?? 0, roughness: item.roughness, metalness: item.metalness })
             : roles[item.role];
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.BufferAttribute(positions.slice(item.start * 3, (item.start + item.count) * 3), 3));
@@ -348,11 +349,20 @@ export class View3D {
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.userData.sel = { kind: item.kind, id: item.id };
       mesh.userData.levelId = item.levelId;
+      // A rule that dashes or thickens an element's lines draws its edges so in 3D too.
+      const ruled = !this.exporting ? this.view.filterLines.get(item.id) : undefined;
+      if (ruled) {
+        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 20), ruled === 'dashed' ? this.ruleDashed : this.ruleHeavy);
+        if (ruled === 'dashed') edges.computeLineDistances();
+        edges.userData.rule = true;
+        mesh.add(edges);
+      }
       mesh.userData.closed = isClosed(geometry.getAttribute('position').array as Float32Array);
       this.group.add(mesh);
     }
     if (!this.exporting && this.style !== 'shaded' && this.style !== 'realistic') this.applyStyle();
     this.built += 1;
+    if (!this.exporting) this.layModelText();
     this.cut();
   }
 
@@ -566,6 +576,48 @@ export class View3D {
     }
     if (this.sky) this.sky.visible = real;
     this.dirty = true;
+  }
+  private ruleDashed = new THREE.LineDashedMaterial({ color: 0x1d2733, dashSize: 0.25, gapSize: 0.15 });
+  private ruleHeavy = new THREE.LineBasicMaterial({ color: 0x000000 });
+  /** Model text lying on its floor: a flat plate for each, lettered. */
+  private modelText = new THREE.Group();
+
+  /** Lay the project's model text on its levels. */
+  private layModelText(): void {
+    for (const old of [...this.modelText.children]) {
+      this.modelText.remove(old);
+      const plate = old as THREE.Mesh;
+      plate.geometry.dispose();
+      ((plate.material as THREE.MeshBasicMaterial).map as THREE.Texture | null)?.dispose();
+      (plate.material as THREE.Material).dispose();
+    }
+    const project = this.store.project;
+    for (const t of project.texts.filter((x) => x.model)) {
+      const level = project.levels.find((l) => l.id === t.levelId);
+      const lines = t.text.split('\n');
+      if (!level || !t.text.trim()) continue;
+      // Lettered on a canvas at 200 dots to a metre of letter height, then laid flat at its real size.
+      const px = 64;
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d')!;
+      const font = `${t.italic ? 'italic ' : ''}${t.bold ? '700 ' : ''}${px}px ${t.font === 'serif' ? 'Georgia, serif' : t.font === 'mono' ? 'ui-monospace, Menlo, monospace' : 'system-ui, sans-serif'}`;
+      ctx.font = font;
+      const wide = Math.max(...lines.map((l) => ctx.measureText(l).width), 1);
+      [canvas.width, canvas.height] = [Math.ceil(wide) + 8, Math.ceil(lines.length * px * 1.25) + 8];
+      ctx.font = font;
+      ctx.fillStyle = '#1d2733';
+      ctx.textBaseline = 'top';
+      lines.forEach((l, i) => ctx.fillText(l, 4, 4 + i * px * 1.25));
+      const scale = t.size / px;
+      const plate = new THREE.Mesh(
+        new THREE.PlaneGeometry(canvas.width * scale, canvas.height * scale),
+        new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, side: THREE.DoubleSide, depthWrite: false }),
+      );
+      // Flat on the floor, reading as it does in plan: its top-left corner where the text is placed.
+      plate.rotation.x = -Math.PI / 2;
+      plate.position.set(t.x + (canvas.width * scale) / 2, level.elevation + 0.01, t.y + (canvas.height * scale) / 2 - t.size);
+      this.modelText.add(plate);
+    }
   }
   private sky: THREE.HemisphereLight | null = null;
   /** Whether sun shadows were on before the realistic style turned them on; null when it did not. */

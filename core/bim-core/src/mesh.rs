@@ -24,6 +24,11 @@ pub struct Item {
     pub color: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transparency: Option<f64>,
+    /// Its material's appearance in the realistic style, where it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub roughness: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metalness: Option<f64>,
     /// Its first vertex in the buffer, and how many vertices it has.
     pub start: usize,
     pub count: usize,
@@ -269,6 +274,8 @@ impl Builder<'_> {
             role,
             color: material.map(|m| m.color),
             transparency: material.map(|m| m.transparency),
+            roughness: material.and_then(|m| m.roughness),
+            metalness: material.and_then(|m| m.metalness),
             start,
             count,
         });
@@ -476,7 +483,7 @@ pub fn scene(project: &Project) -> Scene {
                 Some(m) => {
                     let count = b.mark() - start;
                     if count > 0 {
-                        b.scene.items.push(Item { kind: Kind::Wall, id: wall.id.clone(), level_id: wall.level_id.clone(), role: "wall", color: Some(m.color), transparency: Some(m.transparency), start, count });
+                        b.scene.items.push(Item { kind: Kind::Wall, id: wall.id.clone(), level_id: wall.level_id.clone(), role: "wall", color: Some(m.color), transparency: Some(m.transparency), roughness: None, metalness: None, start, count });
                     }
                 }
                 None => b.item(start, Kind::Wall, &wall.id, &wall.level_id, "wall", true),
@@ -724,7 +731,9 @@ pub fn scene(project: &Project) -> Scene {
         if length < 0.01 {
             continue;
         }
-        let frame = Frame::along(a, z, level.elevation);
+        let mut frame = Frame::along(a, z, level.elevation);
+        // A railing that climbs: its end higher than its start.
+        frame.slope = p.data.get(&railing.id).and_then(|d| d.get("rise")).and_then(|v| v.as_f64()).unwrap_or(0.0) / length;
         let h = railing.height;
         let start = b.mark();
         // A top rail, a mid rail, and posts no more than a metre apart.
@@ -790,12 +799,20 @@ pub fn scene(project: &Project) -> Scene {
                 b.tri(f.world(0.0, 0.0, 0.0), ring(0.0, k + 1), ring(0.0, k));
                 b.tri(f.world(length, 0.0, 0.0), ring(length, k), ring(length, k + 1));
             }
-        } else if p.data.get(&m.id).and_then(|d| d.get("section")).and_then(|v| v.as_str()) == Some("i") {
-            // A rolled I section: two flanges and the web between them.
+        } else if let Some(section) = p.data.get(&m.id).and_then(|d| d.get("section")).and_then(|v| v.as_str()).filter(|k| ["i", "channel", "tube"].contains(k)) {
+            // A rolled section: two flanges, and a web between them (an I), at one side (a channel) or at both (a tube).
             let (flange, web) = ((m.depth / 12.0).max(0.008), (m.width / 14.0).max(0.006));
-            b.boxed(&f, 0.0, length, m.depth / 2.0 - flange, m.depth / 2.0, -m.width / 2.0, m.width / 2.0);
-            b.boxed(&f, 0.0, length, -m.depth / 2.0, -m.depth / 2.0 + flange, -m.width / 2.0, m.width / 2.0);
-            b.boxed(&f, 0.0, length, -m.depth / 2.0 + flange, m.depth / 2.0 - flange, -web / 2.0, web / 2.0);
+            let (hw, hd) = (m.width / 2.0, m.depth / 2.0);
+            b.boxed(&f, 0.0, length, hd - flange, hd, -hw, hw);
+            b.boxed(&f, 0.0, length, -hd, -hd + flange, -hw, hw);
+            match section {
+                "i" => b.boxed(&f, 0.0, length, -hd + flange, hd - flange, -web / 2.0, web / 2.0),
+                "channel" => b.boxed(&f, 0.0, length, -hd + flange, hd - flange, -hw, -hw + web),
+                _ => {
+                    b.boxed(&f, 0.0, length, -hd + flange, hd - flange, -hw, -hw + web);
+                    b.boxed(&f, 0.0, length, -hd + flange, hd - flange, hw - web, hw);
+                }
+            }
         } else {
             b.boxed(&f, 0.0, length, -m.depth / 2.0, m.depth / 2.0, -m.width / 2.0, m.width / 2.0);
         }
@@ -889,6 +906,21 @@ pub fn scene(project: &Project) -> Scene {
             }
         }
         b.item(start, Kind::Member, &m.id, &m.level_id, "mullion", false);
+    }
+    // A sweep along a wall: a band standing off its exterior face at a height, such as a cornice or a skirting.
+    for wall in &p.walls {
+        let Some(sweep) = p.data.get(&wall.id).and_then(|d| d.get("sweep")) else { continue };
+        let get = |k: &str| sweep.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let (height, size, depth) = (get("height"), get("size"), get("depth"));
+        let Some(level) = p.level(&wall.level_id).filter(|_| size > 0.005 && depth > 0.005 && wall.bulge.is_none() && wall.curtain.is_none()) else { continue };
+        let (cax, cay, cbx, cby) = wall_centre(wall);
+        let f = Frame::along(Point::new(cax, cay), Point::new(cbx, cby), level.elevation + wall.base_offset.unwrap_or(0.0));
+        let corners = p.wall_corners(wall);
+        let start = b.mark();
+        // On the exterior face, which is across the wall at minus half its thickness.
+        let face = -wall.thickness / 2.0;
+        b.boxed(&f, corners[0].0, corners[1].0, height, (height + size).min(wall.height.max(height + size)), face - depth, face);
+        b.item(start, Kind::Wall, &wall.id, &wall.level_id, "wall", true);
     }
     // Precast walls: a joint between each panel and the next, standing just proud of both faces.
     for wall in &p.walls {
@@ -1165,6 +1197,30 @@ mod tests {
         // Bars at 500: four along the 4 m side's two-metre width, eight across its length.
         let mesh = s.items.iter().find(|i| i.id == "f" && i.role == "rebar").unwrap();
         assert_eq!(mesh.count, (4 + 8) * 36);
+    }
+
+    #[test]
+    fn a_wall_sweep_a_climbing_railing_and_rolled_sections_are_built() {
+        let s = build(&format!(
+            r#"{{{LEVEL},"walls":[{{"id":"w","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.2,"height":3}}],
+            "railings":[{{"id":"r","levelId":"l","ax":0,"ay":5,"bx":3,"by":5,"height":1}}],
+            "members":[{{"id":"c","levelId":"l","role":"beam","ax":0,"ay":8,"bx":5,"by":8,"width":0.2,"depth":0.4,"offset":2.8}},
+            {{"id":"t","levelId":"l","role":"beam","ax":0,"ay":9,"bx":5,"by":9,"width":0.2,"depth":0.4,"offset":2.8}}],
+            "data":{{"w":{{"sweep":{{"height":2.7,"size":0.15,"depth":0.08}}}},"r":{{"rise":1.5}},"c":{{"section":"channel"}},"t":{{"section":"tube"}}}}}}"#
+        ));
+        let of = |id: &str| -> Vec<Vec<f32>> {
+            s.items.iter().filter(|i| i.id == id).map(|i| s.positions[i.start * 3..(i.start + i.count) * 3].to_vec()).collect()
+        };
+        // The wall and its sweep: a band 0.08 out from the exterior face (plan y from -0.18 to -0.1), 2.7 above the base.
+        let wall = of("w");
+        assert_eq!(wall.len(), 2);
+        let band = &wall[1];
+        let span = |v: &[f32], k: usize| v.chunks_exact(3).map(|c| c[k]).fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
+        assert!((span(band, 2).0 + 0.18).abs() < 1e-5 && (span(band, 2).1 + 0.1).abs() < 1e-5 && (span(band, 1).0 - 3.7).abs() < 1e-5, "{:?} {:?}", span(band, 2), span(band, 1));
+        // The railing's far end is 1.5 higher than its near end.
+        assert!((span(&of("r")[0], 1).1 - (1.0 + 1.0 + 1.5)).abs() < 0.02, "{:?}", span(&of("r")[0], 1));
+        // A channel is three plates, a tube four.
+        assert_eq!((of("c")[0].len() / 108, of("t")[0].len() / 108), (3, 4));
     }
 
     #[test]

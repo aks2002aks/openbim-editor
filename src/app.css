@@ -272,3 +272,8 @@ h2 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 8px; font-siz
 .graph-output { margin: 0; padding: 6px 12px; min-height: 22px; max-height: 80px; overflow: auto; border-top: 1px solid var(--line); font: 12px ui-monospace, Menlo, monospace; white-space: pre-wrap; }
 
 .graph-node input.formula { width: calc(100% - 16px); margin: 2px 8px 6px; font: 11px ui-monospace, Menlo, monospace; }
+
+.my-tools { display: contents; }
+.sheet .titleblock.corner { width: 58%; justify-self: end; border-left: calc(var(--mm) * 0.5) solid #111; grid-template-columns: repeat(4, 1fr) !important; font-size: calc(var(--mm) * 2.6); }
+.sheet .titleblock.corner > div { padding: calc(var(--mm) * 0.8) calc(var(--mm) * 2); border-top: calc(var(--mm) * 0.25) solid #111; }
+.sheet .titleblock.corner strong { font-size: calc(var(--mm) * 3); }

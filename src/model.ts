@@ -128,6 +128,8 @@ export interface Slab {
   materialId?: string;
   /** A floor that carries load as part of the structure. */
   structural?: boolean;
+  /** Pitched roofs: the edges that are gable ends, by the number of the point each starts at. */
+  gables?: number[];
 }
 
 /** A rectangular column, centred on a point. */
@@ -173,6 +175,8 @@ export interface PlanView {
   cutHeight: number;
   colourFill: string;
   hidden: string[];
+  /** The drawing scale it is shown at on screen, as the 100 of 1:100. */
+  scale?: number;
 }
 
 /** An annotation drawn on an elevation or a section view, in that view's own plane. */
@@ -198,6 +202,8 @@ export interface Room {
   department?: string;
   /** Where it was placed, if it was found from the walls around a point: it follows them when they move. */
   seed?: Point;
+  /** An area with a boundary of its own, shown in Area plans only. */
+  area?: boolean;
 }
 
 /** A grid line, shown on every level. */
@@ -306,6 +312,8 @@ export interface Parameter {
   /** The kind of element it applies to, or 'all'. */
   category: string;
   kind: 'text' | 'number' | 'yesno';
+  /** An id of its own that stays the same in every project it is shared with. */
+  guid?: string;
 }
 
 /** Something to sort out, noted against the model. */
@@ -320,7 +328,7 @@ export interface Issue {
 
 /** A view placed on a sheet: a level's plan, a callout, a schedule (by name) or a legend. */
 export interface SheetView {
-  kind: 'plan' | 'callout' | 'schedule' | 'legend' | 'notes' | 'view3d';
+  kind: 'plan' | 'callout' | 'schedule' | 'legend' | 'notes' | 'view3d' | 'keynotes';
   target: string;
   /** Where it sits on the sheet, if placed by hand: left, top, width and height as fractions of the drawing area. */
   frame?: [number, number, number, number];
@@ -447,6 +455,8 @@ export interface TextNote {
   italic?: boolean;
   /** Its lettering: 'serif' or 'mono'; plain otherwise. */
   font?: string;
+  /** Model text: it lies on the floor in the 3D view too. */
+  model?: boolean;
 }
 
 /** A label that names another element and points at it. */
@@ -460,6 +470,9 @@ export interface Tag {
   show?: 'type' | 'material' | 'area' | `param:${string}`;
   /** Its outline: 'round' or 'hex'; a box otherwise. */
   shape?: string;
+  /** Words before and after what it reads. */
+  prefix?: string;
+  suffix?: string;
 }
 
 /** A placed component: a piece of furniture, casework or a fixture, from a family. */
@@ -509,7 +522,7 @@ export interface Project {
   sheets: Sheet[];
   systems?: System[];
   /** Engineering data by element id: 'system', 'load', 'watts' and 'rebar'. */
-  data?: Record<string, { system?: string; load?: number; watts?: number; rebar?: { bars: number; diameter: number; links: number }; connectionA?: string; connectionB?: string; baseplate?: boolean; precast?: number; butt?: string; section?: string }>;
+  data?: Record<string, { system?: string; load?: number; watts?: number; rebar?: { bars: number; diameter: number; links: number }; connectionA?: string; connectionB?: string; baseplate?: boolean; precast?: number; butt?: string; section?: string; rise?: number; sweep?: { height: number; size: number; depth: number }; attachTo?: string }>;
   /** The project's own component families, beside the built-in ones. */
   families?: FamilyDef[];
   /** Design options, and the option each element is in, by element id. */
@@ -523,6 +536,8 @@ export interface Project {
   planViews?: PlanView[];
   /** Model groups: elements picked and moved as one. */
   groups?: { id: string; name: string; members: string[] }[];
+  /** The keynote table: each key with what it says. */
+  keynotes?: Record<string, string>;
   /** Walls kept on a grid line, by wall id. */
   alignedTo?: Record<string, string>;
   /** Sets of walls kept equally spaced, by id. */
@@ -1125,7 +1140,7 @@ export class Store {
   }
 
   /** Set a piece of engineering data on everything selected; null clears it. Throws if it does not fit. */
-  setData(key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section', value: unknown): void {
+  setData(key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo', value: unknown): void {
     if (!this.selection) return;
     this.editor.setData(this.picked, key, JSON.stringify(value));
     this.changed();
@@ -1164,6 +1179,26 @@ export class Store {
     this.others = made.slice(1);
     if (made.length > 1) this.editor.group(JSON.stringify(made), name);
     this.changed();
+    return made.length;
+  }
+
+  /** Replace the keynote table. */
+  putKeynotes(table: Record<string, string>): void {
+    this.editor.putKeynotes(JSON.stringify(table));
+    this.changed();
+  }
+
+  /** Extend or trim any line element to another line. Throws with the reason if they never meet. */
+  extendLine(line: Picked, boundary: Picked): void {
+    this.editor.extendLine(JSON.stringify([line]), JSON.stringify([boundary]));
+    this.changed();
+  }
+
+  /** Cut the selected run of duct, pipe, tray or conduit into stock lengths. Returns how many pieces. */
+  splitRun(): number {
+    const made = JSON.parse(this.editor.splitRun(this.picked)) as Picked[];
+    this.changed();
+    this.selectMany(made);
     return made.length;
   }
 
