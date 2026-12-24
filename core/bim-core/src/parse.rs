@@ -43,6 +43,8 @@ pub fn new_project(level_id: &str) -> Project {
         aligned_to: Default::default(),
         groups: vec![],
         plan_views: vec![],
+        title_block: Default::default(),
+        symbols: vec![],
         workset_of: Default::default(),
         parameters: vec![],
         values: Default::default(),

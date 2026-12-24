@@ -138,7 +138,7 @@ impl Project {
             style: match d.shape.as_str() {
                 "line" => d.style.clone().unwrap_or_else(|| "solid".into()),
                 // A symbol says which one it is.
-                "symbol" => d.style.clone().unwrap_or_else(|| "break".into()),
+                "symbol" => d.style.clone().filter(|s| !s.starts_with("own:") || self.symbols.iter().any(|o| s[4..] == o.id)).unwrap_or_else(|| "break".into()),
                 "callout" | "refplane" => d.name.clone().unwrap_or_default(),
                 _ => d.pattern.clone().unwrap_or_else(|| "hatch".into()),
             },

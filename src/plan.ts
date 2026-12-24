@@ -1244,6 +1244,14 @@ export class PlanView {
         ctx.lineTo(x1, y1);
         ctx.stroke();
         head(x1, y1);
+      } else if (style.startsWith('own:')) {
+        // A symbol of the project's own: its lines, as long as from foot to tip.
+        const own = this.store.project.symbols?.find((x) => `own:${x.id}` === style);
+        for (let i = 0; own && i + 3 < own.lines.length; i += 4) {
+          ctx.moveTo(...at(own.lines[i] * len, own.lines[i + 1] * len));
+          ctx.lineTo(...at(own.lines[i + 2] * len, own.lines[i + 3] * len));
+        }
+        ctx.stroke();
       } else if (style === 'steel' || style === 'timber' || style === 'block') {
         // A detail component, as long as the symbol and a third as deep: a steel I section, a timber
         // section with its cross, or a masonry unit with its hatch.

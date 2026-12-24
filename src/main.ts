@@ -779,6 +779,9 @@ function buildSheetView(v: SheetView, wMm: number, hMm: number): { content: HTML
   return { content: legend, scale: null };
 }
 
+/** The title block's fields that can be set, with what each is called on the sheet. */
+const TITLE_FIELDS: [string, string][] = [['client', 'Client'], ['address', 'Address'], ['job', 'Job no.'], ['drawnBy', 'Drawn'], ['checkedBy', 'Checked']];
+
 /** Build a sheet: its views sharing the drawing area, a revision table if there are revisions, over a title block. */
 function buildSheet(): HTMLElement {
   const p = store.project;
@@ -857,6 +860,10 @@ function buildSheet(): HTMLElement {
     ['Rev', p.revisions[p.revisions.length - 1]?.number ?? '-'],
     ['Sheet', data.number, true],
   ];
+  // What the title block says beyond these: shown when it is set.
+  const more = p.titleBlock ?? {};
+  for (const [key, label] of TITLE_FIELDS) if (more[key]) cells.splice(cells.length - 1, 0, [label, more[key]]);
+  block.style.gridTemplateColumns = cells.map(([label]) => (label === 'Project' || label === 'Drawing' ? '2fr' : label === 'Rev' ? '0.6fr' : '1fr')).join(' ');
   for (const [label, value, strong] of cells) {
     const cell = document.createElement('div');
     const small = document.createElement('small');
@@ -966,6 +973,48 @@ $('sheet-edit').addEventListener('click', () => openSheetEditor(store, status, c
 $('sheet-list').addEventListener('click', () => openSheetList(store, showSheet));
 $('sheet-revisions').addEventListener('click', () => openRevisions(store, status, renderSheet));
 $('sheet-notes').addEventListener('click', () => openNotes(store, status, renderSheet));
+// The title block's own fields: set once for the project, shown on every sheet.
+$('sheet-title').addEventListener('click', () => {
+  const box = document.createElement('dialog');
+  box.className = 'dialog';
+  const title = document.createElement('h2');
+  title.textContent = 'Title block';
+  const body = document.createElement('div');
+  body.className = 'dialog-body stack';
+  const note = document.createElement('p');
+  note.className = 'note';
+  note.textContent = 'These show on every sheet, beside the project name, drawing, scale, date, revision and sheet number. A field left empty is left off the sheet.';
+  body.append(note);
+  const fields = { ...(store.project.titleBlock ?? {}) };
+  for (const [key, label] of TITLE_FIELDS) {
+    const row = document.createElement('label');
+    row.className = 'field';
+    const input = document.createElement('input');
+    input.value = fields[key] ?? '';
+    input.maxLength = 120;
+    input.addEventListener('change', () => {
+      fields[key] = input.value;
+      try {
+        store.putTitleBlock(fields);
+        renderSheet();
+      } catch (err) {
+        status((err as Error).message, true);
+      }
+    });
+    row.append(label, input);
+    body.append(row);
+  }
+  const bar = document.createElement('div');
+  bar.className = 'dialog-bar';
+  const close = document.createElement('button');
+  close.textContent = 'Close';
+  close.addEventListener('click', () => box.close());
+  bar.append(document.createElement('div'), close);
+  box.append(title, body, bar);
+  box.addEventListener('close', () => box.remove());
+  document.body.append(box);
+  box.showModal();
+});
 $('sheet-print').addEventListener('click', () => {
   const [w, h] = PAPER[store.project.sheets.find((s) => s.id === currentSheetId)?.size ?? 'A3'] ?? PAPER.A3;
   // The page is exactly the sheet, so the drawing prints at its stated scale.
@@ -3418,12 +3467,31 @@ function detailProps(x: Detail): HTMLElement[] {
   if (x.shape === 'model') return [note('A model line on this level. It shows in plan and in the 3D view. Drag its points to reshape it.'), deleteButton('Delete')];
   if (x.shape === 'callout') rows.push(textField('View name', x.name ?? 'Callout', (v) => edit((d) => (d.name = v))));
   if (x.shape === 'symbol') {
-    rows.push(selectField('Symbol', [['break', 'Break line'], ['centre', 'Centre line'], ['level', 'Level mark'], ['slope', 'Slope arrow'], ['arrow', 'Arrow'], ['steel', 'Detail: steel I section'], ['timber', 'Detail: timber section'], ['block', 'Detail: masonry unit']], x.style ?? 'break', (v) => edit((d) => (d.style = v))));
+    rows.push(selectField('Symbol', [['break', 'Break line'], ['centre', 'Centre line'], ['level', 'Level mark'], ['slope', 'Slope arrow'], ['arrow', 'Arrow'], ['steel', 'Detail: steel I section'], ['timber', 'Detail: timber section'], ['block', 'Detail: masonry unit'], ...(store.project.symbols ?? []).map((o) => [`own:${o.id}`, `Yours: ${o.name}`] as [string, string])], x.style ?? 'break', (v) => edit((d) => (d.style = v))));
   }
   if (x.shape === 'line') {
     rows.push(selectField('Line style', [['solid', 'Solid'], ['dashed', 'Dashed'], ['centre', 'Centre line']], x.style ?? 'solid', (v) => edit((d) => (d.style = v))));
   } else if (x.shape === 'region') {
     rows.push(selectField('Fill pattern', [['hatch', 'Diagonal hatch'], ['cross', 'Crosshatch'], ['solid', 'Solid fill']], x.pattern ?? 'hatch', (v) => edit((d) => (d.pattern = v))));
+  }
+  if (x.shape === 'symbol' && x.style?.startsWith('own:')) {
+    const own = store.project.symbols?.find((o) => `own:${o.id}` === x.style);
+    if (own) rows.push(linkButton(`Remove "${own.name}" from the project's symbols`, () => {
+      store.deleteSymbol(own.id);
+      status(`"${own.name}" removed. Symbols placed with it are break lines again.`);
+    }));
+  }
+  if (['line', 'region', 'mask'].includes(x.shape)) {
+    // Drawn lines can be kept as a symbol of the project's own, to place again at any size.
+    rows.push(linkButton(store.others.length ? `Make a symbol of these ${store.allSelected.length}` : 'Make a symbol of this', () => {
+      try {
+        store.makeSymbol('');
+        const made = store.project.symbols![store.project.symbols!.length - 1];
+        status(`Kept as "${made.name}". Place it with the Symbol tool, then choose it in Properties.`);
+      } catch (err) {
+        status((err as Error).message, true);
+      }
+    }));
   }
   const what = { symbol: 'A drafting symbol', insulation: 'Batt insulation', north: 'A north arrow', model: 'A model line', refplane: 'A reference plane', separator: 'A room separation line', line: 'A detail line', region: 'A filled region', mask: 'A masking region', cloud: 'A revision cloud', property: 'A property line around a plot', callout: 'A callout' }[x.shape];
   const size = x.shape === 'line' ? '' : ` of ${polygonArea(x.points).toFixed(2)} m²`;

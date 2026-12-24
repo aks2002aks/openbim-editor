@@ -141,8 +141,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Text | done | several lines, bold and italic, plain, serif or fixed-width lettering, with an optional leader arrow |
 | Tag by category | partial | reads the element's name, type or family, material, area or any project parameter, in a box, round or pointed outline; no tag families of your own |
 | Tag all, room tag, area tag, material tag, keynotes | partial | Tag all not tagged (doors, windows, rooms, columns, components); material and area tags; keynotes as a project parameter that a tag reads; no keynote table file |
-| Detail line, region (filled, masking), detail component, insulation | partial | detail lines, filled and masking regions, and batt insulation on plans; detail components for a steel I section, a timber section and a masonry unit; no detail components of your own |
-| Symbols, revision cloud | partial | revision clouds and a revision table on sheets; a north arrow; drafting symbols on plans (break line, centre line, level mark, slope arrow, arrow); no symbols of your own |
+| Detail line, region (filled, masking), detail component, insulation | done | detail lines, filled and masking regions, and batt insulation on plans; detail components for a steel I section, a timber section and a masonry unit, and ones of your own made from drawn lines |
+| Symbols, revision cloud | done | revision clouds and a revision table on sheets; a north arrow; drafting symbols on plans (break line, centre line, level mark, slope arrow, arrow), and symbols of your own made from drawn lines |
 
 ## View tab
 
@@ -158,7 +158,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Camera and walkthrough | done | a walkthrough view at eye height, walked with the keyboard; saved cameras (per browser), a path that glides through them in turn, and that walk saved as a video |
 | Schedules / quantities | partial | fixed columns per category with a column chooser, totals, CSV export; sort and filter; a row selects its element; rows follow the phase and design option shown; sizes, names and marks can be typed over in the cells; values that come from a type or are measured are not editable |
 | Sheet list, note block | done | sheet list; general notes as a note block on sheets |
-| Sheets, title blocks, print to PDF | partial | sheets stored in the project with several views (plans, callouts, 3D views, elevations, sections, schedules, legends, notes), shared evenly or dragged into place; fixed title block |
+| Sheets, title blocks, print to PDF | partial | sheets stored in the project with several views (plans, callouts, 3D views, elevations, sections, schedules, legends, notes), shared evenly or dragged into place; a title block with client, address, job number, drawn and checked fields you set; one title block layout |
 | Viewports, sheet list, revisions on sheets | done | sheet list, revisions with a table on every sheet; views dragged and sized on the sheet, or placed by typed position |
 | Visibility/Graphics by category, per view kind | done | plan and 3D; remembered per browser |
 | Hide in view, reveal hidden | done | until the session ends |

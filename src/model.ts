@@ -515,6 +515,10 @@ export interface Project {
   /** Design options, and the option each element is in, by element id. */
   options?: Phase[];
   optionOf?: Record<string, string>;
+  /** What the sheets' title block says beyond the project's name. */
+  titleBlock?: Record<string, string>;
+  /** Drafting symbols and detail components of the project's own. */
+  symbols?: { id: string; name: string; lines: number[] }[];
   /** Plan views kept under a name. */
   planViews?: PlanView[];
   /** Model groups: elements picked and moved as one. */
@@ -1161,6 +1165,25 @@ export class Store {
     if (made.length > 1) this.editor.group(JSON.stringify(made), name);
     this.changed();
     return made.length;
+  }
+
+  /** Set what the sheets' title block says: client, address, job number, who drew and checked. */
+  putTitleBlock(fields: Record<string, string>): void {
+    this.editor.putTitleBlock(JSON.stringify(fields));
+    this.changed();
+  }
+
+  /** Make a symbol of the project's own from the detail lines selected. Returns its id. */
+  makeSymbol(name: string): string {
+    const id = this.editor.makeSymbol(this.picked, name);
+    this.changed();
+    return id;
+  }
+
+  /** Remove a symbol of the project's own. */
+  deleteSymbol(id: string): void {
+    this.editor.deleteSymbol(id);
+    this.changed();
   }
 
   /** Replace the plan views kept under a name. */

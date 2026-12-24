@@ -474,6 +474,52 @@ impl Editor {
         Ok(id)
     }
 
+    /// Set what the sheets' title block says: a map of field to text. Empty fields are dropped.
+    pub fn put_title_block(&mut self, json: &str) -> Result<(), String> {
+        let fields: std::collections::BTreeMap<String, String> = serde_json::from_str(json).map_err(|e| format!("That title block is not valid: {e}"))?;
+        self.checkpoint();
+        self.project.title_block = fields.into_iter().map(|(k, v)| (k, v.trim().chars().take(120).collect::<String>())).filter(|(k, v)| !v.is_empty() && k.len() <= 40).collect();
+        Ok(())
+    }
+
+    /// Make a symbol of the project's own from the detail lines selected: their lines, turned and scaled so
+    /// that the run from the leftmost point to the rightmost is the symbol's length. Returns its id.
+    pub fn make_symbol(&mut self, sels: &[Sel], name: &str) -> Result<String, String> {
+        let mut lines: Vec<(Point, Point)> = vec![];
+        for d in self.project.details.iter().filter(|d| sels.iter().any(|s| s.kind == Kind::Detail && s.id == d.id)) {
+            let closed = !d.open() && d.points.len() > 2;
+            lines.extend(d.points.windows(2).map(|w| (w[0], w[1])));
+            if closed {
+                lines.push((d.points[d.points.len() - 1], d.points[0]));
+            }
+        }
+        if lines.is_empty() {
+            return Err("Select the detail lines or regions that make up the symbol.".into());
+        }
+        let all = || lines.iter().flat_map(|(a, b)| [*a, *b]);
+        let (x0, x1) = all().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p.x), hi.max(p.x)));
+        let (y0, y1) = all().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p.y), hi.max(p.y)));
+        let length = (x1 - x0).max(1e-6);
+        // Its foot is the middle of its left side; across it, the plan's down is the symbol's right-hand side.
+        let mid = (y0 + y1) / 2.0;
+        let flat: Vec<f64> = lines.iter().flat_map(|(a, b)| [(a.x - x0) / length, (a.y - mid) / length, (b.x - x0) / length, (b.y - mid) / length]).collect();
+        let id = self.new_id("symbol");
+        self.checkpoint();
+        let name = if name.trim().is_empty() { format!("Symbol {}", self.project.symbols.len() + 1) } else { name.trim().to_string() };
+        self.project.symbols.push(crate::model::OwnSymbol { id: id.clone(), name, lines: flat });
+        Ok(id)
+    }
+
+    /// Remove a symbol of the project's own. Symbols placed with it go back to a break line.
+    pub fn delete_symbol(&mut self, id: &str) {
+        self.checkpoint();
+        self.project.symbols.retain(|s| s.id != id);
+        let own = format!("own:{id}");
+        for d in self.project.details.iter_mut().filter(|d| d.style.as_deref() == Some(own.as_str())) {
+            d.style = None;
+        }
+    }
+
     /// Replace the plan views kept under a name. One of a level that is not there is dropped.
     pub fn put_plan_views(&mut self, json: &str) -> Result<(), String> {
         let mut views: Vec<crate::model::PlanView> = serde_json::from_str(json).map_err(|e| format!("Those views are not valid: {e}"))?;
@@ -2998,5 +3044,25 @@ mod tests {
         // Let go, it stays where it is put; with the grid line deleted there is nothing to keep to.
         e.set_aligned(&[wall.clone()], None).unwrap();
         assert!(e.project.aligned_to.is_empty());
+    }
+
+    #[test]
+    fn a_symbol_is_made_from_drawn_lines_and_the_title_block_keeps_its_fields() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        // A triangle two metres long, drawn anywhere.
+        let id = e.add_detail(&level, "region", vec![Point::new(10.0, 5.0), Point::new(12.0, 6.0), Point::new(10.0, 7.0)]);
+        let symbol = e.make_symbol(&[Sel::new(Kind::Detail, &id)], "Flow").unwrap();
+        let made = &e.project.symbols[0];
+        assert_eq!((made.name.as_str(), made.lines.len()), ("Flow", 12));
+        // From 0 to 1 along it, half its own length each side of its middle line.
+        assert_eq!(made.lines[0..4], [0.0, -0.5, 1.0, 0.0]);
+        assert!(e.make_symbol(&[], "x").is_err());
+        e.project.details[0].style = Some(format!("own:{symbol}"));
+        e.delete_symbol(&symbol);
+        assert!(e.project.symbols.is_empty() && e.project.details[0].style.is_none());
+        e.put_title_block(r#"{"client":" Acme Homes ","drawnBy":"","job":"24-017"}"#).unwrap();
+        assert_eq!(e.project.title_block.len(), 2);
+        assert_eq!(e.project.title_block["client"], "Acme Homes");
     }
 }

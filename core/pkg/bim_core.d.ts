@@ -98,6 +98,7 @@ export class Editor {
     deleteFamily(id: string): void;
     deleteMaterial(id: string): void;
     deleteOpeningType(id: string): void;
+    deleteSymbol(id: string): void;
     deleteType(id: string): void;
     /**
      * Take hold of an element at (x, y). `part` is "a", "b", "body" or a
@@ -155,6 +156,7 @@ export class Editor {
      * Open a saved project. Clears the history. The error says why a file cannot be opened.
      */
     load(json: string): void;
+    makeSymbol(selection: string, name: string): string;
     /**
      * The material an element shows, as JSON.
      */
@@ -212,6 +214,7 @@ export class Editor {
     putRevisions(json: string): void;
     putSheets(json: string): void;
     putSystems(json: string): void;
+    putTitleBlock(json: string): void;
     putType(json: string): void;
     putViewMarks(json: string): void;
     putWorksets(json: string): void;
@@ -444,6 +447,7 @@ export interface InitOutput {
     readonly editor_deleteFamily: (a: number, b: number, c: number, d: number) => void;
     readonly editor_deleteMaterial: (a: number, b: number, c: number, d: number) => void;
     readonly editor_deleteOpeningType: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_deleteSymbol: (a: number, b: number, c: number) => void;
     readonly editor_deleteType: (a: number, b: number, c: number, d: number) => void;
     readonly editor_dragBegin: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => void;
     readonly editor_dragEnd: (a: number) => number;
@@ -462,6 +466,7 @@ export interface InitOutput {
     readonly editor_json: (a: number, b: number) => void;
     readonly editor_label: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_load: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_makeSymbol: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_material: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_materialUses: (a: number, b: number, c: number, d: number) => void;
     readonly editor_mirrorAbout: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
@@ -485,6 +490,7 @@ export interface InitOutput {
     readonly editor_putRevisions: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putSheets: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putSystems: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_putTitleBlock: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putType: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putViewMarks: (a: number, b: number, c: number, d: number) => void;
     readonly editor_putWorksets: (a: number, b: number, c: number, d: number) => void;

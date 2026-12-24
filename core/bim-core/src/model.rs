@@ -846,6 +846,15 @@ fn one() -> u32 {
     1
 }
 
+/// A drafting symbol of the project's own: lines to draw between a symbol's foot and its tip.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct OwnSymbol {
+    pub id: String,
+    pub name: String,
+    /// Four numbers a line (x1, y1, x2, y2), in a frame where the symbol runs from 0 to 1 along x.
+    pub lines: Vec<f64>,
+}
+
 /// A plan view kept under a name: a level seen as a kind of plan, with what it shows.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -951,6 +960,12 @@ pub struct Project {
     /// The design option each element belongs to, by element id.
     #[serde(default, rename = "optionOf", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub option_of: std::collections::BTreeMap<String, String>,
+    /// What the sheets' title block says beyond the project's name: client, address, job number, who drew and checked.
+    #[serde(default, rename = "titleBlock", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub title_block: std::collections::BTreeMap<String, String>,
+    /// Drafting symbols and detail components of the project's own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub symbols: Vec<OwnSymbol>,
     /// Plan views kept under a name.
     #[serde(default, rename = "planViews", skip_serializing_if = "Vec::is_empty")]
     pub plan_views: Vec<PlanView>,

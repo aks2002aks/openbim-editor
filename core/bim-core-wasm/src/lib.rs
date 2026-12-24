@@ -293,6 +293,18 @@ impl Editor {
     pub fn clipboard_import(&mut self, json: &str) -> Result<usize, JsError> {
         self.inner.clipboard_import(json).map_err(refused)
     }
+    #[wasm_bindgen(js_name = putTitleBlock)]
+    pub fn put_title_block(&mut self, json: &str) -> Result<(), JsError> {
+        self.inner.put_title_block(json).map_err(refused)
+    }
+    #[wasm_bindgen(js_name = makeSymbol)]
+    pub fn make_symbol(&mut self, selection: &str, name: &str) -> Result<String, JsError> {
+        self.inner.make_symbol(&sels(selection)?, name).map_err(refused)
+    }
+    #[wasm_bindgen(js_name = deleteSymbol)]
+    pub fn delete_symbol(&mut self, id: &str) {
+        self.inner.delete_symbol(id);
+    }
     #[wasm_bindgen(js_name = putPlanViews)]
     pub fn put_plan_views(&mut self, json: &str) -> Result<(), JsError> {
         self.inner.put_plan_views(json).map_err(refused)
