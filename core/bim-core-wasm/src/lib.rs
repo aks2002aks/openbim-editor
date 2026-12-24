@@ -337,6 +337,12 @@ impl Editor {
         vec![p.x, p.y]
     }
 
+    /// The whole model as triangles for the 3D view.
+    pub fn scene(&self) -> Scene {
+        let built = bim_core::mesh::scene(&self.inner.project);
+        Scene { items: serde_json::to_string(&built.items).unwrap_or_default(), positions: built.positions }
+    }
+
     // Dragging.
 
     /// Take hold of an element at (x, y). `part` is "a", "b", "body" or a
@@ -360,5 +366,27 @@ impl Editor {
     #[wasm_bindgen(js_name = dragEnd)]
     pub fn drag_end(&mut self) -> bool {
         self.inner.drag_end()
+    }
+}
+
+/// The model as triangles: one vertex buffer, and a list saying which run of
+/// it belongs to which element and how to shade it.
+#[wasm_bindgen]
+pub struct Scene {
+    positions: Vec<f32>,
+    items: String,
+}
+
+#[wasm_bindgen]
+impl Scene {
+    /// x, y, z of every vertex, three vertices a triangle.
+    #[wasm_bindgen(getter)]
+    pub fn positions(&self) -> Vec<f32> {
+        self.positions.clone()
+    }
+    /// JSON: `[{ kind, id, levelId, role, color?, transparency?, start, count }, …]`.
+    #[wasm_bindgen(getter)]
+    pub fn items(&self) -> String {
+        self.items.clone()
     }
 }

@@ -525,6 +525,16 @@ export class Store {
     return this.editor.typeUses(id);
   }
 
+  /** The whole model as triangles for the 3D view: one vertex buffer and the run of it each element owns. */
+  scene(): { positions: Float32Array; items: (core.SceneItem & { kind: SelectionKind })[] } {
+    const built = this.editor.scene();
+    try {
+      return { positions: built.positions, items: JSON.parse(built.items) };
+    } finally {
+      built.free();
+    }
+  }
+
   // ---- changing elements --------------------------------------------------
 
   /**

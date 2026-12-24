@@ -73,6 +73,21 @@ export function scheduleCsv(project: Project, name: string): string {
   return wasm.scheduleCsv(JSON.stringify(project), name);
 }
 
+/** One element's triangles in the scene, and how to draw and pick them. */
+export interface SceneItem {
+  kind: string;
+  id: string;
+  levelId: string;
+  /** What it is shaded as when it has no material of its own. */
+  role: string;
+  /** Its material's colour (0xRRGGBB) and transparency (0 to 100), if it has one. */
+  color?: number;
+  transparency?: number;
+  /** Its first vertex in `positions`, and how many it has. */
+  start: number;
+  count: number;
+}
+
 /** The steps of a stair with a run of `length` climbing `rise`. */
 export function stairSteps(length: number, rise: number): { count: number; going: number; riser: number } {
   const [count, going, riser] = wasm.stairSteps(length, rise);

@@ -1,12 +1,13 @@
-/** The 3D view: rebuilt from the project on every change. Plan (x, y) maps to three (x, z). */
+/**
+ * The 3D view. The Rust core turns the project into triangles; this draws
+ * them, lights them, and handles the camera, picking and visual styles.
+ */
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { componentParts, roofTriangles } from './core';
-import { Material } from './library';
-import { elementMaterial, Opening, SelectionKind, stairSteps, Store, wallCentre, wallLength } from './model';
+import { Selection, Store } from './model';
 
 /** The 3D view's camera: perspective, or a flat view from above or from one side. */
 export type ViewName = '3d' | 'top' | 'south' | 'north' | 'east' | 'west';
@@ -30,7 +31,7 @@ export class View3D {
   private wallMaterial = new THREE.MeshStandardMaterial({ color: 0xd9d4cb, roughness: 0.9 });
   /** One drawing material per colour and transparency a project material uses. */
   private shades = new Map<string, THREE.Material>();
-  private shade(m: Material): THREE.Material {
+  private shade(m: { color: number; transparency: number }): THREE.Material {
     const key = `${m.color}:${m.transparency}`;
     let made = this.shades.get(key);
     if (!made) {
@@ -52,7 +53,6 @@ export class View3D {
   private orthoHalf = 10;
   viewName: ViewName = '3d';
   style: VisualStyle = 'shaded';
-  private unitEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
   private edgeMaterial = new THREE.LineBasicMaterial({ color: 0x1d2530 });
   private edgeLitMaterial = new THREE.LineBasicMaterial({ color: 0x0f6fde });
   private paperMaterial = new THREE.MeshBasicMaterial({
@@ -78,7 +78,6 @@ export class View3D {
   private floorMaterial = new THREE.MeshStandardMaterial({ color: 0x8d949e, roughness: 0.95 });
   private ceilingMaterial = new THREE.MeshStandardMaterial({ color: 0xe9e6df, roughness: 1 });
   private structureMaterial = new THREE.MeshStandardMaterial({ color: 0xb9bdc4, roughness: 0.85 });
-  private rampMaterial = new THREE.MeshStandardMaterial({ color: 0xb9bdc4, roughness: 0.85, side: THREE.DoubleSide });
   private roofMaterial = new THREE.MeshStandardMaterial({
     color: 0xa65a44,
     roughness: 0.85,
@@ -91,7 +90,6 @@ export class View3D {
     transparent: true,
     opacity: 0.45,
   });
-  private unit = new THREE.BoxGeometry(1, 1, 1);
   private dirty = true;
   /** While true, the model is built without selection or level fading. */
   private exporting = false;
@@ -146,201 +144,42 @@ export class View3D {
     this.frameOrtho();
   }
 
+  /** Draw the model again from the core's triangles. */
   private rebuild(): void {
     this.dirty = false;
-    this.group.traverse((obj) => {
-      const geometry = (obj as THREE.Mesh).geometry;
-      if (geometry && geometry !== this.unit && geometry !== this.unitEdges) geometry.dispose();
-    });
+    this.group.traverse((obj) => (obj as THREE.Mesh).geometry?.dispose());
     this.group.clear();
-    const { project, activeLevelId } = this.store;
-    const isLit = (id: string) => !this.exporting && this.store.isSelected(id);
-    /** The shading for an element: its material's, or `fallback` when it has none. */
-    const look = (kind: SelectionKind, item: { materialId?: string }, fallback: THREE.Material): THREE.Material => {
-      const m = elementMaterial(project, kind, item);
-      return m ? this.shade(m) : fallback;
+    const { positions, items } = this.store.scene();
+    const { activeLevelId } = this.store;
+    /** What each kind of thing is shaded as when it has no material of its own. */
+    const roles: Record<string, THREE.Material> = {
+      wall: this.wallMaterial,
+      door: this.doorMaterial,
+      glass: this.glassMaterial,
+      floor: this.floorMaterial,
+      roof: this.roofMaterial,
+      ceiling: this.ceilingMaterial,
+      structure: this.structureMaterial,
     };
-    const elevation = new Map(project.levels.map((l) => [l.id, l.elevation]));
-    const hosted = new Map<string, Opening[]>();
-    for (const o of project.openings) {
-      const list = hosted.get(o.wallId);
-      if (list) list.push(o);
-      else hosted.set(o.wallId, [o]);
-    }
-    for (const wall of project.walls) {
-      const length = wallLength(wall);
-      if (length < 0.001) continue;
-      const wallSelected = isLit(wall.id);
-      const material = wallSelected
-        ? this.selectedMaterial
-        : wall.levelId === activeLevelId || this.exporting
-          ? look('wall', wall, this.wallMaterial)
-          : this.fadedMaterial;
-      const centre = wallCentre(wall);
-      // The wall's own frame: x along it from its start, y up, z across it.
-      const frame = new THREE.Group();
-      frame.position.set(centre.ax, (elevation.get(wall.levelId) ?? 0) + (wall.baseOffset ?? 0), centre.ay);
-      frame.rotation.y = -Math.atan2(wall.by - wall.ay, wall.bx - wall.ax);
-      const box = (
-        x0: number,
-        x1: number,
-        y0: number,
-        y1: number,
-        depth: number,
-        mat: THREE.Material,
-        data: Record<string, string>,
-      ): void => {
-        if (x1 - x0 < 0.001 || y1 - y0 < 0.001) return;
-        const mesh = new THREE.Mesh(this.unit, mat);
-        mesh.scale.set(x1 - x0, y1 - y0, depth);
-        mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, 0);
-        Object.assign(mesh.userData, data);
-        frame.add(mesh);
-      };
-      const t = wall.thickness;
-      const wallData = { wallId: wall.id };
-      // Extend past each end by half the thickness so that walls meeting at a corner close it.
-      let cursor = -t / 2;
-      const openings = (hosted.get(wall.id) ?? []).sort((a, b) => a.offset - b.offset);
-      for (const o of openings) {
-        const x0 = Math.max(0, o.offset - o.width / 2);
-        const x1 = Math.min(length, o.offset + o.width / 2);
-        if (x0 < cursor || x1 <= x0) continue; // overlaps the one before it
-        const top = Math.min(wall.height, o.sill + o.height);
-        box(cursor, x0, 0, wall.height, t, material, wallData);
-        box(x0, x1, 0, o.sill, t, material, wallData);
-        box(x0, x1, top, wall.height, t, material, wallData);
-        const lit = isLit(o.id);
-        const fill = lit ? this.selectedMaterial : o.kind === 'door' ? this.doorMaterial : this.glassMaterial;
-        box(x0, x1, o.sill, top, o.kind === 'door' ? 0.045 : 0.02, fill, { openingId: o.id });
-        cursor = x1;
-      }
-      box(cursor, length + t / 2, 0, wall.height, t, material, wallData);
-      this.group.add(frame);
-    }
-
-    const levels = new Map(project.levels.map((l) => [l.id, l]));
-    for (const slab of project.slabs) {
-      const level = levels.get(slab.levelId);
-      if (!level) continue;
-      const lit = isLit(slab.id);
-      const isFloor = slab.kind === 'floor';
+    for (const item of items) {
+      const lit = !this.exporting && this.store.isSelected(item.id);
+      // Walls of the other levels stand back, so the active level reads clearly.
+      const faded = !this.exporting && item.kind === 'wall' && item.levelId !== activeLevelId;
       const material = lit
         ? this.selectedMaterial
-        : look('slab', slab, isFloor ? this.floorMaterial : slab.kind === 'ceiling' ? this.ceilingMaterial : this.roofMaterial);
-      // A floor's top is at the level; a roof sits on the level's walls; a ceiling hangs below them.
-      const base =
-        level.elevation +
-        (isFloor ? 0 : slab.kind === 'ceiling' ? (slab.height ?? level.height - 0.3) : level.height);
-      let mesh: THREE.Mesh;
-      if (slab.kind === 'roof' && slab.pitch > 0) {
-        const geometry = new THREE.BufferGeometry();
-        const tris = roofTriangles(slab.points, slab.pitch);
-        geometry.setAttribute('position', new THREE.Float32BufferAttribute(tris, 3));
-        geometry.computeVertexNormals();
-        mesh = new THREE.Mesh(geometry, material);
-        mesh.position.y = base;
-      } else {
-        const shape = new THREE.Shape(slab.points.map((p) => new THREE.Vector2(p.x, p.y)));
-        const geometry = new THREE.ExtrudeGeometry(shape, { depth: slab.thickness, bevelEnabled: false });
-        geometry.rotateX(Math.PI / 2); // plan (x, y) becomes (x, z); the depth runs downward
-        mesh = new THREE.Mesh(geometry, material);
-        mesh.position.y = isFloor ? base : base + slab.thickness;
-      }
-      mesh.userData.slabId = slab.id;
-      this.group.add(mesh);
-    }
-
-    for (const column of project.columns) {
-      const level = levels.get(column.levelId);
-      if (!level) continue;
-      const lit = isLit(column.id);
-      const mesh = new THREE.Mesh(this.unit, lit ? this.selectedMaterial : look('column', column, this.structureMaterial));
-      mesh.scale.set(column.width, column.height, column.depth);
-      mesh.position.set(column.x, level.elevation + column.height / 2, column.y);
-      mesh.userData.columnId = column.id;
-      this.group.add(mesh);
-    }
-
-    for (const stair of project.stairs) {
-      const level = levels.get(stair.levelId);
-      if (!level) continue;
-      const lit = isLit(stair.id);
-      const material = lit ? this.selectedMaterial : look('stair', stair, this.structureMaterial);
-      const { count, going, riser } = stairSteps(stair, level.height);
-      const flight = new THREE.Group();
-      flight.position.set(stair.ax, level.elevation, stair.ay);
-      flight.rotation.y = -Math.atan2(stair.by - stair.ay, stair.bx - stair.ax);
-      for (let i = 0; i < count; i++) {
-        // Each step is a block from the floor up to its tread.
-        const height = (i + 1) * riser;
-        const step = new THREE.Mesh(this.unit, material);
-        step.scale.set(going, height, stair.width);
-        step.position.set((i + 0.5) * going, height / 2, 0);
-        step.userData.stairId = stair.id;
-        flight.add(step);
-      }
-      this.group.add(flight);
-    }
-
-    for (const railing of project.railings) {
-      const level = levels.get(railing.levelId);
-      const length = Math.hypot(railing.bx - railing.ax, railing.by - railing.ay);
-      if (!level || length < 0.01) continue;
-      const material = isLit(railing.id) ? this.selectedMaterial : look('railing', railing, this.structureMaterial);
-      const run = new THREE.Group();
-      run.position.set(railing.ax, level.elevation, railing.ay);
-      run.rotation.y = -Math.atan2(railing.by - railing.ay, railing.bx - railing.ax);
-      const bar = (x: number, y: number, sx: number, sy: number) => {
-        const mesh = new THREE.Mesh(this.unit, material);
-        mesh.scale.set(sx, sy, 0.05);
-        mesh.position.set(x, y, 0);
-        mesh.userData.sel = { kind: 'railing', id: railing.id };
-        run.add(mesh);
-      };
-      // A top rail, a mid rail, and posts no more than a metre apart.
-      bar(length / 2, railing.height - 0.025, length, 0.05);
-      bar(length / 2, railing.height / 2, length, 0.03);
-      const posts = Math.max(1, Math.ceil(length));
-      for (let i = 0; i <= posts; i++) bar((length * i) / posts, railing.height / 2, 0.05, railing.height);
-      this.group.add(run);
-    }
-
-    for (const ramp of project.ramps) {
-      const level = levels.get(ramp.levelId);
-      const length = Math.hypot(ramp.bx - ramp.ax, ramp.by - ramp.ay);
-      if (!level || length < 0.01) continue;
-      // A wedge in the ramp's own frame: x up the slope, y up, z across.
-      const w = ramp.width / 2;
-      const [a0, a1, b0, b1, c0, c1] = [[0, 0, -w], [0, 0, w], [length, 0, -w], [length, 0, w], [length, ramp.rise, -w], [length, ramp.rise, w]];
-      const faces = [a0, a1, c1, a0, c1, c0, a0, b0, b1, a0, b1, a1, b0, c0, c1, b0, c1, b1, a0, c0, b0, a1, b1, c1];
+        : faded
+          ? this.fadedMaterial
+          : item.color !== undefined
+            ? this.shade({ color: item.color, transparency: item.transparency ?? 0 })
+            : roles[item.role];
       const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(faces.flat(), 3));
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions.slice(item.start * 3, (item.start + item.count) * 3), 3));
       geometry.computeVertexNormals();
-      const mesh = new THREE.Mesh(geometry, isLit(ramp.id) ? this.selectedMaterial : look('ramp', ramp, this.rampMaterial));
-      mesh.position.set(ramp.ax, level.elevation, ramp.ay);
-      mesh.rotation.y = -Math.atan2(ramp.by - ramp.ay, ramp.bx - ramp.ax);
-      mesh.userData.sel = { kind: 'ramp', id: ramp.id };
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.userData.sel = { kind: item.kind, id: item.id };
+      mesh.userData.levelId = item.levelId;
       this.group.add(mesh);
     }
-
-    for (const c of project.components) {
-      const level = levels.get(c.levelId);
-      if (!level) continue;
-      const material = isLit(c.id) ? this.selectedMaterial : look('component', c, this.structureMaterial);
-      const body = new THREE.Group();
-      body.position.set(c.x, level.elevation, c.y);
-      body.rotation.y = (-c.rotation * Math.PI) / 180;
-      for (const part of componentParts(c.family, c.width, c.depth, c.height)) {
-        const mesh = new THREE.Mesh(this.unit, material);
-        mesh.scale.set(part.sx, part.sy, part.sz);
-        mesh.position.set(part.x, part.y, part.z);
-        mesh.userData.sel = { kind: 'component', id: c.id };
-        body.add(mesh);
-      }
-      this.group.add(body);
-    }
-
     if (!this.exporting && this.style !== 'shaded') this.applyStyle();
   }
 
@@ -356,7 +195,7 @@ export class View3D {
         mesh.material = lit ? this.wireLitMaterial : this.wireMaterial;
         continue;
       }
-      const edges = mesh.geometry === this.unit ? this.unitEdges : new THREE.EdgesGeometry(mesh.geometry, 20);
+      const edges = new THREE.EdgesGeometry(mesh.geometry, 20);
       mesh.add(new THREE.LineSegments(edges, lit ? this.edgeLitMaterial : this.edgeMaterial));
       if (this.style === 'hidden' && !lit) mesh.material = this.paperMaterial;
     }
@@ -400,34 +239,9 @@ export class View3D {
     // Edge lines carry no ids: the first face under the pointer is what was clicked.
     const hits = ray.intersectObjects(this.group.children, true);
     const data = hits.find((h) => (h.object as THREE.Mesh).isMesh)?.object.userData ?? {};
-    const { project } = this.store;
-    if (data.sel) {
-      const list = { railing: project.railings, ramp: project.ramps, component: project.components }[data.sel.kind as 'railing' | 'ramp' | 'component'];
-      const levelId = list?.find((x) => x.id === data.sel.id)?.levelId;
-      if (levelId && levelId !== this.store.activeLevelId) this.store.setActiveLevel(levelId);
-      return this.store.select(data.sel, e.shiftKey);
-    }
-    const opening = project.openings.find((o) => o.id === data.openingId);
-    const wall = project.walls.find((w) => w.id === (opening ? opening.wallId : data.wallId));
-    const slab = project.slabs.find((x) => x.id === data.slabId);
-    const column = project.columns.find((x) => x.id === data.columnId);
-    const stair = project.stairs.find((x) => x.id === data.stairId);
-    const levelId = wall?.levelId ?? slab?.levelId ?? column?.levelId ?? stair?.levelId;
-    if (levelId && levelId !== this.store.activeLevelId) this.store.setActiveLevel(levelId);
-    this.store.select(
-      opening
-        ? { kind: 'opening', id: opening.id }
-        : wall
-          ? { kind: 'wall', id: wall.id }
-          : slab
-            ? { kind: 'slab', id: slab.id }
-            : column
-              ? { kind: 'column', id: column.id }
-              : stair
-                ? { kind: 'stair', id: stair.id }
-                : null,
-      e.shiftKey,
-    );
+    const sel = (data.sel as Selection) ?? null;
+    if (sel && data.levelId && data.levelId !== this.store.activeLevelId) this.store.setActiveLevel(data.levelId);
+    this.store.select(sel, e.shiftKey);
   }
 
   /** The project's model as glTF binary (metres, +Y up). The reference model is not included. */

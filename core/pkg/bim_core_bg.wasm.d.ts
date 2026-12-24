@@ -2,6 +2,7 @@
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
 export const __wbg_editor_free: (a: number, b: number) => void;
+export const __wbg_scene_free: (a: number, b: number) => void;
 export const buildSchedule: (a: number, b: number, c: number, d: number, e: number) => void;
 export const componentParts: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const coreVersion: (a: number) => void;
@@ -49,6 +50,7 @@ export const editor_putMaterial: (a: number, b: number, c: number, d: number) =>
 export const editor_putType: (a: number, b: number, c: number, d: number) => void;
 export const editor_redo: (a: number) => number;
 export const editor_reset: (a: number) => void;
+export const editor_scene: (a: number) => number;
 export const editor_setName: (a: number, b: number, c: number) => void;
 export const editor_snap: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => void;
 export const editor_splitWall: (a: number, b: number, c: number, d: number, e: number) => void;
@@ -60,6 +62,8 @@ export const library: (a: number) => void;
 export const newProject: (a: number, b: number, c: number) => void;
 export const parseProject: (a: number, b: number, c: number) => void;
 export const roofTriangles: (a: number, b: number, c: number, d: number) => void;
+export const scene_items: (a: number, b: number) => void;
+export const scene_positions: (a: number, b: number) => void;
 export const scheduleCsv: (a: number, b: number, c: number, d: number, e: number) => void;
 export const scheduleNames: (a: number) => void;
 export const stairSteps: (a: number, b: number, c: number) => void;

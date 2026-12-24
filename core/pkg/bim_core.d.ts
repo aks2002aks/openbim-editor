@@ -104,6 +104,10 @@ export class Editor {
      * Start over with an empty project.
      */
     reset(): void;
+    /**
+     * The whole model as triangles for the 3D view.
+     */
+    scene(): Scene;
     setName(name: string): void;
     /**
      * Snap a point, as `[x, y]`. See `Project::snap`.
@@ -120,6 +124,24 @@ export class Editor {
     trimWalls(first: string, fx: number, fy: number, second: string, sx: number, sy: number): void;
     typeUses(id: string): number;
     undo(): boolean;
+}
+
+/**
+ * The model as triangles: one vertex buffer, and a list saying which run of
+ * it belongs to which element and how to shade it.
+ */
+export class Scene {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * JSON: `[{ kind, id, levelId, role, color?, transparency?, start, count }, …]`.
+     */
+    readonly items: string;
+    /**
+     * x, y, z of every vertex, three vertices a triangle.
+     */
+    readonly positions: Float32Array;
 }
 
 /**
@@ -185,6 +207,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_editor_free: (a: number, b: number) => void;
+    readonly __wbg_scene_free: (a: number, b: number) => void;
     readonly buildSchedule: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly componentParts: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly coreVersion: (a: number) => void;
@@ -232,6 +255,7 @@ export interface InitOutput {
     readonly editor_putType: (a: number, b: number, c: number, d: number) => void;
     readonly editor_redo: (a: number) => number;
     readonly editor_reset: (a: number) => void;
+    readonly editor_scene: (a: number) => number;
     readonly editor_setName: (a: number, b: number, c: number) => void;
     readonly editor_snap: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => void;
     readonly editor_splitWall: (a: number, b: number, c: number, d: number, e: number) => void;
@@ -243,6 +267,8 @@ export interface InitOutput {
     readonly newProject: (a: number, b: number, c: number) => void;
     readonly parseProject: (a: number, b: number, c: number) => void;
     readonly roofTriangles: (a: number, b: number, c: number, d: number) => void;
+    readonly scene_items: (a: number, b: number) => void;
+    readonly scene_positions: (a: number, b: number) => void;
     readonly scheduleCsv: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly scheduleNames: (a: number) => void;
     readonly stairSteps: (a: number, b: number, c: number) => void;
