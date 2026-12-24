@@ -86,7 +86,9 @@ export class PlanView {
   /** Set while drawing onto a sheet instead of the screen: its size in pixels. */
   private paper: { w: number; h: number } | null = null;
   /** How a floor, roof, ceiling or room boundary is sketched: corner by corner, or as a rectangle from two corners. */
-  areaShape: 'line' | 'rect' | 'polygon' | 'circle' = 'line';
+  areaShape: 'line' | 'rect' | 'polygon' | 'circle' | 'arc' = 'line';
+  /** Sketching by arcs: the end of the arc being drawn, waiting for a point the arc passes through. */
+  private arcEnd: Point | null = null;
   /** How many sides the polygon sketch shape has. */
   polygonSides = 6;
   /** The material the Paint tool applies. */
@@ -472,6 +474,28 @@ export class PlanView {
       else if (Math.hypot(p.x - centre.x, p.y - centre.y) > 0.05) {
         this.poly = regularPolygon(centre, p, this.sketchSides());
         this.closePoly();
+      }
+    } else if (this.areaShape === 'arc') {
+      // Corner by corner, each edge an arc: its end, then a point it passes through.
+      const p = this.polySnap(world, e.altKey);
+      this.cursor = p;
+      if (!this.poly.length) this.arcEnd = null;
+      const first = this.poly[0];
+      if (!first) {
+        this.poly.push(p);
+        this.polyHeights.push(topoTool.elevation);
+      } else if (!this.arcEnd) {
+        if (this.poly.length >= 3 && first.x === p.x && first.y === p.y) this.closePoly();
+        else {
+          this.arcEnd = p;
+          this.onMessage('Now click a point the arc passes through. Click its end again for a straight edge.', false);
+        }
+      } else {
+        for (const q of arcThrough(this.poly[this.poly.length - 1], p, this.arcEnd)) {
+          this.poly.push(q);
+          this.polyHeights.push(topoTool.elevation);
+        }
+        this.arcEnd = null;
       }
     } else if (this.areaShape === 'rect') {
       // Two opposite corners make the boundary.
@@ -2077,4 +2101,29 @@ export class PlanView {
     ctx.fillStyle = css('--text');
     ctx.fillText(label, lx, ly);
   }
+}
+
+/**
+ * The points of an arc from `a` to `b` that passes through `through`, as short chords: `a` itself is left
+ * out and `b` is the last. Three points in a line give the straight edge.
+ */
+export function arcThrough(a: Point, through: Point, b: Point): Point[] {
+  const d = 2 * (a.x * (through.y - b.y) + through.x * (b.y - a.y) + b.x * (a.y - through.y));
+  if (Math.abs(d) < 1e-9) return [b];
+  const sq = (p: Point) => p.x * p.x + p.y * p.y;
+  const cx = (sq(a) * (through.y - b.y) + sq(through) * (b.y - a.y) + sq(b) * (a.y - through.y)) / d;
+  const cy = (sq(a) * (b.x - through.x) + sq(through) * (a.x - b.x) + sq(b) * (through.x - a.x)) / d;
+  const r = Math.hypot(a.x - cx, a.y - cy);
+  if (!Number.isFinite(r) || r > 1e5) return [b];
+  const angle = (p: Point) => Math.atan2(p.y - cy, p.x - cx);
+  const turn = (from: number, to: number) => (((to - from) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  const a0 = angle(a);
+  // Round the way that passes the middle point.
+  let sweep = turn(a0, angle(b));
+  if (turn(a0, angle(through)) > sweep) sweep -= 2 * Math.PI;
+  const steps = Math.max(2, Math.ceil(Math.abs(sweep) / (Math.PI / 12)));
+  const out: Point[] = [];
+  for (let i = 1; i < steps; i++) out.push({ x: cx + r * Math.cos(a0 + (sweep * i) / steps), y: cy + r * Math.sin(a0 + (sweep * i) / steps) });
+  out.push(b);
+  return out;
 }

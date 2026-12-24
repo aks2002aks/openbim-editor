@@ -77,7 +77,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Roof by extrusion, by face; fascia, gutter, soffit | partial | a section pushed along a rectangle (shed, butterfly, barrel vault, or your own points); fascia boards, gutters and a soffit under the overhang (3D only); a flat roof from the top of a mass; no roof on a sloping face |
 | Ceiling | done | boundary and height |
 | Floor | done | boundary by corners or rectangle, layered types; no slope or openings |
-| Sketch aids: rectangle, polygon, circle | partial | for floors, roofs, ceilings, rooms and extrusions; no arcs or splines |
+| Sketch aids: rectangle, polygon, circle | done | for floors, roofs, ceilings, rooms and extrusions: corner by corner with straight edges or arcs through a point, a rectangle, a regular polygon or a circle (arcs and circles are kept as short straight edges) |
 | Curtain wall, curtain grid, mullion | done | glass or solid panels in a grid of mullions, evenly spaced or with the upright lines at places of your own; doors and windows stand in it, framed by mullions |
 | Stair | partial | straight, straight with a landing, L (quarter turn), U (half turn) and spiral round a post with a handrail round its outside, turning left or right; no winders or sketched stairs |
 | Railing | done | runs with posts, mid and top rail, drawn click by click along a path, level or climbing to their end; handrails on a stair's flights, round its landings and round a spiral |

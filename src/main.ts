@@ -316,6 +316,7 @@ $<HTMLSelectElement>('sketch-shape').addEventListener('change', (e) => {
   sidesInput.hidden = plan.areaShape !== 'polygon';
   plan.cancel();
   if (plan.areaShape === 'polygon' || plan.areaShape === 'circle') status('Click the centre, then a point on the edge.');
+  if (plan.areaShape === 'arc') status('Click the first corner; then for each edge, its end and a point the arc passes through. Enter or double-click finishes.');
 });
 sidesInput.addEventListener('change', () => {
   const sides = Number(sidesInput.value);
