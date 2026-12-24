@@ -155,6 +155,9 @@ pub fn triangulate_with_holes(outer: &[Point], holes: &[Vec<Point>]) -> (Vec<Poi
 struct Builder<'a> {
     project: &'a Project,
     scene: Scene,
+    /// For the wall being built: where along it each end is cut on a slant to mitre with the wall it meets, as
+    /// (the end's place along the wall, how far the interior face runs past it; the exterior face stops as far short).
+    skew: [Option<(f64, f64)>; 2],
 }
 
 impl Builder<'_> {
@@ -235,7 +238,13 @@ impl Builder<'_> {
             }
             let (t0, t1) = (t0.max(y0), t1.max(y0));
             // `side` is -1 or 1: the face across the wall; a tapered wall is narrower the higher it goes.
-            let w = |x: f64, y: f64, side: f64| f.world(x, y, (if side < 0.0 { band.0 } else { band.1 }) * at(y));
+            let skew = self.skew;
+            let w = |x: f64, y: f64, side: f64| {
+                let across = if side < 0.0 { band.0 } else { band.1 };
+                // A mitred end: each face stops where it meets the other wall's.
+                let x = x + skew.iter().flatten().find(|(end, _)| (x - end).abs() < 1e-9).map_or(0.0, |(_, k)| across * k);
+                f.world(x, y, across * at(y))
+            };
             let (z0, z1) = (-1.0, 1.0);
             self.quad(w(x1, y0, z0), w(x1, t1, z0), w(x1, t1, z1), w(x1, y0, z1)); // +x
             self.quad(w(x0, y0, z0), w(x0, y0, z1), w(x0, t0, z1), w(x0, t0, z0)); // -x
@@ -272,7 +281,7 @@ impl Builder<'_> {
 
 /// The whole model as triangles.
 pub fn scene(project: &Project) -> Scene {
-    let mut b = Builder { project, scene: Scene::default() };
+    let mut b = Builder { project, scene: Scene::default(), skew: [None, None] };
     let p = project;
 
     for wall in &p.walls {
@@ -412,12 +421,56 @@ pub fn scene(project: &Project) -> Scene {
         // The wall itself: solid between its openings, with a piece under and over each.
         // Past each end by half the thickness, so that walls meeting at a corner close it.
         // An end marked as not joining stops square at the wall's line.
-        let (lead, tail) = match wall.unjoined.as_deref() {
+        let (mut lead, mut tail) = match wall.unjoined.as_deref() {
             Some("a") => (0.0, half),
             Some("b") => (half, 0.0),
             Some("both") => (0.0, 0.0),
             _ => (half, half),
         };
+        // Where just one other wall ends at this wall's end, at an angle, the two are mitred: each face runs to
+        // where it meets the other wall's face, instead of the two walls overlapping in a square.
+        let mitre = |at_b: bool| -> Option<f64> {
+            let (here, back) = if at_b { (Point::new(cbx, cby), Point::new(cax, cay)) } else { (Point::new(cax, cay), Point::new(cbx, cby)) };
+            let mut met = p.walls.iter().filter(|o| o.id != wall.id && o.level_id == wall.level_id).filter_map(|o| {
+                let (oax, oay, obx, oby) = wall_centre(o);
+                let (a, z) = (Point::new(oax, oay), Point::new(obx, oby));
+                let (end, far, joins) = if a.distance(here) < 0.002 {
+                    (a, z, !matches!(o.unjoined.as_deref(), Some("a" | "both")))
+                } else if z.distance(here) < 0.002 {
+                    (z, a, !matches!(o.unjoined.as_deref(), Some("b" | "both")))
+                } else {
+                    return None;
+                };
+                Some((o, end, far, joins))
+            });
+            let (other, end, far, joins) = met.next()?;
+            if met.next().is_some() || !joins || other.bulge.is_some() || other.curtain.is_some() || end.distance(far) < 0.01 {
+                return None;
+            }
+            // The other wall's direction away from the corner, seen with this wall's body lying behind the corner.
+            let l = here.distance(back);
+            let (ux, uy) = ((here.x - back.x) / l, (here.y - back.y) / l);
+            let (vx, vy) = ((far.x - end.x) / end.distance(far), (far.y - end.y) / end.distance(far));
+            let (cos, sin) = (vx * ux + vy * uy, -vx * uy + vy * ux);
+            if sin.abs() < 0.17 {
+                return None; // nearly straight on, or folded back: left as it was
+            }
+            Some(((half * cos - other.thickness / 2.0) / sin).clamp(-6.0 * half, 6.0 * half))
+        };
+        b.skew = [None, None];
+        if wall.curtain.is_none() && wall.slant.is_none() {
+            if !matches!(wall.unjoined.as_deref(), Some("a" | "both")) {
+                // Seen from the start, the wall is turned about: across it is reversed, and so is along it.
+                if let Some(k) = mitre(false) {
+                    (lead, b.skew[0]) = (0.0, Some((0.0, k)));
+                }
+            }
+            if !matches!(wall.unjoined.as_deref(), Some("b" | "both")) {
+                if let Some(k) = mitre(true) {
+                    (tail, b.skew[1]) = (0.0, Some((length, k)));
+                }
+            }
+        }
         // A wall of a layered type is built layer by layer, each in its own material, from the exterior face in.
         // A painted wall is one body in its paint.
         let layers = p.assembly("wall", wall.type_id.as_deref()).filter(|t| t.layers.len() > 1 && wall.material_id.is_none());
@@ -545,6 +598,13 @@ pub fn scene(project: &Project) -> Scene {
                     gutters.push((frame, length, out));
                 }
             }
+        }
+        // A soffit: a flat board closing the underside of the overhang, from the walls out to the eaves.
+        let reach = slab.overhang.unwrap_or(0.0).max(0.0);
+        if role == "roof" && slab.pitch > 0.0 && slab.soffit == Some(true) && reach > 0.05 && slab.points.len() >= 3 {
+            let lowest = roof_faces(slab).chunks_exact(3).map(|v| v[1]).fold(f64::MAX, f64::min);
+            let under = level.elevation + level.height + lowest - if slab.fascia == Some(true) { 0.2 } else { 0.02 };
+            b.prism_with_holes(&offset_polygon(&slab.points, reach), &[slab.points.clone()], under, under + 0.02);
         }
         b.item(start, Kind::Slab, &slab.id, &slab.level_id, role, true);
         if !gutters.is_empty() {
@@ -866,6 +926,67 @@ mod tests {
         assert_eq!(span(0), (-0.1, 4.1));
         assert_eq!(span(1), (1.5, 4.5), "level elevation plus the base offset, then its height");
         assert_eq!(span(2), (-0.1, 0.1));
+    }
+
+    #[test]
+    fn two_walls_meeting_at_a_corner_are_mitred() {
+        let s = build(&format!(
+            r#"{{{LEVEL},"walls":[{{"id":"a","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.2,"height":3}},
+            {{"id":"b","levelId":"l","ax":4,"ay":0,"bx":4,"by":3,"thickness":0.2,"height":3}}]}}"#
+        ));
+        let of = |i: usize| -> Vec<[f32; 3]> {
+            let item = &s.items[i];
+            s.positions[item.start * 3..(item.start + item.count) * 3].chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()
+        };
+        // The first wall's far end: its outer face runs on to the corner, its inner face stops short of it.
+        for v in of(0).iter().filter(|v| v[0] > 3.0) {
+            assert!((v[0] - if v[2] < 0.0 { 4.1 } else { 3.9 }).abs() < 1e-5, "{v:?}");
+        }
+        // The second wall's near end is cut on the same line, so the two meet without overlapping.
+        for v in of(1).iter().filter(|v| v[2] < 1.0) {
+            assert!((v[2] - if v[0] > 4.0 { -0.1 } else { 0.1 }).abs() < 1e-5, "{v:?}");
+        }
+        // Their free ends still run half a thickness past the line, square.
+        assert!(of(0).iter().any(|v| (v[0] + 0.1).abs() < 1e-6) && of(1).iter().all(|v| v[2] < 3.1 + 1e-6));
+        // A third wall at the corner, or an end marked as not joining, leaves them square.
+        let s = build(&format!(
+            r#"{{{LEVEL},"walls":[{{"id":"a","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.2,"height":3,"unjoined":"b"}},
+            {{"id":"b","levelId":"l","ax":4,"ay":0,"bx":4,"by":3,"thickness":0.2,"height":3}}]}}"#
+        ));
+        let xs: Vec<f32> = s.positions[..s.items[0].count * 3].chunks_exact(3).map(|c| c[0]).collect();
+        assert!(xs.iter().all(|x| *x < 4.0 + 1e-6));
+    }
+
+    #[test]
+    fn a_soffit_closes_the_underside_of_the_overhang() {
+        let roof = |more: &str| {
+            build(&format!(
+                r#"{{{LEVEL},"slabs":[{{"id":"r","levelId":"l","kind":"roof","points":[{{"x":0,"y":0}},{{"x":6,"y":0}},{{"x":6,"y":4}},{{"x":0,"y":4}}],"thickness":0.2,"pitch":45,"overhang":0.5{more}}}]}}"#
+            ))
+        };
+        let (plain, with) = (roof(""), roof(r#","soffit":true"#));
+        assert!(with.positions.len() > plain.positions.len());
+        // The eaves are half a metre below the wall tops at 45 degrees; the board hangs just under them, out to the eaves.
+        let level = parse_project(&format!("{{{LEVEL}}}")).unwrap().levels[0].clone();
+        let under = (level.elevation + level.height - 0.5 - 0.02) as f32;
+        let board: Vec<&[f32]> = with.positions.chunks_exact(3).filter(|c| (c[1] - under).abs() < 1e-4).collect();
+        assert!(!board.is_empty());
+        assert!(board.iter().any(|c| (c[0] + 0.5).abs() < 1e-5) && board.iter().any(|c| c[0].abs() < 1e-5), "from the eaves in to the walls");
+    }
+
+    #[test]
+    fn an_attached_wall_stops_under_the_floor_above() {
+        let p = parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3},{"id":"u","name":"F","elevation":3,"height":3}],
+            "walls":[{"id":"w","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.2,"height":3.5,"attach":true}],
+            "slabs":[{"id":"f","levelId":"u","kind":"floor","points":[{"x":0,"y":-2},{"x":2,"y":-2},{"x":2,"y":2},{"x":0,"y":2}],"thickness":0.2,"pitch":0}]}"#,
+        )
+        .unwrap();
+        // Under the floor the wall stops at its underside; beyond it the wall keeps its own height.
+        assert_eq!(p.wall_tops(&p.walls[0], 0.0, 4.0), vec![(0.0, 2.0, 2.8, 2.8), (2.0, 4.0, 3.5, 3.5)]);
+        let mut unattached = p.clone();
+        unattached.walls[0].attach = None;
+        assert_eq!(unattached.wall_tops(&unattached.walls[0], 0.0, 4.0), vec![(0.0, 4.0, 3.5, 3.5)]);
     }
 
     #[test]

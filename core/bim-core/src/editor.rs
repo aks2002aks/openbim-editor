@@ -386,7 +386,7 @@ impl Editor {
             overhang: None,
             profile: None,
             fascia: None,
-            gutter: None,
+            gutter: None, soffit: None,
             shape: None,
             height,
             type_id: ty.map(|t| t.id),

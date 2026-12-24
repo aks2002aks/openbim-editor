@@ -2011,7 +2011,7 @@ function wallProps(wall: Wall): HTMLElement[] {
       }),
     ),
     ...profileRows(wall, edit),
-    checkField('Attach top to roof', wall.attach ?? false, (v) =>
+    checkField('Attach top to roof or floor above', wall.attach ?? false, (v) =>
       edit((w) => {
         if (v) w.attach = true;
         else delete w.attach;
@@ -2124,6 +2124,7 @@ function slabProps(slab: Slab): HTMLElement[] {
     rows.push(
       checkField('Fascia along the eaves', slab.fascia ?? false, (v) => edit((s) => (v ? (s.fascia = true) : delete s.fascia))),
       checkField('Gutter', slab.gutter ?? false, (v) => edit((s) => (v ? (s.gutter = true) : delete s.gutter))),
+      checkField('Soffit under the overhang', slab.soffit ?? false, (v) => edit((s) => (v ? (s.soffit = true) : delete s.soffit))),
     );
     if (slab.pitch > 0) {
       rows.push(

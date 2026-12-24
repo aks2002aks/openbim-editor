@@ -63,18 +63,18 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Wall location line | partial | centreline or either finish face; no core lines |
 | Wall function, structural usage, base offset, flip | done | function is on the type |
 | Top constraint to a level | done | a wall tied to a level keeps reaching it when the level moves; top offset |
-| Attach walls to a roof | partial | a wall can follow the underside of a pitched roof on its level (3D); IFC exports it level-topped; no attach to floors or a chosen roof |
+| Attach walls to a roof | partial | a wall can follow the underside of a pitched roof, or stop under a flat roof or the floor of the level above (3D); IFC exports it level-topped; no choice of which roof or floor |
 | Slanted walls | partial | angle from vertical in 3D and IFC; doors and windows lean with the wall; plan shows the base |
 | Tapered walls, wall profile editing | partial | a thickness at the top for a taper; the top edge edited as points along the wall; no cut-outs in the profile |
-| Wall joins and clean-up | partial | walls run on to close corners; either end can be set not to join; joined ends follow when dragged; no mitre or butt choice |
+| Wall joins and clean-up | partial | two walls meeting at a corner are mitred in 3D, each face running to the other's; three or more still overlap square; either end can be set not to join; joined ends follow when dragged; plans and IFC draw square ends; no butt choice |
 | Curved and elliptical walls, sweeps and reveals, embedded walls | partial | curved walls by a bulge at the middle, in plan, 3D, IFC and room detection, hosting doors and windows round the arc; no ellipses, sweeps or reveals |
 | Door, Window | done | hosted, cut openings, slide along the wall |
 | Door and window types, swing direction, flip | done | project-owned types (name, size, sill, leaves, swing/sliding/fixed) with a type editor; hinge side and flip |
 | Component | partial | twenty built-in families plus your own, with size, material and identity fields |
 | In-place extrusion (solid and void) | partial | boundary, start and end, material; a void cuts the walls and slabs it passes, in 3D and IFC; no work planes, sweeps or blends |
 | Column (architectural) | done | rectangular |
-| Roof by footprint | partial | flat; hip or gable on rectangles; single peak otherwise; overhang |
-| Roof by extrusion, by face; fascia, gutter, soffit | partial | a section pushed along a rectangle (shed, butterfly, barrel vault, or your own points); fascia boards and gutters along the eaves (3D only); no roof by face, no soffits |
+| Roof by footprint | partial | flat; hip on any outline with hips, valleys and ridges (L, T, U shapes); gable on rectangles; overhang; one pitch for every edge |
+| Roof by extrusion, by face; fascia, gutter, soffit | partial | a section pushed along a rectangle (shed, butterfly, barrel vault, or your own points); fascia boards, gutters and a soffit under the overhang (3D only); no roof by face |
 | Ceiling | done | boundary and height |
 | Floor | done | boundary by corners or rectangle, layered types; no slope or openings |
 | Sketch aids: rectangle, polygon, circle | partial | for floors, roofs, ceilings, rooms and extrusions; no arcs or splines |

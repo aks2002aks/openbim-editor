@@ -233,6 +233,9 @@ pub struct Slab {
     pub fascia: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gutter: Option<bool>,
+    /// A flat board closing the underside of a pitched roof's overhang.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub soffit: Option<bool>,
     /// Pitched roofs: "gable" for two slopes and open ends; "shed", "butterfly", "barrel" or "profile" for a
     /// section pushed along a rectangle; otherwise every edge slopes (hip).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1511,28 +1514,77 @@ impl Project {
             return cuts.windows(2).map(|w| (w[0], w[1], top(w[0] + 1e-9), top(w[1] - 1e-9))).collect();
         }
         let (true, Some(level)) = (wall.attach == Some(true), self.level(&wall.level_id)) else { return plain };
+        let length = wall.length();
+        if length < 0.001 {
+            return plain;
+        }
         let roofs: Vec<Vec<f64>> = self
             .slabs
             .iter()
             .filter(|s| s.kind == "roof" && s.pitch > 0.0 && s.level_id == wall.level_id && s.points.len() >= 3)
             .map(crate::geometry::roof_faces)
             .collect();
-        let length = wall.length();
-        if roofs.is_empty() || length < 0.001 {
+        // What is flat above the wall: this level's flat roofs, and the floors of the next level up, each with
+        // the height of its underside above the wall's base.
+        let base = level.elevation + wall.base_offset.unwrap_or(0.0);
+        let above = self.levels.iter().filter(|l| l.elevation > level.elevation + 1e-6).min_by(|a, b| a.elevation.total_cmp(&b.elevation));
+        let flats: Vec<(&Vec<Point>, f64)> = self
+            .slabs
+            .iter()
+            .filter(|s| s.points.len() >= 3)
+            .filter_map(|s| {
+                if s.kind == "roof" && s.pitch <= 0.0 && s.level_id == wall.level_id {
+                    Some((&s.points, level.elevation + level.height - base))
+                } else if s.kind == "floor" && above.is_some_and(|l| l.id == s.level_id) {
+                    Some((&s.points, above?.elevation - s.thickness - base))
+                } else {
+                    None
+                }
+            })
+            .filter(|(_, h)| *h > 0.05)
+            .collect();
+        if roofs.is_empty() && flats.is_empty() {
             return plain;
         }
         let (ax, ay, bx, by) = crate::geometry::wall_centre(wall);
         let (ux, uy) = ((bx - ax) / length, (by - ay) / length);
         let at = |x: f64| Point::new(ax + ux * x, ay + uy * x);
         let eaves = level.height - wall.base_offset.unwrap_or(0.0);
-        let top = |x: f64| roofs.iter().find_map(|t| crate::geometry::roof_height(t, at(x))).map_or(wall.height, |h| (eaves + h).max(0.0));
+        // A pitched roof comes first; under none, the lowest flat thing overhead; under nothing, the wall's own height.
+        let top = |x: f64| {
+            roofs.iter().find_map(|t| crate::geometry::roof_height(t, at(x))).map(|h| (eaves + h).max(0.0)).unwrap_or_else(|| {
+                // Just inside its edge counts as under it: a wall on a floor's boundary is under that floor.
+                let (nx, ny) = (-uy * 0.01, ux * 0.01);
+                let under = |pts: &Vec<Point>| {
+                    let p = at(x);
+                    [0.0, 1.0, -1.0].iter().any(|k| crate::geometry::in_polygon(Point::new(p.x + nx * k, p.y + ny * k), pts))
+                };
+                flats.iter().filter(|(pts, _)| under(pts)).map(|(_, h)| *h).fold(None, |m: Option<f64>, h| Some(m.map_or(h, |m| m.min(h)))).unwrap_or(wall.height)
+            })
+        };
         let mut cuts = vec![from, to];
         for t in &roofs {
             cuts.extend(crate::geometry::roof_breaks(t, at(from), at(to)).into_iter().map(|d| from + d));
         }
+        // Where the wall's line passes a flat thing's edge.
+        let (a, z) = (at(from), at(to));
+        for (pts, _) in &flats {
+            for i in 0..pts.len() {
+                let (c, d) = (pts[i], pts[(i + 1) % pts.len()]);
+                let den = (z.x - a.x) * (d.y - c.y) - (z.y - a.y) * (d.x - c.x);
+                if den.abs() < 1e-12 {
+                    continue;
+                }
+                let t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / den;
+                let s = ((c.x - a.x) * (z.y - a.y) - (c.y - a.y) * (z.x - a.x)) / den;
+                if t > 0.0 && t < 1.0 && (0.0..=1.0).contains(&s) {
+                    cuts.push(from + t * (to - from));
+                }
+            }
+        }
         cuts.sort_by(f64::total_cmp);
         cuts.dedup_by(|x, y| (*x - *y).abs() < 1e-6);
-        // Just inside each run's ends, so that a run beside the roof's edge takes its own side's height.
+        // Just inside each run's ends, so that a run beside an edge takes its own side's height.
         cuts.windows(2).map(|w| (w[0], w[1], top(w[0] + 1e-6), top(w[1] - 1e-6))).collect()
     }
 

@@ -116,6 +116,8 @@ export interface Slab {
   profile?: Point[];
   /** A fascia board along the eaves, and a gutter outside it. */
   fascia?: boolean;
+  /** A flat board closing the underside of a pitched roof's overhang. */
+  soffit?: boolean;
   gutter?: boolean;
   /** Ceilings only: height of the underside above the level. */
   height?: number;

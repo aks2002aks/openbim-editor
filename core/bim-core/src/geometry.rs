@@ -485,10 +485,142 @@ pub fn stair_shape(stair: &crate::model::Stair, rise: f64) -> (Vec<StairBlock>, 
     (blocks, rails)
 }
 
+/// A hip roof over any outline, by moving every edge inwards at one speed until nothing is left (the
+/// outline's straight skeleton). Each piece is the strip an edge sweeps between two moments: four corners of
+/// (plan x, plan y, distance in from the edge), from which the height follows by the pitch.
+pub fn hip_quads(boundary: &[Point]) -> Vec<[f64; 12]> {
+    const EPS: f64 = 1e-7;
+    let signed = |pts: &[Point]| -> f64 {
+        (0..pts.len()).map(|i| pts[i].x * pts[(i + 1) % pts.len()].y - pts[(i + 1) % pts.len()].x * pts[i].y).sum::<f64>() / 2.0
+    };
+    // Drop points that repeat, and spikes that go out and come straight back.
+    let clean = |mut pts: Vec<Point>| -> Vec<Point> {
+        loop {
+            let n = pts.len();
+            if n < 3 {
+                return pts;
+            }
+            let near = |a: Point, b: Point| (a.x - b.x).hypot(a.y - b.y) < 1e-6;
+            let Some(i) = (0..n).find(|&i| near(pts[i], pts[(i + 1) % n]) || near(pts[(i + n - 1) % n], pts[(i + 1) % n])) else { return pts };
+            pts.remove(i);
+        }
+    };
+    let mut start = clean(boundary.to_vec());
+    if start.len() < 3 {
+        return vec![];
+    }
+    if signed(&start) < 0.0 {
+        start.reverse();
+    }
+    let mut quads = vec![];
+    let mut work = vec![(start, 0.0f64)];
+    let mut steps = 0;
+    while let Some((pts, t0)) = work.pop() {
+        steps += 1;
+        let n = pts.len();
+        if n < 3 || signed(&pts) < 1e-9 || steps > 40 * boundary.len() + 40 {
+            continue;
+        }
+        // Each edge's direction and inward normal, and how fast each corner moves as its two edges close in.
+        let dir: Vec<(f64, f64)> = (0..n)
+            .map(|i| {
+                let (a, b) = (pts[i], pts[(i + 1) % n]);
+                let l = (b.x - a.x).hypot(b.y - a.y);
+                ((b.x - a.x) / l, (b.y - a.y) / l)
+            })
+            .collect();
+        let normal = |i: usize| (-dir[i].1, dir[i].0);
+        let vel: Vec<(f64, f64)> = (0..n)
+            .map(|i| {
+                let (p, q) = (normal((i + n - 1) % n), normal(i));
+                let k = (1.0 + p.0 * q.0 + p.1 * q.1).max(1e-6);
+                ((p.0 + q.0) / k, (p.1 + q.1) / k)
+            })
+            .collect();
+        let at = |i: usize, t: f64| Point { x: pts[i].x + vel[i].0 * t, y: pts[i].y + vel[i].1 * t };
+        // The first thing to happen: an edge shrinks to nothing, or an inward corner reaches an edge across from it.
+        let mut first = f64::INFINITY;
+        let mut split: Option<(usize, usize)> = None;
+        for i in 0..n {
+            let j = (i + 1) % n;
+            let (a, b) = (pts[i], pts[j]);
+            let closing = (vel[i].0 - vel[j].0) * dir[i].0 + (vel[i].1 - vel[j].1) * dir[i].1;
+            if closing > EPS {
+                let t = ((b.x - a.x) * dir[i].0 + (b.y - a.y) * dir[i].1) / closing;
+                if t < first - EPS {
+                    (first, split) = (t, None);
+                }
+            }
+        }
+        for r in 0..n {
+            let before = dir[(r + n - 1) % n];
+            if before.0 * dir[r].1 - before.1 * dir[r].0 > -1e-9 {
+                continue; // not an inward corner
+            }
+            for e in 0..n {
+                if e == r || (e + 1) % n == r || e == (r + n - 1) % n {
+                    continue;
+                }
+                let m = normal(e);
+                let away = (pts[r].x - pts[e].x) * m.0 + (pts[r].y - pts[e].y) * m.1;
+                let rate = 1.0 - (vel[r].0 * m.0 + vel[r].1 * m.1);
+                if rate < EPS || away < -EPS {
+                    continue;
+                }
+                let t = away / rate;
+                if t >= first - EPS {
+                    continue;
+                }
+                // It must land on the edge as it then is, not on its line beyond.
+                let (hit, a, b) = (at(r, t), at(e, t), at((e + 1) % n, t));
+                let along = (hit.x - a.x) * dir[e].0 + (hit.y - a.y) * dir[e].1;
+                let length = (b.x - a.x) * dir[e].0 + (b.y - a.y) * dir[e].1;
+                if along > -1e-6 && along < length + 1e-6 {
+                    (first, split) = (t, Some((r, e)));
+                }
+            }
+        }
+        if !first.is_finite() {
+            continue;
+        }
+        let t = first.max(0.0);
+        for i in 0..n {
+            let j = (i + 1) % n;
+            let (a, b, c, d) = (pts[i], pts[j], at(j, t), at(i, t));
+            quads.push([a.x, a.y, t0, b.x, b.y, t0, c.x, c.y, t0 + t, d.x, d.y, t0 + t]);
+        }
+        let moved: Vec<Point> = (0..n).map(|i| at(i, t)).collect();
+        match split {
+            None => work.push((clean(moved), t0 + t)),
+            Some((r, e)) => {
+                // The corner cuts the outline in two, each going on by itself.
+                let mut one = vec![];
+                let mut k = r;
+                loop {
+                    one.push(moved[k]);
+                    if k == e {
+                        break;
+                    }
+                    k = (k + 1) % n;
+                }
+                let mut two = vec![moved[r]];
+                let mut k = (e + 1) % n;
+                while k != r {
+                    two.push(moved[k]);
+                    k = (k + 1) % n;
+                }
+                work.push((clean(one), t0 + t));
+                work.push((clean(two), t0 + t));
+            }
+        }
+    }
+    quads
+}
+
 /// The sloped surfaces of a pitched roof over a boundary, as triangles: nine
 /// numbers each, three corners of (plan x, height above the eaves, plan y).
 /// A rectangle gets a hip roof with a ridge along its longer side; any other
-/// boundary gets faces rising to a single peak over its centre.
+/// boundary gets a hip roof with a slope rising from every edge.
 pub fn roof_triangles(boundary: &[Point], pitch_degrees: f64, gable: bool) -> Vec<f64> {
     let slope = pitch_degrees.min(80.0).to_radians().tan();
     let mut tris: Vec<f64> = Vec::new();
@@ -541,18 +673,11 @@ pub fn roof_triangles(boundary: &[Point], pitch_degrees: f64, gable: bool) -> Ve
         tri(flat(p2), r0, r1);
         tri(flat(p3), flat(p0), r0);
     } else {
-        let cx = pts.iter().map(|p| p.x).sum::<f64>() / n as f64;
-        let cy = pts.iter().map(|p| p.y).sum::<f64>() / n as f64;
-        let mut reach = f64::INFINITY;
-        for i in 0..n {
-            let e = edge(&pts, i);
-            if e.2 > 0.0 {
-                reach = reach.min(((cx - pts[i].x) * e.1 - (cy - pts[i].y) * e.0).abs() / e.2);
-            }
-        }
-        let peak = (Point { x: cx, y: cy }, slope * if reach.is_finite() { reach } else { 0.0 });
-        for i in 0..n {
-            tri((pts[i], 0.0), (pts[(i + 1) % n], 0.0), peak);
+        // Any other outline: every edge rises at the pitch, meeting in hips, valleys and ridges.
+        for q in hip_quads(&pts) {
+            let c = |k: usize| (Point { x: q[k * 3], y: q[k * 3 + 1] }, slope * q[k * 3 + 2]);
+            tri(c(0), c(1), c(2));
+            tri(c(0), c(2), c(3));
         }
     }
     tris
@@ -696,7 +821,7 @@ mod tests {
         assert!((min + 0.5).abs() < 1e-9 && (max - 4.5).abs() < 1e-9);
         let slab = |overhang| crate::model::Slab {
             id: "r".into(), level_id: "l".into(), kind: "roof".into(), points: rect(4.0, 3.0), thickness: 0.2, pitch: 45.0,
-            overhang, profile: None, fascia: None, gutter: None, shape: None, height: None, type_id: None, material_id: None,
+            overhang, profile: None, fascia: None, gutter: None, soffit: None, shape: None, height: None, type_id: None, material_id: None,
         };
         let top = |t: &[f64]| t.chunks(3).map(|v| v[1]).fold(f64::MIN, f64::max);
         let low = |t: &[f64]| t.chunks(3).map(|v| v[1]).fold(f64::MAX, f64::min);
@@ -757,7 +882,7 @@ mod tests {
     fn a_roof_by_extrusion_pushes_a_section_along_a_rectangle() {
         let slab = |shape: &str, profile: Option<Vec<Point>>| crate::model::Slab {
             id: "r".into(), level_id: "l".into(), kind: "roof".into(), points: rect(6.0, 4.0), thickness: 0.2, pitch: 45.0,
-            overhang: None, profile, fascia: None, gutter: None, shape: Some(shape.into()), height: None, type_id: None, material_id: None,
+            overhang: None, profile, fascia: None, gutter: None, soffit: None, shape: Some(shape.into()), height: None, type_id: None, material_id: None,
         };
         let top = |t: &[f64]| t.chunks(3).map(|v| v[1]).fold(f64::MIN, f64::max);
         // A shed climbs the whole 4 m width at 45 degrees; a barrel and a butterfly rise half of that.
@@ -771,10 +896,40 @@ mod tests {
     }
 
     #[test]
-    fn other_boundaries_rise_to_one_peak() {
-        let triangle = vec![Point { x: 0.0, y: 0.0 }, Point { x: 4.0, y: 0.0 }, Point { x: 0.0, y: 4.0 }];
-        assert_eq!(roof_triangles(&triangle, 20.0, false).len(), 3 * 9);
-        assert!(roof_triangles(&triangle[..2], 20.0, false).is_empty());
+fn hip_roofs_on_any_outline() {
+        let p = |x: f64, y: f64| Point { x, y };
+        // The plan area the roof covers, and its highest point.
+        let measure = |pts: &[Point]| {
+            let t = roof_triangles(pts, 45.0, false);
+            let area: f64 = t.chunks_exact(9).map(|t| (((t[3] - t[0]) * (t[8] - t[2]) - (t[5] - t[2]) * (t[6] - t[0])) / 2.0).abs()).sum();
+            let top = t.chunks_exact(9).flat_map(|t| [t[1], t[4], t[7]]).fold(0.0, f64::max);
+            (area, top, t)
+        };
+        // A right triangle with legs of 4: it rises to its incentre, 4 - 2√2 in from each side.
+        let (area, top, _) = measure(&[p(0.0, 0.0), p(4.0, 0.0), p(0.0, 4.0)]);
+        assert!((area - 8.0).abs() < 1e-6 && (top - (4.0 - 2.0 * 2f64.sqrt())).abs() < 1e-6, "{area} {top}");
+        // An L of two wings 4 wide: covered once, ridges at 2, a valley at the inner corner, whichever way it is drawn.
+        let mut l = vec![p(0.0, 0.0), p(10.0, 0.0), p(10.0, 4.0), p(4.0, 4.0), p(4.0, 10.0), p(0.0, 10.0)];
+        for _ in 0..2 {
+            let (area, top, t) = measure(&l);
+            assert!((area - 64.0).abs() < 1e-6 && (top - 2.0).abs() < 1e-6, "{area} {top}");
+            // On each wing's centre line the roof is at its ridge; over the inner corner it is on the ground.
+            assert!((roof_height(&t, p(7.0, 2.0)).unwrap() - 2.0).abs() < 1e-6);
+            assert!((roof_height(&t, p(2.0, 7.0)).unwrap() - 2.0).abs() < 1e-6);
+            // The valley climbs from the ground at the inner corner to the ridges' meeting point.
+            assert!(roof_height(&t, p(3.999, 3.999)).unwrap() < 0.01);
+            assert!((roof_height(&t, p(3.0, 3.0)).unwrap() - 1.0).abs() < 1e-6);
+            assert!((roof_height(&t, p(2.0, 2.0)).unwrap() - 2.0).abs() < 1e-6);
+            assert!(roof_height(&t, p(4.001, 4.001)).is_none());
+            l.reverse();
+        }
+        // A T: the stem's corner splits the outline; still covered exactly once.
+        let (area, top, _) = measure(&[p(0.0, 0.0), p(12.0, 0.0), p(12.0, 4.0), p(8.0, 4.0), p(8.0, 10.0), p(4.0, 10.0), p(4.0, 4.0), p(0.0, 4.0)]);
+        assert!((area - 72.0).abs() < 1e-6 && (top - 2.0).abs() < 1e-6, "{area} {top}");
+        // A U: two inward corners meet the far side.
+        let (area, top, _) = measure(&[p(0.0, 0.0), p(12.0, 0.0), p(12.0, 10.0), p(8.0, 10.0), p(8.0, 4.0), p(4.0, 4.0), p(4.0, 10.0), p(0.0, 10.0)]);
+        assert!((area - 96.0).abs() < 1e-6 && (top - 2.0).abs() < 1e-6, "{area} {top}");
+        assert!(roof_triangles(&[p(0.0, 0.0), p(4.0, 0.0)], 20.0, false).is_empty());
     }
 
     #[test]
