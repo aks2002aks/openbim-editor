@@ -16,12 +16,15 @@ fi
 [ -n "${CARGO_HOME:-}" ] && PATH="$CARGO_HOME/bin:$PATH" && export PATH
 
 cd "$root/core"
-cargo test "$@" -p bim-core -p bim-pdf-wasm -p bim-share
-cargo build "$@" --release -p bim-core-wasm -p bim-pdf-wasm --target wasm32-unknown-unknown
-rm -rf pkg pkg-pdf
+cargo test "$@" -p bim-core -p bim-pdf-wasm -p bim-share -p bim-ifc-wasm
+cargo build "$@" --release -p bim-core-wasm -p bim-pdf-wasm -p bim-ifc-wasm --target wasm32-unknown-unknown
+rm -rf pkg pkg-pdf pkg-ifc
 wasm-bindgen target/wasm32-unknown-unknown/release/bim_core_wasm.wasm \
   --target web --out-dir pkg --out-name bim_core
 # The PDF reader is its own module: several megabytes, fetched only when a PDF is linked.
 wasm-bindgen target/wasm32-unknown-unknown/release/bim_pdf_wasm.wasm \
   --target web --out-dir pkg-pdf --out-name bim_pdf
-ls -l pkg pkg-pdf
+# So is the IFC reader.
+wasm-bindgen target/wasm32-unknown-unknown/release/bim_ifc_wasm.wasm \
+  --target web --out-dir pkg-ifc --out-name bim_ifc
+ls -l pkg pkg-pdf pkg-ifc

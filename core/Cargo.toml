@@ -1,5 +1,5 @@
 [workspace]
-members = ["bim-core", "bim-core-wasm", "bim-pdf-wasm", "bim-share"]
+members = ["bim-core", "bim-core-wasm", "bim-pdf-wasm", "bim-share", "bim-ifc-wasm"]
 resolver = "2"
 
 [workspace.package]

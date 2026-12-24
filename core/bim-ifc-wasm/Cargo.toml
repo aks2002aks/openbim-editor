@@ -1,0 +1,18 @@
+[package]
+name = "bim-ifc-wasm"
+description = "Reads the shapes of an IFC file for the editor, in Rust. Its own module, fetched only when an IFC is linked."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ifc-lite-core = "38.0.1"
+ifc-lite-geometry = "38.0.1"
+wasm-bindgen = "=0.2.118"
+
+[dev-dependencies]
+bim-core = { path = "../bim-core" }

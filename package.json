@@ -13,8 +13,7 @@
   },
   "dependencies": {
     "rvt-web-viewer": "file:../rvt-web-viewer",
-    "three": "^0.187.0",
-    "web-ifc": "^0.0.66"
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",
