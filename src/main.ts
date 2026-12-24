@@ -4064,6 +4064,10 @@ function massRows(x: Extrusion): HTMLElement[] {
     linkButton('Walls from mass', make('walls')),
     linkButton('Curtain system from mass', make('curtain')),
     linkButton('Roof from mass', make('roof')),
+    ...((x.taper ?? 1) !== 1 ? [linkButton('Roof panels on its sloping faces', () => {
+      const made = store.buildFromMass(x.id, 'faces');
+      status(made ? `Made ${made} roof panels, one lying on each sloping face of the mass. One undo takes them back.` : 'The mass has no sloping faces to roof.', !made);
+    })] : []),
   ];
 }
 

@@ -1331,6 +1331,46 @@ impl Editor {
         let Some(base) = self.project.level(&mass.level_id).map(|l| l.elevation) else { return 0 };
         let (bottom, top) = (base + mass.start.min(mass.end), base + mass.start.max(mass.end));
         // The levels whose floor is inside the mass.
+        if what == "faces" {
+            // A roof panel on each sloping face of a mass that narrows or widens: a thin solid on a work plane
+            // tilted about the face's foot, drawn so that it lies on the face from foot to head.
+            let (tops, rise, n) = (mass.points_at(1.0), top - bottom, mass.points.len());
+            let material = self.project.material("roof-tile").map(|m| m.id.clone());
+            let (history, before) = (self.undo.len(), self.project.clone());
+            let mut made = 0;
+            for i in 0..n {
+                let (a, b, ta, tb) = (mass.points[i], mass.points[(i + 1) % n], tops[i], tops[(i + 1) % n]);
+                let len = a.distance(b);
+                if len < 0.05 {
+                    continue;
+                }
+                let (kx, ky) = ((b.x - a.x) / len, (b.y - a.y) / len);
+                // Each head corner: how far along the foot it is, and how far in (or out) from it on plan.
+                let flat = |t: Point| {
+                    let along = (t.x - a.x) * kx + (t.y - a.y) * ky;
+                    (along, -(t.x - a.x) * ky + (t.y - a.y) * kx)
+                };
+                let ((sa, da), (sb, db)) = (flat(ta), flat(tb));
+                if da.abs() < 0.02 || db.abs() < 0.02 || da.signum() != db.signum() {
+                    continue; // an upright face, or a twisted one, is not a roof
+                }
+                // Laid flat about its foot, a head corner is as far from the foot as the face is long up its slope.
+                let slope = da.hypot(rise) * da.signum();
+                let at = |along: f64| Point::new(a.x + kx * along - ky * slope, a.y + ky * along + kx * slope);
+                let id = self.add_extrusion(&mass.level_id, vec![a, b, at(sb), at(sa)]);
+                if let Some(x) = self.project.extrusions.iter_mut().find(|x| x.id == id) {
+                    let low = mass.start.min(mass.end);
+                    (x.start, x.end, x.tilt, x.material_id) = (low, low + 0.15, Some((rise / da.abs()).atan().to_degrees()), material.clone());
+                }
+                made += 1;
+            }
+            self.undo.truncate(history);
+            if made > 0 {
+                self.undo.push(before);
+                self.redo.clear();
+            }
+            return made;
+        }
         let levels: Vec<(String, f64, f64)> = self.project.levels.iter().filter(|l| l.elevation >= bottom - 1e-6 && l.elevation < top - 0.1).map(|l| (l.id.clone(), l.elevation, l.height)).collect();
         if levels.is_empty() || mass.points.len() < 3 {
             return 0;
@@ -3018,6 +3058,16 @@ mod tests {
         let area = |p: &[Point]| (0..p.len()).map(|i| p[i].x * p[(i + 1) % p.len()].y - p[(i + 1) % p.len()].x * p[i].y).sum::<f64>().abs() / 2.0;
         let areas: Vec<f64> = e.project.slabs.iter().map(|s| area(&s.points)).collect();
         assert!((areas[0] - 48.0).abs() < 1e-9 && areas[1] < areas[0] && areas[2] < areas[1], "{areas:?}");
+        // Its four sloping faces each take a roof panel, whose head lies along the mass's top edge.
+        assert_eq!(e.build_from_mass(&sel, "faces"), 4);
+        let mass = e.project.extrusions.iter().find(|x| x.id == id).unwrap().clone();
+        let tops = mass.points_at(1.0);
+        for (i, panel) in e.project.extrusions.iter().filter(|x| x.tilt.is_some()).enumerate() {
+            let head = panel.tilt_point([panel.points[3].x, 0.0, panel.points[3].y]);
+            assert!((head[0] - tops[i].x).abs() < 1e-6 && (head[2] - tops[i].y).abs() < 1e-6 && (head[1] - rise).abs() < 1e-6, "panel {i}: {head:?} against {:?}", tops[i]);
+        }
+        e.undo();
+        assert_eq!(e.project.extrusions.len(), 1, "the panels are one step to undo");
         // A third of the way up it is five sixths the size each way.
         assert!((areas[1] - 48.0 * (5.0_f64 / 6.0).powi(2)).abs() < 1e-6, "{areas:?}");
         // A void through the ground floor makes a hole in it.

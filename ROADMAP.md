@@ -74,7 +74,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | In-place extrusion (solid and void) | done | boundary, start and end, material; a blend to a smaller or larger top, in 3D and the IFC export; a void cuts the walls and slabs it passes, in 3D and IFC; a rectangle swept along a model line through its corners (3D and the render only); a solid's work plane can be tilted about the first edge of its outline, in 3D and the IFC export (voids and masses stay level) |
 | Column (architectural) | done | rectangular |
 | Roof by footprint | done | flat; hip on any outline with hips, valleys and ridges; gable ends chosen edge by edge on any outline; overhang; in 3D and the IFC export |
-| Roof by extrusion, by face; fascia, gutter, soffit | partial | a section pushed along a rectangle (shed, butterfly, barrel vault, or your own points); fascia boards, gutters and a soffit under the overhang (3D only); a flat roof from the top of a mass; no roof on a sloping face |
+| Roof by extrusion, by face; fascia, gutter, soffit | done | a section pushed along a rectangle (shed, butterfly, barrel vault, or your own points); fascia boards, gutters and a soffit under the overhang (3D only); a flat roof from the top of a mass; roof panels laid on the sloping faces of a mass that narrows or widens, each a thin solid on its own tilted plane (they meet at the hips without being trimmed to each other) |
 | Ceiling | done | boundary and height |
 | Floor | done | boundary by corners or rectangle, layered types; no slope or openings |
 | Sketch aids: rectangle, polygon, circle | done | for floors, roofs, ceilings, rooms and extrusions: corner by corner with straight edges or arcs through a point, a rectangle, a regular polygon or a circle (arcs and circles are kept as short straight edges) |
@@ -187,7 +187,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 
 | Feature | Status | Notes |
 |---|---|---|
-| Conceptual mass, mass floors, model by face | partial | an extrusion as a mass, with its mass floors and gross floor area; floors, walls, a curtain system and a flat roof made from the mass on the levels it passes; a mass may narrow or widen toward its top, each level taking the outline and area it has at that height; no masses with curved or freely shaped faces |
+| Conceptual mass, mass floors, model by face | partial | an extrusion as a mass, with its mass floors and gross floor area; floors, walls, a curtain system and a flat roof made from the mass on the levels it passes; a mass may narrow or widen toward its top, each level taking the outline and area it has at that height; roof panels on its sloping faces; curved sides come from arcs in its outline, as short flat faces; no doubly curved or freely shaped faces |
 | Toposolid / toposurface, building pad, property line | done | toposurface from points with heights (plan with contour lines, 3D, IFC), building pad that cuts the ground in 3D and in the IFC export, subregions of the ground with their own surface (a road or paving) in plan and 3D, grading the ground inside a subregion to a height, property line |
 | Site and parking components | done | tree, car, parking space, bench, lamp post, bollard and cycle stand families, beside the toposurface, building pad and property line tools |
 
