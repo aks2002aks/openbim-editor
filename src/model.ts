@@ -124,6 +124,8 @@ export interface Slab {
   /** Floors only: the id of a floor type in the project. */
   type?: string;
   materialId?: string;
+  /** A floor that carries load as part of the structure. */
+  structural?: boolean;
 }
 
 /** A rectangular column, centred on a point. */
@@ -451,7 +453,9 @@ export interface Tag {
   x: number;
   y: number;
   /** What it reads: 'type', 'material' or 'area'; otherwise the element's name. */
-  show?: 'type' | 'material' | 'area';
+  show?: 'type' | 'material' | 'area' | `param:${string}`;
+  /** Its outline: 'round' or 'hex'; a box otherwise. */
+  shape?: string;
 }
 
 /** A placed component: a piece of furniture, casework or a fixture, from a family. */

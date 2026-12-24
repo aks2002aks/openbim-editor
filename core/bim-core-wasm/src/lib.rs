@@ -698,6 +698,13 @@ impl Scene {
     }
 }
 
+/// A level's plan as a text DXF drawing, in millimetres.
+#[wasm_bindgen(js_name = planDxf)]
+pub fn plan_dxf(project_json: &str, level: &str) -> Result<String, JsError> {
+    let project = bim_core::parse::parse_project(project_json).map_err(|e| JsError::new(&e))?;
+    Ok(bim_core::dxf_out::plan_dxf(&project, level))
+}
+
 /// Whether two solids, each as its triangles' corners, run into each other by more than `clear` metres.
 #[wasm_bindgen(js_name = solidsClash)]
 pub fn solids_clash(a: &[f32], b: &[f32], clear: f64) -> bool {

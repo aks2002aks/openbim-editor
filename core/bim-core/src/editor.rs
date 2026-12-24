@@ -395,7 +395,7 @@ impl Editor {
             overhang: None,
             profile: None,
             fascia: None,
-            gutter: None, soffit: None,
+            gutter: None, soffit: None, structural: None,
             shape: None,
             height,
             type_id: ty.map(|t| t.id),
@@ -707,7 +707,7 @@ impl Editor {
     pub fn add_tag(&mut self, level: &str, target: Sel, at: Point) -> String {
         let id = self.new_id("tag");
         self.checkpoint();
-        self.project.tags.push(Tag { id: id.clone(), level_id: level.into(), target, x: at.x, y: at.y, show: None });
+        self.project.tags.push(Tag { id: id.clone(), level_id: level.into(), target, x: at.x, y: at.y, show: None, shape: None });
         id
     }
 
@@ -1827,6 +1827,8 @@ impl Editor {
         let clips: Vec<(Kind, String, String, Vec<Opening>)> =
             self.clipboard.iter().map(|c| (c.kind, c.id.clone(), c.json.clone(), c.openings.clone())).collect();
         let mut made = vec![];
+        // What each copied element became, to copy the groups they were in.
+        let mut became: Vec<(String, String)> = vec![];
         for (kind, old_id, json, openings) in clips {
             let id = self.new_id(kind.word());
             if self.project.list_mut(kind).push(&json, id.clone(), Some(level)).is_err() {
@@ -1838,7 +1840,22 @@ impl Editor {
                 o.wall_id = id.clone();
                 self.project.openings.push(o);
             }
+            became.push((old_id, id.clone()));
             made.push(Sel::new(kind, id));
+        }
+        // Elements copied out of one group together are a group again.
+        let copies: Vec<crate::model::Group> = self
+            .project
+            .groups
+            .iter()
+            .filter_map(|g| {
+                let members: Vec<String> = became.iter().filter(|(old, _)| g.members.contains(old)).map(|(_, new)| new.clone()).collect();
+                (members.len() >= 2).then(|| crate::model::Group { id: String::new(), name: format!("{} copy", g.name), members })
+            })
+            .collect();
+        for mut group in copies {
+            group.id = self.new_id("group");
+            self.project.groups.push(group);
         }
         made
     }
@@ -2728,5 +2745,20 @@ mod tests {
         let saved = serde_json::to_string(&e.project).unwrap();
         assert_eq!(crate::parse::parse_project(&saved).unwrap().plan_views, e.project.plan_views);
         assert!(e.put_plan_views(r#"[{"id":"v","name":" ","levelId":"x","kind":"floor"}]"#).is_err());
+    }
+
+    #[test]
+    fn a_group_copied_and_pasted_is_a_group_again() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let walls: Vec<Sel> = (0..3).map(|i| Sel::new(Kind::Wall, &e.add_wall(&level, Point::new(0.0, f64::from(i)), Point::new(4.0, f64::from(i)), None))).collect();
+        e.group(&walls[..2], "Core").unwrap();
+        e.copy(&walls, &level);
+        let made = e.paste(&level);
+        assert_eq!(made.len(), 3);
+        // The two that were grouped are a new group; the third is on its own.
+        assert_eq!(e.project.groups.len(), 2);
+        let copy = &e.project.groups[1];
+        assert!(copy.name == "Core copy" && copy.members == vec![made[0].id.clone(), made[1].id.clone()]);
     }
 }

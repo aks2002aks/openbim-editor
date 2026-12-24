@@ -1816,7 +1816,7 @@ export class PlanView {
   }
 
   /** A tag: a boxed name with a leader to the element it names. Sized by the rule the core picks it by. */
-  private tag(tag: { x: number; y: number; label: string; tx: number; ty: number }, lit: boolean): void {
+  private tag(tag: { x: number; y: number; label: string; tx: number; ty: number; shape?: string }, lit: boolean): void {
     const { ctx } = this;
     const w = tag.label.length * 6.2 + 12;
     const h = 18;
@@ -1836,8 +1836,25 @@ export class PlanView {
       ctx.fill();
     }
     ctx.fillStyle = css('--plan-bg');
-    ctx.fillRect(sx - w / 2, sy - h / 2, w, h);
-    ctx.strokeRect(sx - w / 2, sy - h / 2, w, h);
+    // Its outline: a box, a box with round ends, or one with pointed ends.
+    ctx.beginPath();
+    if (tag.shape === 'round') {
+      ctx.moveTo(sx - w / 2 + h / 2, sy - h / 2);
+      ctx.lineTo(sx + w / 2 - h / 2, sy - h / 2);
+      ctx.arc(sx + w / 2 - h / 2, sy, h / 2, -Math.PI / 2, Math.PI / 2);
+      ctx.lineTo(sx - w / 2 + h / 2, sy + h / 2);
+      ctx.arc(sx - w / 2 + h / 2, sy, h / 2, Math.PI / 2, (3 * Math.PI) / 2);
+    } else if (tag.shape === 'hex') {
+      ctx.moveTo(sx - w / 2 - 5, sy);
+      ctx.lineTo(sx - w / 2 + 3, sy - h / 2);
+      ctx.lineTo(sx + w / 2 - 3, sy - h / 2);
+      ctx.lineTo(sx + w / 2 + 5, sy);
+      ctx.lineTo(sx + w / 2 - 3, sy + h / 2);
+      ctx.lineTo(sx - w / 2 + 3, sy + h / 2);
+    } else ctx.rect(sx - w / 2, sy - h / 2, w, h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
     ctx.fillStyle = colour;
     ctx.font = '11px system-ui, sans-serif';
     ctx.textAlign = 'center';

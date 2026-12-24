@@ -328,6 +328,11 @@ export function newProject(level_id: string): string;
 export function parseProject(json: string): string;
 
 /**
+ * A level's plan as a text DXF drawing, in millimetres.
+ */
+export function planDxf(project_json: string, level: string): string;
+
+/**
  * The line work of a text DXF drawing, for an underlay: the number of drawing entities read, then four
  * numbers a segment (x1, y1, x2, y2) in metres with y down the screen.
  */
@@ -499,6 +504,7 @@ export interface InitOutput {
     readonly library: (a: number) => void;
     readonly newProject: (a: number, b: number, c: number) => void;
     readonly parseProject: (a: number, b: number, c: number) => void;
+    readonly planDxf: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly readDxf: (a: number, b: number, c: number) => void;
     readonly readPoints: (a: number, b: number, c: number, d: number) => void;
     readonly regularPolygon: (a: number, b: number, c: number, d: number, e: number, f: number) => void;

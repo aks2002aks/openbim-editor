@@ -7,6 +7,7 @@
 
 pub mod clash;
 pub mod dxf;
+pub mod dxf_out;
 pub mod editor;
 pub mod geometry;
 pub mod ifc;

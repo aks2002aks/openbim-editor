@@ -218,6 +218,9 @@ pub struct Slab {
     pub kind: String,
     pub points: Vec<Point>,
     pub thickness: f64,
+    /// A floor that carries load as part of the structure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structural: Option<bool>,
     /// Roofs only: slope in degrees; 0 is a flat roof.
     #[serde(default)]
     pub pitch: f64,
@@ -413,9 +416,13 @@ pub struct Tag {
     pub target: Sel,
     pub x: f64,
     pub y: f64,
-    /// What it reads: "type", "material" or "area"; otherwise the element's name.
+    /// What it reads: "type", "material", "area", or "param:" and a project parameter's id (a keynote,
+    /// a mark or any value of your own); otherwise the element's name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show: Option<String>,
+    /// Its outline: "round" or "hex"; a box otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]

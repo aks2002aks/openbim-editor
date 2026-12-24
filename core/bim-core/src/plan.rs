@@ -50,7 +50,8 @@ pub enum Draw {
     Dimension { id: String, ax: f64, ay: f64, bx: f64, by: f64, px: f64, py: f64, qx: f64, qy: f64, millimetres: f64, kind: String, text: String, radius: f64, start: f64, sweep: f64 },
     Text { id: String, x: f64, y: f64, text: String, size: f64, leader: Option<Point>, bold: bool, italic: bool, font: String },
     /// A tag: where it is, what it says, and the point its leader goes to.
-    Tag { id: String, x: f64, y: f64, label: String, tx: f64, ty: f64 },
+    /// `shape` is its outline: "round", "hex" or a box.
+    Tag { id: String, x: f64, y: f64, label: String, tx: f64, ty: f64, shape: String },
 }
 
 /// Where a door or window would sit in a wall, with what is needed to preview it.
@@ -278,9 +279,21 @@ impl Project {
                     Some("type") => self.type_name(&tag.target).unwrap_or(name),
                     Some("material") => self.element_material(&tag.target).map_or(name, |m| m.name.clone()),
                     Some("area") => self.list(tag.target.kind).json(&tag.target.id).and_then(|j| serde_json::from_str::<AreaOf>(&j).ok()).map_or(name, |a| format!("{:.1} m²", polygon_area(&a.points))),
+                    // A value of the project's own: a keynote, a mark, a fire rating.
+                    Some(show) if show.starts_with("param:") => self
+                        .values
+                        .get(&tag.target.id)
+                        .and_then(|v| v.get(&show[6..]))
+                        .map(|v| match v {
+                            serde_json::Value::String(s) => s.clone(),
+                            serde_json::Value::Bool(b) => if *b { "Yes" } else { "No" }.to_string(),
+                            other => other.to_string(),
+                        })
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(name),
                     _ => name,
                 };
-                out.push(Draw::Tag { id: tag.id.clone(), x: tag.x, y: tag.y, label, tx: at.x, ty: at.y });
+                out.push(Draw::Tag { id: tag.id.clone(), x: tag.x, y: tag.y, label, tx: at.x, ty: at.y, shape: tag.shape.clone().unwrap_or_default() });
             }
         }
         out.extend(self.details.iter().filter(|d| here(&d.level_id) && d.shape != "mask").map(detail));
@@ -670,5 +683,20 @@ mod tests {
         .unwrap();
         let styles: Vec<String> = p.plan("l").into_iter().filter_map(|d| if let Draw::Detail { style, .. } = d { Some(style) } else { None }).collect();
         assert_eq!(styles, ["slope", "break"]);
+    }
+
+    #[test]
+    fn a_tag_reads_a_project_parameter_as_a_keynote() {
+        let p = crate::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"w","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.2,"height":3}],
+            "parameters":[{"id":"key","name":"Keynote","category":"all","kind":"text"}],
+            "values":{"w":{"key":"04 21 00.A1"}},
+            "tags":[{"id":"t1","levelId":"l","target":{"kind":"wall","id":"w"},"x":2,"y":1,"show":"param:key","shape":"hex"},
+            {"id":"t2","levelId":"l","target":{"kind":"wall","id":"w"},"x":2,"y":2,"show":"param:none"}]}"#,
+        )
+        .unwrap();
+        let tags: Vec<(String, String)> = p.plan("l").into_iter().filter_map(|d| if let Draw::Tag { label, shape, .. } = d { Some((label, shape)) } else { None }).collect();
+        assert_eq!(tags, [("04 21 00.A1".to_string(), "hex".to_string()), ("Wall 1".to_string(), String::new())]);
     }
 }

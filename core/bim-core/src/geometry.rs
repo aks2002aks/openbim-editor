@@ -833,7 +833,7 @@ mod tests {
         assert!((min + 0.5).abs() < 1e-9 && (max - 4.5).abs() < 1e-9);
         let slab = |overhang| crate::model::Slab {
             id: "r".into(), level_id: "l".into(), kind: "roof".into(), points: rect(4.0, 3.0), thickness: 0.2, pitch: 45.0,
-            overhang, profile: None, fascia: None, gutter: None, soffit: None, shape: None, height: None, type_id: None, material_id: None,
+            overhang, profile: None, fascia: None, gutter: None, soffit: None, structural: None, shape: None, height: None, type_id: None, material_id: None,
         };
         let top = |t: &[f64]| t.chunks(3).map(|v| v[1]).fold(f64::MIN, f64::max);
         let low = |t: &[f64]| t.chunks(3).map(|v| v[1]).fold(f64::MAX, f64::min);
@@ -894,7 +894,7 @@ mod tests {
     fn a_roof_by_extrusion_pushes_a_section_along_a_rectangle() {
         let slab = |shape: &str, profile: Option<Vec<Point>>| crate::model::Slab {
             id: "r".into(), level_id: "l".into(), kind: "roof".into(), points: rect(6.0, 4.0), thickness: 0.2, pitch: 45.0,
-            overhang: None, profile, fascia: None, gutter: None, soffit: None, shape: Some(shape.into()), height: None, type_id: None, material_id: None,
+            overhang: None, profile, fascia: None, gutter: None, soffit: None, structural: None, shape: Some(shape.into()), height: None, type_id: None, material_id: None,
         };
         let top = |t: &[f64]| t.chunks(3).map(|v| v[1]).fold(f64::MIN, f64::max);
         // A shed climbs the whole 4 m width at 45 degrees; a barrel and a butterfly rise half of that.

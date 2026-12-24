@@ -111,7 +111,7 @@ export type PlanItem =
   | { t: 'grid'; id: string; ax: number; ay: number; bx: number; by: number; label: string }
   | { t: 'dimension'; id: string; ax: number; ay: number; bx: number; by: number; px: number; py: number; qx: number; qy: number; millimetres: number; kind: 'aligned' | 'linear' | 'radial' | 'diameter' | 'angular' | 'spot' | 'coord'; text: string; radius: number; start: number; sweep: number }
   | { t: 'text'; id: string; x: number; y: number; text: string; size: number; leader: Point | null; bold: boolean; italic: boolean; font: string }
-  | { t: 'tag'; id: string; x: number; y: number; label: string; tx: number; ty: number };
+  | { t: 'tag'; id: string; x: number; y: number; label: string; tx: number; ty: number; shape: string };
 
 /** Where a door or window would sit in a wall, with what is needed to preview it. */
 export interface Host {
@@ -169,6 +169,11 @@ export function componentParts(family: string, width: number, depth: number, hei
     parts.push({ x: flat[i], y: flat[i + 1], z: flat[i + 2], sx: flat[i + 3], sy: flat[i + 4], sz: flat[i + 5] });
   }
   return parts;
+}
+
+/** A level's plan as a text DXF drawing, in millimetres. */
+export function planDxf(project: Project, levelId: string): string {
+  return wasm.planDxf(JSON.stringify(project), levelId);
 }
 
 /** Whether two solids, each as its triangles' corners, run into each other by more than `clear` metres. */

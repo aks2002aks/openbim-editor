@@ -82,7 +82,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Stair | partial | straight, straight with a landing, L (quarter turn), U (half turn) and spiral round a post, turning left or right; no winders or sketched stairs, and no handrail on a spiral |
 | Railing | partial | straight runs with posts, mid and top rail; handrails on a stair's flights and round its landings; not sketched along a path of their own on stairs |
 | Ramp | partial | straight, solid; no landings |
-| Model text, model line, model group | partial | model lines in plan and 3D; model groups: elements grouped on the Modify tab are picked and moved as one, Alt-click picking one alone; no model text, and a group cannot be copied as a group or saved to a file |
+| Model text, model line, model group | partial | model lines in plan and 3D; model groups: elements grouped on the Modify tab are picked and moved as one, Alt-click picking one alone, and a group copied and pasted is a group again; no model text, and a group cannot be saved to a file |
 | Room, room separator, room tag | done | click inside walls to place a room at their faces, and it follows those walls when they move; room separation lines; sketch as an alternative; name, department, area, tags |
 | Area and area boundary, colour-fill legends | partial | colour fill by name, department or area band, with a legend; an Area plan kind; rooms serve as areas, no separate area boundaries |
 | Openings: by face, shaft, wall, vertical, dormer | partial | shaft openings through floors, ceilings and flat roofs; empty wall openings (door height or with a sill); no face or dormer openings |
@@ -94,7 +94,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 |---|---|---|
 | Structural column | partial | same element as the architectural column; can be turned to any angle |
 | Beam | partial | rectangular section hung from the top of the level; beam systems; braces; trusses (two chords and diagonals) from a line |
-| Structural wall and floor | partial | structural usage on walls; floors are the architectural ones |
+| Structural wall and floor | partial | structural usage on walls; a floor can be marked structural, shown in its schedule; the mark is not in the IFC export |
 | Foundation: isolated | partial | pad footings, strip foundations under walls and slab foundations (the pad element, exported as a base slab) |
 | Rebar, area and path reinforcement, fabric | partial | main bars and links on columns, beams and wall foundations, drawn in 3D; mesh reinforcement on floors and slab foundations; a schedule with steel weight; no path reinforcement, slab mesh is not drawn |
 | Analytical model, loads, boundary conditions | partial | line loads on beams and axial loads on columns; each beam checked as a simply supported span (moment, shear, deflection against span/250); no frame analysis or supports |
@@ -126,7 +126,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Export glTF | done | |
 | Export `.rvt` | blocked | no open tool writes a file Revit opens; Autodesk's cloud Revit engine is the one real route |
 | Link or import IFC | partial | an `.ifc` shown as a read-only reference (read in Rust by the `ifc-lite` crates), or imported as an editable project: straight walls with a wall type for each kind, flat slabs with their holes as shafts, hip and gable roofs, doors, windows, columns, straight stairs and beams are measured from their shapes, with levels from where the walls stand and each element's IFC name kept as a parameter; curved walls, turning stairs and everything else are counted and left out; materials and layers are not carried over |
-| Link or import CAD (DWG, DXF, DGN), SKP, 3DM, OBJ, STEP | partial | text DXF line work (lines, polylines, circles, arcs) as a plan underlay; no blocks, text or hatches; DWG and DGN are proprietary formats |
+| Link or import CAD (DWG, DXF, DGN), SKP, 3DM, OBJ, STEP | partial | text DXF line work (lines, polylines, circles, arcs) as a plan underlay; a level's plan exported as DXF on a layer for each kind of element; no blocks, text or hatches on import; DWG and DGN are proprietary formats |
 | Import PDF and images as underlays | done | a picture (PNG, JPEG, SVG) or a page of a PDF under the plan at a set width; PDF pages are drawn by the Rust `hayro` crate in its own WebAssembly module, fetched when first used; not saved with the project |
 | Point clouds | partial | a scan as a text file of points (.xyz, .pts, .txt, .csv or text .ply, read in Rust) is shown in 3D in its own colours or by height, with a slice a metre up under the plan; thinned evenly above 1.5 million points; no binary formats (.e57, .las, .rcp), no snapping to points, not saved with the project |
 | Load family, load as group | partial | load and save family files (.family.json); groups are made in the project, not loaded from files |
@@ -139,8 +139,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Linear, angular, radial, diameter, arc-length dimensions | partial | linear (across or down), angular, radial and diameter, between picked points; no arc length; not tied to elements |
 | Spot elevation, spot coordinate, spot slope | partial | spot elevation (the level's height, plus the ground's over a toposurface) and spot coordinate; no slopes |
 | Text | done | several lines, bold and italic, plain, serif or fixed-width lettering, with an optional leader arrow |
-| Tag by category | partial | reads the element's name, type or family, material or area; no tag families |
-| Tag all, room tag, area tag, material tag, keynotes | partial | Tag all not tagged (doors, windows, rooms, columns, components); material and area tags; no keynotes |
+| Tag by category | partial | reads the element's name, type or family, material, area or any project parameter, in a box, round or pointed outline; no tag families of your own |
+| Tag all, room tag, area tag, material tag, keynotes | partial | Tag all not tagged (doors, windows, rooms, columns, components); material and area tags; keynotes as a project parameter that a tag reads; no keynote table file |
 | Detail line, region (filled, masking), detail component, insulation | partial | detail lines, filled and masking regions, and batt insulation on plans; detail components for a steel I section, a timber section and a masonry unit; no detail components of your own |
 | Symbols, revision cloud | partial | revision clouds and a revision table on sheets; a north arrow; drafting symbols on plans (break line, centre line, level mark, slope arrow, arrow); no symbols of your own |
 

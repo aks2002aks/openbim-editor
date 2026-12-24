@@ -50,7 +50,7 @@ import { MarkTool, paintMarks, ViewMarks } from './marks';
 import { changeLocks, fetchLocks, heldByOther, Locks } from './share';
 import { currentUnit, feetInches, fromUnit, lengthText, lengthWithUnit, parseFeetInches, parseLength, setUnit, toUnit, Unit, UNIT_NAMES, unitLabel, unitStep } from './units';
 import { beamSystem, modifyTool, PlanView, Tool, topoTool } from './plan';
-import { buildSchedule, coreVersion, scheduleCsv, SCHEDULES, toIfc } from './core';
+import { buildSchedule, coreVersion, planDxf, scheduleCsv, SCHEDULES, toIfc } from './core';
 import { View3D, ViewName, VisualStyle } from './view3d';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -1668,6 +1668,11 @@ function hasModel(): boolean {
   return false;
 }
 
+$('export-dxf').addEventListener('click', () => {
+  if (!hasModel()) return;
+  download(planDxf(store.project, store.activeLevelId), 'dxf', 'application/dxf');
+  status(`Exported the plan of ${store.activeLevel.name} as DXF, in millimetres, on a layer for each kind of element.`);
+});
 $('export-ifc').addEventListener('click', () => {
   if (!hasModel()) return;
   // With a phase shown, the export is the building as it stands at that phase: what is not yet built or
@@ -2713,13 +2718,20 @@ function textProps(t: TextNote): HTMLElement[] {
 
 function tagProps(t: Tag): HTMLElement[] {
   return [
-    selectField('Reads', [['', 'Name'], ['type', 'Type or family'], ['material', 'Material'], ['area', 'Area']], t.show ?? '', (v) =>
+    selectField('Outline', [['', 'Box'], ['round', 'Round ends'], ['hex', 'Pointed ends']], t.shape ?? '', (v) =>
+      editor('tag', t.id)((x) => {
+        if (v) x.shape = v;
+        else delete x.shape;
+      }),
+    ),
+    // A project parameter can be read too: a keynote, a mark, a fire rating.
+    selectField('Reads', [['', 'Name'], ['type', 'Type or family'], ['material', 'Material'], ['area', 'Area'], ...(store.project.parameters ?? []).map((q) => [`param:${q.id}`, `Parameter: ${q.name}`] as [string, string])], t.show ?? '', (v) =>
       editor('tag', t.id)((x) => {
         if (v) x.show = v as Tag['show'];
         else delete x.show;
       }),
     ),
-    note(`Tags ${store.label(t.target) ?? 'an element that is gone'} and follows it. Where the element has no type, material or area, it reads its name. Drag the tag to move it.`),
+    note(`Tags ${store.label(t.target) ?? 'an element that is gone'} and follows it. Where the element has no type, material, area or value for the parameter, it reads its name. For keynotes, add a project parameter called Keynote and have the tag read it. Drag the tag to move it.`),
     deleteButton('Delete tag'),
   ];
 }
@@ -2964,6 +2976,7 @@ function renderProps(): void {
       // A slab's reinforcement is a mesh: bars both ways at one spacing.
       const mesh = data.rebar;
       extra.push(
+        checkField('Structural', (item as { structural?: boolean }).structural ?? false, (v) => store.change(sel, (s) => (v ? ((s as Slab).structural = true) : delete (s as Slab).structural))),
         checkField('Reinforced (mesh)', !!mesh, (v) => set('rebar', v ? { bars: 1, diameter: 10, links: 200 } : null)),
         ...(mesh
           ? [

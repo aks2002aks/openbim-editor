@@ -400,7 +400,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
             }
         }
         _ => {
-            columns = vec!["Name", "Level", "Kind", "Area (m²)", "Thickness (mm)", "Volume (m³)"];
+            columns = vec!["Name", "Level", "Kind", "Area (m²)", "Thickness (mm)", "Volume (m³)", "Structural"];
             summed = vec![3, 5];
             for s in &p.slabs {
                 let area = polygon_area(&s.points);
@@ -421,6 +421,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                     mm(s.thickness).into(),
                     // A pitched roof is drawn as surfaces only, so it has a plan area but no volume here.
                     round(if pitched { 0.0 } else { area * s.thickness }, 3).into(),
+                    if s.structural == Some(true) { "Yes" } else { "" }.into(),
                 ]);
             }
         }
