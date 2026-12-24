@@ -79,6 +79,11 @@ export class View3D {
   private floorMaterial = new THREE.MeshStandardMaterial({ color: 0x8d949e, roughness: 0.95 });
   private ceilingMaterial = new THREE.MeshStandardMaterial({ color: 0xe9e6df, roughness: 1 });
   private structureMaterial = new THREE.MeshStandardMaterial({ color: 0xb9bdc4, roughness: 0.85 });
+  private sun = new THREE.DirectionalLight(0xffffff, 1.5);
+  /** Catches the model's shadow; invisible but for the shadow on it. */
+  private ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.28 }));
+  private shadows = false;
+  private box: THREE.Box3 | null = null;
   private mullionMaterial = new THREE.MeshStandardMaterial({ color: 0x4d5560, roughness: 0.5, metalness: 0.4 });
   /** Ducts and pipes. */
   private serviceMaterial = new THREE.MeshStandardMaterial({ color: 0x6f9cc4, roughness: 0.6, metalness: 0.2 });
@@ -116,9 +121,14 @@ export class View3D {
     this.controls.enableDamping = true;
     this.controls.target.set(0, 1.5, 0);
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f98, 1.1));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.5);
-    sun.position.set(20, 40, 15);
-    this.scene.add(sun);
+    this.sun.position.set(20, 40, 15);
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.bias = -0.0005;
+    this.ground.rotation.x = -Math.PI / 2;
+    this.ground.position.y = -0.002;
+    this.ground.receiveShadow = true;
+    this.ground.visible = false;
+    this.scene.add(this.sun, this.sun.target, this.ground);
     const grid = new THREE.GridHelper(60, 60, 0xaab3bf, 0xd5dae1);
     grid.position.y = -0.001;
     this.scene.add(grid, this.group);
@@ -193,6 +203,7 @@ export class View3D {
       geometry.setAttribute('position', new THREE.BufferAttribute(positions.slice(item.start * 3, (item.start + item.count) * 3), 3));
       geometry.computeVertexNormals();
       const mesh = new THREE.Mesh(geometry, material);
+      mesh.castShadow = mesh.receiveShadow = true;
       mesh.userData.sel = { kind: item.kind, id: item.id };
       mesh.userData.levelId = item.levelId;
       this.group.add(mesh);
@@ -217,6 +228,55 @@ export class View3D {
       mesh.add(new THREE.LineSegments(edges, lit ? this.edgeLitMaterial : this.edgeMaterial));
       if (this.style === 'hidden' && !lit) mesh.material = this.paperMaterial;
     }
+  }
+
+  /** The box that holds the model, for sizing a section box. Null while there is nothing to hold. */
+  modelBounds(): THREE.Box3 | null {
+    if (this.dirty) this.rebuild();
+    const box = new THREE.Box3().setFromObject(this.group);
+    if (this.reference) box.expandByObject(this.reference);
+    return box.isEmpty() ? null : box;
+  }
+
+  /** Show only what is inside a box, or with null the whole model. */
+  setSectionBox(box: THREE.Box3 | null): void {
+    this.box = box;
+    this.cut();
+  }
+
+  /**
+   * Turn sun shadows on or off, for the sun at an hour of the day (6 to 18).
+   * The sun rises in the east (plan right), is highest at noon in the south (plan down) and sets in the west.
+   */
+  setSun(on: boolean, hour = 15): void {
+    this.shadows = on;
+    this.renderer.shadowMap.enabled = on;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.sun.castShadow = on;
+    this.ground.visible = on;
+    const bounds = this.modelBounds() ?? new THREE.Box3(new THREE.Vector3(-5, 0, -5), new THREE.Vector3(5, 3, 5));
+    const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+    const day = Math.min(Math.max((hour - 6) / 12, 0.02), 0.98) * Math.PI;
+    // East to west across the south, at most 60 degrees up.
+    const altitude = Math.sin(day) * (Math.PI / 3);
+    const direction = new THREE.Vector3(Math.cos(day) * Math.cos(altitude), Math.sin(altitude), Math.sin(day) * Math.cos(altitude) * 0.6 + 0.15).normalize();
+    const reach = Math.max(sphere.radius, 3) * 1.6;
+    this.sun.target.position.copy(sphere.center);
+    this.sun.position.copy(sphere.center).addScaledVector(direction, reach * 2);
+    const cam = this.sun.shadow.camera;
+    cam.left = cam.bottom = -reach;
+    cam.right = cam.top = reach;
+    cam.near = 0.1;
+    cam.far = reach * 4;
+    cam.updateProjectionMatrix();
+    this.ground.position.set(sphere.center.x, bounds.min.y - 0.002, sphere.center.z);
+    this.ground.scale.setScalar(reach * 4);
+    // Materials are compiled for the shadow setting they first render with.
+    this.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+      if (m) m.needsUpdate = true;
+    });
+    this.dirty = true;
   }
 
   setStyle(style: VisualStyle): void {
@@ -254,15 +314,25 @@ export class View3D {
   /** Cut the model along the section line in a section view; show it whole in any other. */
   private cut(): void {
     const s = this.sectionLine();
+    // A section box keeps what is inside six planes.
+    const box: THREE.Plane[] = [];
+    if (this.box && !this.exporting) {
+      const { min, max } = this.box;
+      box.push(
+        new THREE.Plane(new THREE.Vector3(1, 0, 0), -min.x), new THREE.Plane(new THREE.Vector3(-1, 0, 0), max.x),
+        new THREE.Plane(new THREE.Vector3(0, 1, 0), -min.y), new THREE.Plane(new THREE.Vector3(0, -1, 0), max.y),
+        new THREE.Plane(new THREE.Vector3(0, 0, 1), -min.z), new THREE.Plane(new THREE.Vector3(0, 0, -1), max.z),
+      );
+    }
     if (!s || this.exporting) {
-      this.renderer.clippingPlanes = [];
+      this.renderer.clippingPlanes = box;
       return;
     }
     const len = Math.hypot(s.bx - s.ax, s.by - s.ay) || 1;
     const normal = new THREE.Vector3((s.by - s.ay) / len, 0, -(s.bx - s.ax) / len);
     const onLine = new THREE.Vector3(s.ax, 0, s.ay);
     // Keep what is beyond the line, the way the view looks.
-    this.renderer.clippingPlanes = [new THREE.Plane(normal, -normal.dot(onLine))];
+    this.renderer.clippingPlanes = [new THREE.Plane(normal, -normal.dot(onLine)), ...box];
   }
 
   /** Size the flat camera's box to the canvas. */

@@ -10,7 +10,7 @@ import { OpeningKind, Part, Point, Selection, SlabKind, Store } from './model';
 import { planCategory, selectionCategory, ViewSettings } from './visibility';
 
 /** Tools that draw from one point to another. */
-type LineTool = 'wall' | 'curtain' | 'stair' | 'grid' | 'dimension' | 'railing' | 'ramp' | 'beam' | 'duct' | 'pipe' | 'section';
+type LineTool = 'measure' | 'wall' | 'curtain' | 'stair' | 'grid' | 'dimension' | 'railing' | 'ramp' | 'beam' | 'duct' | 'pipe' | 'section';
 /** Tools that act on walls already drawn. */
 type WallTool = 'split' | 'trim' | 'align';
 /** Tools that draw a closed boundary. */
@@ -20,7 +20,7 @@ export type Tool =
   | 'column' | 'footing' | 'text' | 'tag' | 'component' | 'paint';
 
 const isLine = (tool: Tool): tool is LineTool =>
-  ['wall', 'curtain', 'stair', 'grid', 'dimension', 'railing', 'ramp', 'beam', 'duct', 'pipe', 'section'].includes(tool);
+  ['measure', 'wall', 'curtain', 'stair', 'grid', 'dimension', 'railing', 'ramp', 'beam', 'duct', 'pipe', 'section'].includes(tool);
 const isWallTool = (tool: Tool): tool is WallTool => tool === 'split' || tool === 'trim' || tool === 'align';
 const isOpening = (tool: Tool): tool is OpeningKind => tool === 'door' || tool === 'window';
 const isArea = (tool: Tool): tool is AreaTool =>
@@ -77,6 +77,8 @@ export class PlanView {
   private patterns = new Map<string, CanvasPattern | null>();
   /** Called with something the user should be told, such as why a tool did nothing. */
   onMessage: (text: string, isError?: boolean) => void = () => {};
+  /** The last distance measured, shown until the tool changes. */
+  private measured: [Point, Point] | null = null;
   onToolChange: () => void = () => {};
   /** Called with the cursor's plan position in metres. */
   onCursor: (x: number, y: number) => void = () => {};
@@ -104,6 +106,7 @@ export class PlanView {
 
   setTool(tool: Tool): void {
     this.tool = tool;
+    this.measured = null;
     this.cancel();
     this.canvas.style.cursor = tool === 'select' ? 'default' : 'crosshair';
     this.onToolChange();
@@ -284,7 +287,14 @@ export class PlanView {
     this.typed = '';
     if (Math.hypot(end.x - s.x, end.y - s.y) < 0.01) return;
     this.start = tool === 'wall' || tool === 'curtain' || tool === 'railing' ? end : null;
-    if (tool === 'wall') this.store.addWall(s.x, s.y, end.x, end.y);
+    if (tool === 'measure') {
+      // Measuring changes nothing in the model: the line stays on screen until the next one or another tool.
+      this.measured = [s, end];
+      this.onMessage(
+        `Distance ${Math.round(Math.hypot(end.x - s.x, end.y - s.y) * 1000)} mm (across ${Math.round(Math.abs(end.x - s.x) * 1000)}, down ${Math.round(Math.abs(end.y - s.y) * 1000)}).`,
+      );
+      this.draw();
+    } else if (tool === 'wall') this.store.addWall(s.x, s.y, end.x, end.y);
     else if (tool === 'curtain') this.store.addCurtainWall(s.x, s.y, end.x, end.y);
     else if (tool === 'railing') this.store.addRailing(s.x, s.y, end.x, end.y);
     else if (tool === 'ramp') this.store.addRamp(s.x, s.y, end.x, end.y);
@@ -572,6 +582,23 @@ export class PlanView {
     ctx.filter = 'none';
 
     if (this.paper) return;
+    if (this.measured) {
+      const [a, b] = this.measured;
+      const [x1, y1] = this.toScreen(a.x, a.y);
+      const [x2, y2] = this.toScreen(b.x, b.y);
+      ctx.strokeStyle = ctx.fillStyle = css('--accent');
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = '600 12px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`${Math.round(Math.hypot(b.x - a.x, b.y - a.y) * 1000)}`, (x1 + x2) / 2, (y1 + y2) / 2 - 6);
+      ctx.textAlign = 'left';
+    }
     if (this.marquee) {
       const [x1, y1] = this.toScreen(this.marquee.from.x, this.marquee.from.y);
       const [x2, y2] = this.toScreen(this.marquee.to.x, this.marquee.to.y);

@@ -52,7 +52,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Worksets / multi-user worksharing | todo | needs a server |
 | Units and project settings | todo | millimetres only |
 | Selection: multi-select, window select | done | shift-click and a selection box; group move, copy, rotate, mirror, delete |
-| Selection filters, select all instances | todo | |
+| Selection filters, select all instances | partial | Select all instances on the level, by kind and type; no filter dialog |
 
 ## Architecture tab
 
@@ -140,7 +140,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Spot elevation, spot coordinate, spot slope | todo | |
 | Text | partial | single line; no leaders or formatting |
 | Tag by category | partial | names the element; no tag families or parameters |
-| Tag all, room tag, area tag, material tag, keynotes | todo | |
+| Tag all, room tag, area tag, material tag, keynotes | partial | Tag all not tagged (doors, windows, rooms, columns, components); no material tags or keynotes |
 | Detail line, region (filled, masking), detail component, insulation | todo | |
 | Symbols, revision cloud | todo | |
 
@@ -156,7 +156,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Callout, drafting view, legend | todo | |
 | Reflected ceiling plan, structural plan, area plan | todo | |
 | Camera and walkthrough | todo | |
-| Schedules / quantities | partial | fixed columns per category, totals, CSV export; not editable, no filter or sort |
+| Schedules / quantities | partial | fixed columns per category, totals, CSV export; sort by a column and filter rows; not editable |
 | Sheet list, note block | todo | |
 | Sheets, title blocks, print to PDF | partial | one floor-plan sheet per level at a standard scale, A4 to A1; fixed title block, one view per sheet |
 | Viewports, sheet list, revisions on sheets | todo | |
@@ -164,8 +164,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Hide in view, reveal hidden | done | until the session ends |
 | Graphic overrides per element, view templates, filters | todo | |
 | View range, crop region, scale, detail level | todo | |
-| Section box | todo | |
-| Rendering, sun and shadows | todo | |
+| Section box | done | six sliders cut into the 3D model from each side |
+| Rendering, sun and shadows | partial | sun shadows for an hour of the day; no location, date or ray-traced rendering |
 
 ## Modify tab
 
@@ -180,8 +180,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Align, offset, trim/extend to corner, split | partial | walls only; offset also on other lines; no trim to a single boundary |
 | Scale, pin | todo | |
 | Join / unjoin geometry, cut, paint, wall joins | todo | |
-| Copy / paste between levels, match type, create similar | todo | |
-| Measure | todo | |
+| Copy / paste between levels, match type, create similar | partial | copy, cut and paste to the same place on another level; Create similar; no match type |
+| Measure | done | between two points in plan |
 
 ## Massing & Site tab
 
@@ -202,7 +202,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Paint | partial | paints whole elements, not single faces |
 | Material take-off | partial | Materials schedule: volume, mass and cost of wall and floor layers |
 | Project parameters, shared parameters, project units | todo | |
-| Purge, transfer project standards, warnings review | todo | |
+| Purge, transfer project standards, warnings review | partial | Purge unused materials and types; no transfer or warnings |
 | Visual programming (Dynamo-style) | todo | |
 | Scripting API and plug-ins | todo | |
 | Issue tracking, mobile and offline field sync | todo | needs a server |

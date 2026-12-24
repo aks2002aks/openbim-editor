@@ -156,6 +156,7 @@
         <div class="group">
           <div class="tools">
             <button class="tool" data-tool="tag" title="Tag: click an element to label it with its name"><svg viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8zM7.5 8.5h.01" /></svg><span>Tag</span></button>
+            <button class="tool" id="tag-all" title="Tag all not tagged: tag every door, window, room, column and component on this level that has no tag"><svg viewBox="0 0 24 24"><path d="M3 5h8l4 4-4 4H3zM9 15h8l4 4-4 4H9z" transform="scale(.9)" /></svg><span>Tag all</span></button>
           </div>
           <div class="caption">Tag</div>
         </div>
@@ -200,6 +201,8 @@
             <button class="tool" data-modify="rotate" title="Rotate the selected element a quarter turn"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-3-6.2M20 4v5h-5" /></svg><span>Rotate</span></button>
             <button class="tool" data-modify="mirror-x" title="Mirror the selected element left to right"><svg viewBox="0 0 24 24"><path d="M12 3v18M9 7l-5 5 5 5zM15 7l5 5-5 5" /></svg><span>Mirror ↔</span></button>
             <button class="tool" data-modify="mirror-y" title="Mirror the selected element top to bottom"><svg viewBox="0 0 24 24"><path d="M3 12h18M7 9l5-5 5 5zM7 15l5 5 5-5" /></svg><span>Mirror ↕</span></button>
+            <button class="tool" data-modify="select-similar" title="Select all instances: everything on this level of the same kind and type as the selection"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" /></svg><span>Select all instances</span></button>
+            <button class="tool" data-modify="create-similar" title="Create similar: start the tool that draws another of the selected element, with its type"><svg viewBox="0 0 24 24"><path d="M4 4h9v9H4zM17 14v6M14 17h6" /></svg><span>Create similar</span></button>
             <button class="tool" data-modify="delete" title="Delete the selected element (Delete)"><svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13" /></svg><span>Delete</span></button>
           </div>
           <div class="caption">Modify</div>
@@ -218,6 +221,7 @@
         </div>
         <div class="group">
           <div class="tools">
+            <button class="tool" data-tool="measure" title="Measure: click two points to read the distance between them"><svg viewBox="0 0 24 24"><path d="M3 17L17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2" /></svg><span>Measure</span></button>
             <button class="tool" data-tool="paint" title="Paint: click elements to give them the material chosen in Properties"><svg viewBox="0 0 24 24"><path d="M4 4h12v6H4zM16 7h4v6h-8v3M12 16v5" /></svg><span>Paint</span></button>
           </div>
           <div class="caption">Geometry</div>
@@ -244,6 +248,7 @@
         </div>
         <div class="group">
           <div class="tools">
+            <button class="tool" id="purge" title="Purge unused: remove the materials and types nothing in the project uses"><svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 11l4 5M14 11l-4 5" /></svg><span>Purge unused</span></button>
             <button class="tool" id="open-materials" title="Material Browser: the project's materials and their properties"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 000 16M4 12h16" /></svg><span>Materials</span></button>
             <button class="tool" id="open-types" title="Edit Assembly: the layers of the project's wall and floor types"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 9h16M4 13h16M4 19h16" /><path d="M4 15.5h16" opacity=".5" /></svg><span>Wall &amp; floor types</span></button>
             <button class="tool" id="open-opening-types" title="Door and window types: the sizes and ways of opening the project offers"><svg viewBox="0 0 24 24"><path d="M5 21V3h9v18M14 6l5 2v11l-5 2M11 12h.5M3 21h18" /></svg><span>Door &amp; window types</span></button>
@@ -340,7 +345,17 @@
           </section>
           <div class="splitter col" id="split-views" role="separator" aria-orientation="vertical" aria-label="Resize the plan and 3D views" tabindex="0"></div>
           <section class="view" data-pane="3d">
-            <div class="canvas"><canvas id="view3d"></canvas></div>
+            <div class="canvas"><canvas id="view3d"></canvas>
+              <form class="overlay" id="section-box" hidden aria-label="Section box">
+                <strong>Section box</strong>
+                <label>Left <input type="range" data-edge="x0" min="0" max="100" value="0" /></label>
+                <label>Right <input type="range" data-edge="x1" min="0" max="100" value="100" /></label>
+                <label>Bottom <input type="range" data-edge="y0" min="0" max="100" value="0" /></label>
+                <label>Top <input type="range" data-edge="y1" min="0" max="100" value="100" /></label>
+                <label>Back <input type="range" data-edge="z0" min="0" max="100" value="0" /></label>
+                <label>Front <input type="range" data-edge="z1" min="0" max="100" value="100" /></label>
+              </form>
+            </div>
             <footer>
               <select id="view3d-view" aria-label="3D view direction" title="View direction">
                 <option value="3d">3D</option><option value="top">Top</option><option value="south">South elevation</option><option value="north">North elevation</option><option value="east">East elevation</option><option value="west">West elevation</option>
@@ -348,6 +363,9 @@
               <select id="view3d-style" aria-label="Visual style" title="Visual style">
                 <option value="shaded">Shaded</option><option value="edges">Shaded with edges</option><option value="hidden">Hidden line</option><option value="wireframe">Wireframe</option>
               </select>
+              <label title="Show only what is inside a box you size"><input type="checkbox" id="section-box-on" /> Section box</label>
+              <label title="Sun and shadows"><input type="checkbox" id="sun-on" /> Sun</label>
+              <input type="range" id="sun-hour" min="6" max="18" step="0.5" value="15" aria-label="Hour of the day for the sun" title="Hour of the day" disabled />
               <button id="fit" title="Zoom the 3D view to the model"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg></button>
               <span class="spacer"></span>
               <span>Drag to orbit · scroll to zoom</span>
@@ -365,6 +383,7 @@
           <section class="view schedule" data-pane="schedule">
             <header>
               <label>Schedule <select id="schedule-name"></select></label>
+              <input id="schedule-filter" type="search" placeholder="Filter rows" aria-label="Filter the schedule's rows" />
               <span class="spacer"></span>
               <button id="schedule-csv" title="Save this schedule as a CSV file for a spreadsheet">Export CSV</button>
             </header>

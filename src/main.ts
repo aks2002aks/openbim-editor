@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import {
   Column,
   Dimension,
@@ -74,6 +75,7 @@ const HINTS: Record<Tool, string> = {
   duct: 'Duct: click its two ends. It runs below the top of the level; set its size and height in Properties.',
   pipe: 'Pipe: click its two ends. Give it a rise in Properties to slope it.',
   footing: 'Isolated footing: click to place a pad under the level.',
+  measure: 'Measure: click two points. The distance shows in the status bar; nothing is added to the model.',
   shaft: 'Shaft: sketch the opening’s boundary inside a floor. It cuts the floors, ceilings and flat roofs it passes. Enter or double-click finishes.',
   extrusion: 'Extrusion: sketch its boundary, then set where it starts and ends, and solid or void, in Properties.',
   section: 'Section: click the two ends of the cut line. The view looks to the left of the way you draw it; open it from the 3D view list.',
@@ -370,6 +372,9 @@ $('sheet-print').addEventListener('click', () => {
 const scheduleSelect = $<HTMLSelectElement>('schedule-name');
 scheduleSelect.replaceChildren(...SCHEDULES.map((name) => new Option(name, name)));
 
+const scheduleFilter = $<HTMLInputElement>('schedule-filter');
+/** The column a schedule is ordered by, if a heading was clicked. */
+let scheduleSort: { name: string; column: number; descending: boolean } | null = null;
 function renderSchedule(): void {
   const schedule = buildSchedule(store.project, scheduleSelect.value);
   const holder = $('schedule-table');
@@ -378,6 +383,17 @@ function renderSchedule(): void {
     empty.className = 'empty';
     empty.textContent = `There are no ${scheduleSelect.value.toLowerCase()} in this project yet.`;
     return holder.replaceChildren(empty);
+  }
+  // Rows can be narrowed by a word and ordered by a column.
+  const wanted = scheduleFilter.value.trim().toLowerCase();
+  let rows = wanted ? schedule.rows.filter((row) => row.some((v) => String(v).toLowerCase().includes(wanted))) : [...schedule.rows];
+  if (scheduleSort && scheduleSort.name === scheduleSelect.value && scheduleSort.column < schedule.columns.length) {
+    const { column, descending } = scheduleSort;
+    rows.sort((a, b) => {
+      const [x, y] = [a[column], b[column]];
+      const order = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true });
+      return descending ? -order : order;
+    });
   }
   const table = document.createElement('table');
   const line = (cells: (string | number)[], tag: 'th' | 'td') => {
@@ -391,14 +407,30 @@ function renderSchedule(): void {
     return tr;
   };
   const head = table.createTHead();
-  head.append(line(schedule.columns, 'th'));
+  head.append(
+    line(
+      schedule.columns.map((name, i) => (scheduleSort?.name === scheduleSelect.value && scheduleSort.column === i ? `${name} ${scheduleSort.descending ? '▼' : '▲'}` : name)),
+      'th',
+    ),
+  );
+  [...head.rows[0].cells].forEach((cell, i) => {
+    cell.title = 'Sort by this column';
+    cell.addEventListener('click', () => {
+      const same = scheduleSort?.name === scheduleSelect.value && scheduleSort.column === i;
+      scheduleSort = { name: scheduleSelect.value, column: i, descending: same && !scheduleSort!.descending };
+      renderSchedule();
+    });
+  });
   // Headings sit over their column: right for numbers, left for words.
   schedule.rows[0].forEach((value, i) => (head.rows[0].cells[i].className = typeof value === 'string' ? 'text' : ''));
-  table.createTBody().append(...schedule.rows.map((row) => line(row, 'td')));
-  table.createTFoot().append(line(schedule.totals, 'td'));
+  table.createTBody().append(...rows.map((row) => line(row, 'td')));
+  // The totals are the whole schedule's, so a filtered table says how much of it is shown instead.
+  if (wanted) table.createTFoot().append(line([`${rows.length} of ${schedule.rows.length} rows shown`, ...schedule.columns.slice(1).map(() => '')], 'td'));
+  else table.createTFoot().append(line(schedule.totals, 'td'));
   holder.replaceChildren(table);
 }
 scheduleSelect.addEventListener('change', renderSchedule);
+scheduleFilter.addEventListener('input', renderSchedule);
 $('schedule-csv').addEventListener('click', () => {
   const schedule = buildSchedule(store.project, scheduleSelect.value);
   if (!schedule.rows.length) return status('This schedule is empty, so there is nothing to export.', true);
@@ -423,6 +455,8 @@ for (const b of modifyButtons) {
   b.addEventListener('click', () => {
     const action = b.dataset.modify!;
     if (!store.selection) return status('Select an element first.', true);
+    if (action === 'select-similar') return selectSimilar();
+    if (action === 'create-similar') return createSimilar();
     if (action === 'copy') store.duplicateSelection();
     else if (action === 'delete') store.deleteSelection();
     else if (action === 'offset') {
@@ -446,6 +480,170 @@ for (const b of modifyButtons) {
     } else store.transformSelection(action as 'rotate' | 'mirror-x' | 'mirror-y');
   });
 }
+/** What makes two elements "the same" for Select all instances: their kind, and their type where they have one. */
+function similarityKey(sel: NonNullable<Selection>): string | null {
+  const p = store.project;
+  const item = findElement(p, sel) as Record<string, unknown> | undefined;
+  if (!item) return null;
+  const sub = sel.kind === 'wall' ? (item.curtain ? 'curtain' : (item.type ?? '')) : (item.kind ?? item.role ?? item.family ?? '');
+  const type = sel.kind === 'opening' || sel.kind === 'slab' ? (item.type ?? '') : '';
+  return `${sel.kind}|${sub}|${type}`;
+}
+
+/** Select everything on the active level that matches the selected element's kind and type. */
+function selectSimilar(): void {
+  const sel = store.selection!;
+  const key = similarityKey(sel);
+  const p = store.project;
+  const levelOf = (kind: SelectionKind, item: { levelId?: string; wallId?: string }) =>
+    kind === 'opening' ? p.walls.find((w) => w.id === item.wallId)?.levelId : item.levelId;
+  const lists: [SelectionKind, { id: string; levelId?: string; wallId?: string }[]][] = [
+    ['wall', p.walls], ['opening', p.openings], ['slab', p.slabs], ['column', p.columns], ['stair', p.stairs], ['room', p.rooms],
+    ['grid', p.grids], ['dimension', p.dimensions], ['text', p.texts], ['tag', p.tags], ['railing', p.railings], ['ramp', p.ramps],
+    ['component', p.components], ['member', p.members], ['footing', p.footings], ['extrusion', p.extrusions], ['shaft', p.shafts],
+  ];
+  const found = (lists.find(([kind]) => kind === sel.kind)?.[1] ?? [])
+    .filter((item) => sel.kind === 'grid' || levelOf(sel.kind, item) === store.activeLevelId)
+    .map((item) => ({ kind: sel.kind, id: item.id }))
+    .filter((s) => similarityKey(s) === key);
+  if (found.length) store.selectMany(found);
+  status(`${found.length} selected: every ${store.label(sel)?.replace(/ \d+$/, '').toLowerCase() ?? sel.kind} like it on ${store.activeLevel.name}.`);
+}
+
+/** Start the tool that draws another of the selected element, with its type. */
+function createSimilar(): void {
+  const sel = store.selection!;
+  const item = findElement(store.project, sel) as Record<string, string | undefined> | undefined;
+  if (!item) return;
+  let tool: Tool;
+  switch (sel.kind) {
+    case 'wall':
+      tool = item.curtain ? 'curtain' : 'wall';
+      if (!item.curtain) store.wallTypeId = item.type;
+      break;
+    case 'opening':
+      tool = item.kind as Tool;
+      if (tool === 'door') store.doorTypeId = item.type;
+      else store.windowTypeId = item.type;
+      break;
+    case 'slab':
+      tool = item.kind as Tool;
+      if (tool === 'floor') store.floorTypeId = item.type;
+      break;
+    case 'member':
+      tool = item.role as Tool;
+      break;
+    case 'component':
+      tool = 'component';
+      if (item.family) store.family = item.family;
+      break;
+    default:
+      tool = sel.kind as Tool;
+  }
+  store.select(null);
+  // Show the ribbon tab the tool lives on.
+  const panel = document.querySelector<HTMLElement>(`.tabpanel [data-tool="${tool}"]`)?.closest<HTMLElement>('.tabpanel')?.dataset.panel;
+  if (panel) document.querySelector<HTMLButtonElement>(`.tabs [data-tab="${panel}"]`)?.click();
+  plan.setTool(tool);
+}
+
+$('tag-all').addEventListener('click', () => {
+  const p = store.project;
+  const level = store.activeLevelId;
+  const tagged = new Set(p.tags.map((t) => t.target.id));
+  const wallLevel = (id: string) => p.walls.find((w) => w.id === id)?.levelId;
+  const targets: NonNullable<Selection>[] = [
+    ...p.openings.filter((o) => wallLevel(o.wallId) === level).map((o) => ({ kind: 'opening' as const, id: o.id })),
+    ...p.rooms.filter((r) => r.levelId === level).map((r) => ({ kind: 'room' as const, id: r.id })),
+    ...p.columns.filter((c) => c.levelId === level).map((c) => ({ kind: 'column' as const, id: c.id })),
+    ...p.components.filter((c) => c.levelId === level).map((c) => ({ kind: 'component' as const, id: c.id })),
+  ].filter((t) => !tagged.has(t.id));
+  let made = 0;
+  for (const target of targets) {
+    const at = store.anchor(target);
+    if (!at) continue;
+    // Above and to the right of the element, so the leader shows.
+    store.addTag(target, at.x + 0.6, at.y - 0.6);
+    made++;
+  }
+  status(made ? `Tagged ${made} element${made === 1 ? '' : 's'} on ${store.activeLevel.name}.` : 'Every door, window, room, column and component on this level already has a tag.');
+});
+
+$('purge').addEventListener('click', () => {
+  const p = store.project;
+  const removed: string[] = [];
+  const attempt = (name: string, remove: () => void) => {
+    try {
+      remove();
+      removed.push(name);
+    } catch {
+      // In use after all, or the last of its kind: it stays.
+    }
+  };
+  for (const t of p.openingTypes) {
+    const first = p.openingTypes.find((x) => x.kind === t.kind)!.id;
+    if (t.id !== first && !p.openings.some((o) => o.kind === t.kind && o.type === t.id)) attempt(t.name, () => store.deleteOpeningType(t.id));
+  }
+  for (const t of p.types) if (store.typeUses(t.id) === 0 && p.types.filter((x) => x.kind === t.kind)[0].id !== t.id) attempt(t.name, () => store.deleteType(t.id));
+  for (const m of p.materials) {
+    // Types go first, so a material only they used is free by now.
+    const uses = store.materialUses(m.id);
+    if (uses.elements + uses.layers === 0 && !['glass'].includes(m.id)) attempt(m.name, () => store.deleteMaterial(m.id));
+  }
+  status(
+    removed.length
+      ? `Purged ${removed.length} unused: ${removed.slice(0, 6).join(', ')}${removed.length > 6 ? '…' : ''}. Undo brings them back one at a time.`
+      : 'Nothing to purge: every material and type is in use or is the default of its kind.',
+  );
+});
+
+// ---- section box and sun ----------------------------------------------------
+
+const sectionBoxPanel = $<HTMLFormElement>('section-box');
+function applySectionBox(): void {
+  const on = $<HTMLInputElement>('section-box-on').checked;
+  sectionBoxPanel.hidden = !on;
+  const bounds = on ? view3d.modelBounds() : null;
+  if (!bounds) return view3d.setSectionBox(null);
+  const pct = (edge: string) => Number(sectionBoxPanel.querySelector<HTMLInputElement>(`[data-edge=${edge}]`)!.value) / 100;
+  const size = bounds.getSize(new THREE.Vector3());
+  // A little outside the model at 0 and 100, so that nothing is shaved off until a slider moves.
+  const at = (axis: 'x' | 'y' | 'z', t: number) => bounds.min[axis] - 0.01 + (size[axis] + 0.02) * t;
+  const box = new THREE.Box3(
+    new THREE.Vector3(at('x', pct('x0')), at('y', pct('y0')), at('z', pct('z0'))),
+    new THREE.Vector3(at('x', pct('x1')), at('y', pct('y1')), at('z', pct('z1'))),
+  );
+  view3d.setSectionBox(box);
+}
+$('section-box-on').addEventListener('change', () => {
+  applySectionBox();
+  status($<HTMLInputElement>('section-box-on').checked ? 'Section box on: drag the sliders to cut into the model from each side.' : 'Section box off.');
+});
+sectionBoxPanel.addEventListener('input', (e) => {
+  // Opposite edges cannot pass each other.
+  const moved = e.target as HTMLInputElement;
+  const axis = moved.dataset.edge![0];
+  const low = sectionBoxPanel.querySelector<HTMLInputElement>(`[data-edge=${axis}0]`)!;
+  const high = sectionBoxPanel.querySelector<HTMLInputElement>(`[data-edge=${axis}1]`)!;
+  if (Number(low.value) > Number(high.value) - 2) {
+    if (moved === low) low.value = String(Number(high.value) - 2);
+    else high.value = String(Number(low.value) + 2);
+  }
+  applySectionBox();
+});
+const sunOn = $<HTMLInputElement>('sun-on');
+const sunHour = $<HTMLInputElement>('sun-hour');
+const applySun = () => {
+  sunHour.disabled = !sunOn.checked;
+  view3d.setSun(sunOn.checked, Number(sunHour.value));
+};
+sunOn.addEventListener('change', () => {
+  applySun();
+  const h = Number(sunHour.value);
+  status(sunOn.checked ? `Sun and shadows on, at ${Math.floor(h)}:${h % 1 ? '30' : '00'}. The slider beside it sets the hour.` : 'Sun and shadows off.');
+});
+sunHour.addEventListener('input', applySun);
+
 $('plan-fit').addEventListener('click', () => plan.fit());
 $('fit-all').addEventListener('click', () => {
   plan.fit();
