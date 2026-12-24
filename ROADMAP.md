@@ -97,7 +97,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Structural wall and floor | done | structural usage on walls; a floor can be marked structural, shown in its schedule and in the IFC export |
 | Foundation: isolated | done | pad footings, strip foundations under walls and slab foundations (the pad element, exported as a base slab) |
 | Rebar, area and path reinforcement, fabric | done | main bars and links on columns, beams and wall foundations, mesh in floors and slab foundations, and path reinforcement (bars square to a model line at a spacing), drawn in 3D; a schedule with steel weight |
-| Analytical model, loads, boundary conditions | partial | line loads on beams and axial loads on columns; each beam checked for how it is held (resting on both ends, built in at both, or a cantilever); beams in one line with the columns under them solved together as a plane frame by the stiffness method (end and span moments, axial force, shear, joint movement), checked against textbook cases; gravity loads only: no wind or other sideways loads, and no frames in three dimensions |
+| Analytical model, loads, boundary conditions | done | line loads on beams and axial loads on columns; each beam checked for how it is held (resting on both ends, built in at both, or a cantilever); beams in one line with the columns under them solved together as a plane frame by the stiffness method, under gravity and a sideways load at each floor (end and span moments, axial force, shear, joint movement), checked against textbook cases; frames are taken plane by plane, not in three dimensions |
 | Links to analysis packages (ETABS, STAAD and others) | blocked | proprietary third-party software |
 
 ## Steel and Precast tabs

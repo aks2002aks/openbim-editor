@@ -2091,6 +2091,9 @@ export function openSystems(store: Store, say: Say): void {
   render();
 }
 
+/** The sideways load put on every frame at each of its floors, in kN, as last set in the Structural analysis. */
+let sidewaysLoad = 0;
+
 /** Structural analysis: each beam as a span resting on, built in at, or cantilevering from its supports, each column under its load, and the reinforcement schedule. */
 export function openStructure(store: Store): void {
   const { body, foot } = dialog('Structural analysis', true);
@@ -2129,6 +2132,15 @@ export function openStructure(store: Store): void {
       el('tr', {}, el('td', { class: 'text', textContent: store.label({ kind: 'column', id: c.id }) ?? 'Column' }), el('td', { textContent: `${Math.round(c.width * 1000)} × ${Math.round(c.depth * 1000)}` }), el('td', { textContent: (load + self).toFixed(1) }), el('td', { textContent: (((load + self) * 1000) / (c.width * c.depth) / 1e6).toFixed(2) })),
     );
   }
+  // A sideways load, such as wind, on every frame at each of its floors.
+  const push = el('input', { type: 'number', value: String(sidewaysLoad), step: '1', min: '0' });
+  push.style.width = '6em';
+  push.addEventListener('change', () => {
+    sidewaysLoad = Math.max(0, Number(push.value) || 0);
+    (body.closest('dialog') as HTMLDialogElement | null)?.close();
+    openStructure(store);
+  });
+  const sideways = el('label', { class: 'field' }, 'Sideways load on each frame at every floor, such as wind (kN)', push);
   // Frames: the beams that lie in one line on plan, with the columns under that line, as a frame in that upright plane.
   const frames = el('table');
   frames.createTHead().append(el('tr', {}, ...['Member', 'Length (m)', 'Moment at its start (kNm)', 'Greatest in the span (kNm)', 'Moment at its end (kNm)', 'Axial (kN)', 'Shear (kN)'].map((h, i) => el('th', { textContent: h, class: i ? '' : 'text' }))));
@@ -2185,7 +2197,10 @@ export function openStructure(store: Store): void {
       nodes.forEach((n, i) => {
         if (parts.filter((m) => m.a === i || m.b === i).length === 1 && !n.fix[2]) n.fix = [true, true, false];
       });
-      const solved = solveFrame(nodes.map((n) => ({ x: n.s, y: n.z, fix: n.fix })), parts);
+      // A sideways load at each floor: on the first joint of every height that beams sit at.
+      const floors = [...new Set(parts.filter((m) => m.load).map((m) => nodes[m.a].z))];
+      const pushes = sidewaysLoad ? floors.map((z) => ({ node: nodes.findIndex((n) => n.z === z), along: sidewaysLoad * 1000, up: 0 })) : [];
+      const solved = solveFrame(nodes.map((n) => ({ x: n.s, y: n.z, fix: n.fix })), parts, pushes);
       if (!solved) continue;
       number++;
       const body2 = frames.createTBody();
@@ -2243,9 +2258,10 @@ export function openStructure(store: Store): void {
   }
   const section = (title: string, table: HTMLTableElement, empty: string) => [el('h4', { textContent: title }), el('div', { class: 'table' }, table.tBodies[0]?.rows.length ? table : el('div', { class: 'empty', textContent: empty }))];
   body.append(
-    el('p', { class: 'note', textContent: 'A first check, not a design. Under Frames, beams that lie in one line with columns under them are solved together as a frame in that upright plane (stiffness method, feet built in, gravity loads only; moments are positive where the member sags). Under Beams, each beam is taken as simply supported between its ends under its own weight and the line load set in Properties; each column carries its own weight and its axial load. Set loads and reinforcement in Properties.' }),
+    el('p', { class: 'note', textContent: 'A first check, not a design. Under Frames, beams that lie in one line with columns under them are solved together as a frame in that upright plane (stiffness method, feet built in, under gravity and the sideways load given; moments are positive where the member sags). Under Beams, each beam is taken as simply supported between its ends under its own weight and the line load set in Properties; each column carries its own weight and its axial load. Set loads and reinforcement in Properties.' }),
     ...section('Beams', beams, 'No beams in the model.'),
     ...section('Columns', columns, 'No columns in the model.'),
+    sideways,
     ...section('Frames: beams and columns in one line, working together', frames, 'No beam meets a column in its own line, so there is no frame to analyse.'),
     ...section('Reinforcement', bars, 'No reinforcement set. Select a column, beam or wall foundation and give it bars in Properties.'),
   );
@@ -2509,7 +2525,8 @@ export interface FrameMember {
 
 /**
  * Solve a plane frame by the stiffness method. Each node has a place (x along, y up) and which of its
- * movements are held (along, up, turning). Loads act downward along members. Returns for each member its
+ * movements are held (along, up, turning). Loads act downward along members; `forces` are loads on the
+ * joints themselves, along and up, in newtons. Returns for each member its
  * length, the bending moment at its start and end and the greatest in its span (positive where it sags,
  * in Nm), its axial force (positive in compression) and its greatest shear, with the frame's greatest
  * sideways and downward movement; or null if the frame is not held well enough to stand.
@@ -2517,6 +2534,7 @@ export interface FrameMember {
 export function solveFrame(
   nodes: { x: number; y: number; fix: [boolean, boolean, boolean] }[],
   members: FrameMember[],
+  forces: { node: number; along: number; up: number }[] = [],
 ): { members: { length: number; start: number; span: number; end: number; axial: number; shear: number }[]; sway: number; sag: number } | null {
   const n = nodes.length * 3;
   const K = Array.from({ length: n }, () => new Float64Array(n));
@@ -2559,6 +2577,11 @@ export function solveFrame(
     }
     return { L, k, T, held, dof, across };
   });
+  // Loads put on the joints themselves, such as wind at a floor.
+  for (const f of forces) {
+    F[f.node * 3] += f.along;
+    F[f.node * 3 + 1] += f.up;
+  }
   // Movements that are held are taken out; the rest are solved for.
   const free = [...Array(n).keys()].filter((i) => !nodes[Math.floor(i / 3)].fix[i % 3]);
   const A = free.map((i) => [...free.map((j) => K[i][j]), F[i]]);
