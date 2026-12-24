@@ -742,6 +742,7 @@ const SHEET_SCHEDULES = ['Walls', 'Doors', 'Windows', 'Rooms', 'Columns', 'Floor
 export function sheetViewName(p: Project, v: SheetView): string {
   if (v.kind === 'plan') return `Floor Plan: ${p.levels.find((l) => l.id === v.target)?.name ?? 'deleted level'}`;
   if (v.kind === 'callout') return p.details.find((d) => d.id === v.target)?.name ?? 'Deleted callout';
+  if (v.kind === 'drafting') return p.planViews?.find((x) => x.id === v.target)?.name ?? 'Deleted drafting view';
   if (v.kind === 'schedule') return `${v.target} schedule`;
   if (v.kind === 'notes') return 'General notes';
   if (v.kind === 'keynotes') return 'Keynotes';
@@ -814,6 +815,7 @@ export function openSheetEditor(store: Store, say: Say, sheetId: string, onClose
     const options: [string, SheetView][] = [
       ...p.levels.map((l) => [`Floor Plan: ${l.name}`, { kind: 'plan', target: l.id }] as [string, SheetView]),
       ...p.details.filter((d) => d.shape === 'callout').map((d) => [d.name ?? 'Callout', { kind: 'callout', target: d.id }] as [string, SheetView]),
+      ...(p.planViews ?? []).filter((x) => x.kind === 'drafting').map((x) => [x.name, { kind: 'drafting', target: x.id }] as [string, SheetView]),
       ...SHEET_SCHEDULES.map((n) => [`${n} schedule`, { kind: 'schedule', target: n }] as [string, SheetView]),
       ['Legend', { kind: 'legend', target: '' }],
       ['General notes', { kind: 'notes', target: '' }],

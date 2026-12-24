@@ -772,6 +772,28 @@ function buildSheetView(v: SheetView, wMm: number, hMm: number): { content: HTML
     img.alt = sheetViewName(p, v);
     return { content: img, scale };
   }
+  if (v.kind === 'drafting') {
+    // A drafting view: only what was drawn in it, framed by where that is.
+    const saved = p.planViews?.find((x) => x.id === v.target);
+    const own = (id: string) => (p.data?.[id] as { view?: string } | undefined)?.view === v.target;
+    const points = [...p.details.filter((d) => own(d.id)).flatMap((d) => d.points), ...(p.texts ?? []).filter((t) => own(t.id)).map((t) => ({ x: t.x, y: t.y }))];
+    const none = document.createElement('em');
+    none.textContent = saved ? 'Nothing is drawn in this drafting view yet.' : 'This view is no longer in the project.';
+    if (!saved || !points.length) return { content: none, scale: null };
+    const pad = 0.5;
+    const bounds = { minX: Math.min(...points.map((q) => q.x)) - pad, maxX: Math.max(...points.map((q) => q.x)) + pad, minY: Math.min(...points.map((q) => q.y)) - pad, maxY: Math.max(...points.map((q) => q.y)) + pad };
+    const was = view.draftingView;
+    view.draftingView = v.target;
+    try {
+      const { url, scale } = plan.renderSheet(Math.round(wMm * 4), Math.round(hMm * 4), 4, { levelId: saved.levelId, bounds });
+      const img = document.createElement('img');
+      img.src = url;
+      img.alt = sheetViewName(p, v);
+      return { content: img, scale };
+    } finally {
+      view.draftingView = was;
+    }
+  }
   if (v.kind === 'schedule') {
     const schedule = buildSchedule(p, v.target);
     const table = document.createElement('table');

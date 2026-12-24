@@ -1181,7 +1181,7 @@ impl Editor {
             if !["A4", "A3", "A2", "A1"].contains(&s.size.as_str()) {
                 return Err("A sheet is A4, A3, A2 or A1.".into());
             }
-            if s.views.iter().any(|v| !["plan", "callout", "schedule", "legend", "notes", "view3d", "keynotes"].contains(&v.kind.as_str())) {
+            if s.views.iter().any(|v| !["plan", "callout", "schedule", "legend", "notes", "view3d", "keynotes", "drafting"].contains(&v.kind.as_str())) {
                 return Err("A sheet holds plans, callouts, 3D views, schedules, legends and notes.".into());
             }
             if s.views.iter().filter_map(|v| v.frame).any(|f| f.iter().any(|n| !(0.0..=1.0).contains(n)) || f[2] < 0.02 || f[3] < 0.02) {
