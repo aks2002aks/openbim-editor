@@ -260,6 +260,26 @@ mod tests {
     }
 
     #[test]
+    fn a_wall_both_joined_and_under_a_floor_keeps_its_mitre_and_its_top() {
+        // Two walls meeting at a corner; a floor above over half of the first, which stops under it.
+        let source = bim_core::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3},{"id":"u","name":"F","elevation":3,"height":3}],
+            "walls":[{"id":"w","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.2,"height":3.5,"attach":true,"unjoined":"a"},{"id":"v","levelId":"l","ax":4,"ay":0,"bx":4,"by":3,"thickness":0.2,"height":3.5,"unjoined":"b"}],
+            "slabs":[{"id":"f","levelId":"u","kind":"floor","points":[{"x":0,"y":-2},{"x":2,"y":-2},{"x":2,"y":2},{"x":0,"y":2}],"thickness":0.2,"pitch":0}]}"#,
+        )
+        .unwrap();
+        let elements = read_elements(&bim_core::ifc::to_ifc(&source, "2026-01-01T00:00:00", 1)).unwrap();
+        let wall = elements.iter().filter(|e| e.kind.starts_with("IFCWALL")).find(|e| e.points.iter().any(|p| p[0] < 1.0)).expect("the first wall");
+        // Its top: 2.8 under the floor, 3.5 beyond it.
+        let top_at = |x0: f64, x1: f64| wall.points.iter().filter(|p| p[0] > x0 && p[0] < x1).map(|p| p[2]).fold(f64::MIN, f64::max);
+        assert!((top_at(-1.0, 1.9) - 2.8).abs() < 1e-6 && (top_at(2.1, 5.0) - 3.5).abs() < 1e-6, "{} {}", top_at(-1.0, 1.9), top_at(2.1, 5.0));
+        // Its mitred end: the outer corner 100 past the corner point, the inner 100 short of it.
+        let end = wall.points.iter().map(|p| p[0]).fold(f64::MIN, f64::max);
+        let short = wall.points.iter().filter(|p| p[0] > 3.5).map(|p| p[0]).fold(f64::MAX, f64::min);
+        assert!((end - 4.1).abs() < 1e-6 && (short - 3.9).abs() < 1e-6, "{end} {short}");
+    }
+
+    #[test]
     fn an_export_comes_back_as_the_elements_it_was_made_from() {
         let made: serde_json::Value = serde_json::from_str(&import_ifc(&sample(), "Back").unwrap()).unwrap();
         assert_eq!(made["made"], serde_json::json!({ "levels": 1, "walls": 4, "doors": 1, "windows": 0, "slabs": 1, "shafts": 0, "roofs": 0, "stairs": 0, "ramps": 0, "railings": 0, "footings": 0, "beams": 0, "columns": 0, "wallTypes": 1, "names": 6 }));

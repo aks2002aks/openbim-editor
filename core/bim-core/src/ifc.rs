@@ -251,7 +251,62 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             // The top of a wall attached to a roof or a floor above, run by run; one level run for any other.
             let tops = project.wall_tops(wall, corners[0].0.min(corners[3].0), corners[1].0.max(corners[2].0));
             let level_top = tops.iter().all(|r| (r.2 - wall.height).abs() < 1e-9 && (r.3 - wall.height).abs() < 1e-9);
-            let solid = if lean != 0.0 {
+            let mut kind = "SweptSolid";
+            let solid = if lean == 0.0 && !level_top && mitred {
+                // Both joined and under a top that it follows: neither a plan outline pushed up nor an elevation
+                // pushed through will do, so it is written face by face. Its plan outline is cut into the runs
+                // of its top; each piece has a level bottom, a top on the slope, and sides where the outline is.
+                kind = "SurfaceModel";
+                let outline: Vec<(f64, f64)> = project.wall_outline(wall).iter().map(|(x, across)| (*x, -across * t / 2.0)).collect();
+                let (lowest, highest) = outline.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p.0), hi.max(p.0)));
+                let mut loops: Vec<Vec<[f64; 3]>> = vec![];
+                for r in &tops {
+                    // The part of the outline between this run's two ends.
+                    let mut piece = outline.clone();
+                    for (edge, keep_above) in [(r.0, true), (r.1, false)] {
+                        let inside = |p: &(f64, f64)| if keep_above { p.0 >= edge - 1e-9 } else { p.0 <= edge + 1e-9 };
+                        let mut next = vec![];
+                        for k in 0..piece.len() {
+                            let (a, b) = (piece[k], piece[(k + 1) % piece.len()]);
+                            if inside(&a) {
+                                next.push(a);
+                            }
+                            if inside(&a) != inside(&b) {
+                                let f = (edge - a.0) / (b.0 - a.0);
+                                next.push((edge, a.1 + (b.1 - a.1) * f));
+                            }
+                        }
+                        piece = next;
+                    }
+                    piece.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9);
+                    if piece.len() < 3 {
+                        continue;
+                    }
+                    let top = |x: f64| r.2 + (r.3 - r.2) * ((x - r.0) / (r.1 - r.0).max(1e-9)).clamp(0.0, 1.0);
+                    loops.push(piece.iter().map(|p| [p.0, p.1, 0.0]).collect());
+                    loops.push(piece.iter().rev().map(|p| [p.0, p.1, top(p.0)]).collect());
+                    for k in 0..piece.len() {
+                        let (a, b) = (piece[k], piece[(k + 1) % piece.len()]);
+                        // An edge along a cut between two runs is inside the wall, not a face of it.
+                        let on_cut = |x: f64| (a.0 - x).abs() < 1e-9 && (b.0 - x).abs() < 1e-9 && x > lowest + 1e-9 && x < highest - 1e-9;
+                        if on_cut(r.0) || on_cut(r.1) {
+                            continue;
+                        }
+                        loops.push(vec![[a.0, a.1, 0.0], [b.0, b.1, 0.0], [b.0, b.1, top(b.0)], [a.0, a.1, top(a.0)]]);
+                    }
+                }
+                let faces: Vec<String> = loops
+                    .iter()
+                    .map(|corners| {
+                        let corners: Vec<String> = corners.iter().map(|c| w.point(c)).collect();
+                        let lp = w.add(format!("IFCPOLYLOOP(({}))", corners.join(",")));
+                        let bound = w.add(format!("IFCFACEOUTERBOUND({lp},.T.)"));
+                        w.add(format!("IFCFACE(({bound}))"))
+                    })
+                    .collect();
+                let shell = w.add(format!("IFCOPENSHELL(({}))", faces.join(",")));
+                w.add(format!("IFCSHELLBASEDSURFACEMODEL(({shell}))"))
+            } else if lean != 0.0 {
                 let profile = w.rectangle(length / 2.0, 0.0, length + t, t);
                 let world = w.world.clone();
                 let run = (1.0 + lean * lean).sqrt();
@@ -278,7 +333,7 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
                 let profile = w.rectangle((x0 + x1) / 2.0, 0.0, x1 - x0, t);
                 w.extrude(&profile, wall.height, None)
             };
-            let wall_shape = w.shape(&[solid], "SweptSolid");
+            let wall_shape = w.shape(&[solid], kind);
             let type_name = project.wall_type(wall).map(|t| text(&t.name)).unwrap_or_else(|| "$".into());
             let id = w.guid();
             let wall_ref = w.add(format!(
