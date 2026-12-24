@@ -79,8 +79,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Floor | done | boundary by corners or rectangle, layered types; no slope or openings |
 | Sketch aids: rectangle, polygon, circle | partial | for floors, roofs, ceilings, rooms and extrusions; no arcs or splines |
 | Curtain wall, curtain grid, mullion | partial | glass or solid panels in an even grid of mullions; doors and windows stand in it, framed by mullions; one panel kind for the whole wall, no per-line grid editing |
-| Stair | partial | straight, straight with a landing, L (quarter turn), U (half turn) and spiral round a post, turning left or right; no winders or sketched stairs, and no handrail on a spiral |
-| Railing | partial | runs with posts, mid and top rail, drawn click by click along a path; handrails on a stair's flights and round its landings; no handrail on a spiral stair, and no sloping railing of its own |
+| Stair | partial | straight, straight with a landing, L (quarter turn), U (half turn) and spiral round a post with a handrail round its outside, turning left or right; no winders or sketched stairs |
+| Railing | partial | runs with posts, mid and top rail, drawn click by click along a path; handrails on a stair's flights, round its landings and round a spiral; no sloping railing of its own |
 | Ramp | partial | straight and solid, with an optional level landing half way up, in plan, 3D and the IFC export; no turning ramps |
 | Model text, model line, model group | partial | model lines in plan and 3D; model groups: elements grouped on the Modify tab are picked and moved as one, Alt-click picking one alone; a group copied and pasted is a group again, and can be saved to a file and loaded into another project; no model text |
 | Room, room separator, room tag | done | click inside walls to place a room at their faces, and it follows those walls when they move; room separation lines; sketch as an alternative; name, department, area, tags |
@@ -197,7 +197,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 |---|---|---|
 | Worksharing, sync with central, coordination review | done | create, open and synchronise with central; element-by-element merge, first to synchronise wins a conflict; what came in from others is named and selected; a notice when someone else synchronises; an optional server password |
 | Clash detection | done | Interference check between two groups on the elements' real shapes (one passing through the other, or lying inside it; touching is not reported), with a tolerance you set; click a result to select the pair, or save the list as a CSV report |
-| Energy, daylight, heating and cooling loads, carbon | partial | a steady-state heat-loss estimate: fabric from areas, type layers and material conductivity, plus ventilation from room volume and air changes; embodied carbon of walls and slabs from typical figures; no solar gain, daylight or cooling |
+| Energy, daylight, heating and cooling loads, carbon | partial | a steady-state heat-loss estimate (fabric and ventilation); a peak cooling load with sun through the windows by the way they face and internal gains; an average daylight factor for each room; embodied carbon of walls and slabs from typical figures; estimates by rule of thumb, not an hourly simulation |
 | Material Browser | partial | project materials with Identity, Graphics, Physical and Thermal properties; search, categories, new, duplicate, delete; a material library saved to a file and loaded into other projects; no appearance assets |
 | Paint | partial | paints whole elements, not single faces |
 | Material take-off | done | Materials schedule: volume, mass and cost of every material in walls, slabs and roofs (layer by layer), columns, beams, braces and footings |

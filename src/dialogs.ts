@@ -1197,13 +1197,15 @@ export function openViewTemplates(view: ViewSettings, say: Say): void {
 /**
  * Energy: a steady-state estimate of the heat that passes through the
  * building's fabric, from the areas in the model and the conductivity of
- * its materials. It leaves out ventilation, solar and internal gains.
+ * its materials, with ventilation; and for summer, a peak cooling load with
+ * sun through the windows and internal gains, and a daylight factor a room.
  */
 export function openEnergy(store: Store): void {
   const { body, foot } = dialog('Energy analysis', true);
   body.classList.add('stack');
-  const inputs = { difference: 15, degreeDays: 1000, window: 2.8, door: 2.0, airChanges: 0.5 };
+  const inputs = { difference: 15, degreeDays: 1000, window: 2.8, door: 2.0, airChanges: 0.5, summer: 8, sun: 500, glazing: 0.6, people: 10 };
   const results = el('div', { class: 'table' });
+  const summerResults = el('div', { class: 'table' });
   const number = (label: string, key: keyof typeof inputs, step: string) => {
     const input = el('input', { type: 'number', value: String(inputs[key]), step, min: '0' });
     input.style.width = '6em';
@@ -1217,6 +1219,10 @@ export function openEnergy(store: Store): void {
     el('p', { class: 'note', textContent: 'A fabric heat-loss estimate: area × U-value for the exterior walls, the windows and doors in them, the roofs, and the lowest floors. U-values come from each type\'s layers and the materials\' thermal conductivity. Ventilation is added from the rooms\' volume and the air changes an hour. Embodied carbon uses a typical figure for each kind of material. Solar gain and equipment are not counted.' }),
     el('div', { class: 'row' }, number('Inside to outside (K)', 'difference', '1'), number('Degree days a year', 'degreeDays', '100'), number('Window U (W/m²K)', 'window', '0.1'), number('Door U (W/m²K)', 'door', '0.1'), number('Air changes an hour', 'airChanges', '0.1')),
     results,
+    el('h4', { textContent: 'Summer: cooling load and daylight' }),
+    el('p', { class: 'note', textContent: 'A peak cooling estimate: heat through the fabric at the summer difference, sun through each window by the way its wall faces (most to the south and west in the northern half of the world; north is up the plan), and heat from people and equipment by floor area. Daylight is an average daylight factor for each room from the glass in the walls round it; 2% or more reads as daylit.' }),
+    el('div', { class: 'row' }, number('Summer outside to inside (K)', 'summer', '1'), number('Sun on a south window (W/m²)', 'sun', '50'), number('Glass lets through (0 to 1)', 'glazing', '0.05'), number('People and equipment (W/m²)', 'people', '1')),
+    summerResults,
   );
 
   function run(): void {
@@ -1286,6 +1292,65 @@ export function openEnergy(store: Store): void {
     if (groups.size && volume > 0) {
       table.tFoot!.before(el('tbody', {}, el('tr', {}, el('td', { class: 'text', textContent: `Ventilation: ${volume.toFixed(0)} m³ of rooms at ${inputs.airChanges} air changes an hour` }), el('td', {}), el('td', {}), el('td', { textContent: ventilation.toFixed(1) }), el('td', {}))));
     }
+    // Summer. Sun through each window by which way its wall's outside faces: its left as drawn, with north up the plan.
+    const facing = (wall: { ax: number; ay: number; bx: number; by: number }) => {
+      const len = Math.hypot(wall.bx - wall.ax, wall.by - wall.ay) || 1;
+      // The left of the drawing direction, in plan; plan y runs down, so north is minus y.
+      const [nx, ny] = [(wall.by - wall.ay) / len, -(wall.bx - wall.ax) / len];
+      const south = ny; // +1 facing south, -1 facing north
+      const west = -nx;
+      // Share of the south figure: south 1, west 0.85, east 0.7, north 0.2.
+      return Math.max(0.2, Math.max(0, south) + 0.85 * Math.max(0, west) + 0.7 * Math.max(0, -west));
+    };
+    let solar = 0;
+    let glass = 0;
+    for (const wall of p.walls) {
+      const windows = wall.curtain ? [{ width: Math.hypot(wall.bx - wall.ax, wall.by - wall.ay), height: wall.height }] : p.openings.filter((o) => o.wallId === wall.id && o.kind === 'window');
+      for (const o of windows) {
+        solar += o.width * o.height * inputs.sun * inputs.glazing * Math.min(1, facing(wall));
+        glass += o.width * o.height;
+      }
+    }
+    const floorArea = p.rooms.reduce((s, r) => s + area(r.points), 0) || p.slabs.filter((x) => x.kind === 'floor').reduce((s, x) => s + area(x.points), 0);
+    const internal = floorArea * inputs.people;
+    const fabricGain = (total + ventilation) * inputs.summer;
+    const cooling = fabricGain + solar + internal;
+    // Daylight: for each room, the glass in the walls along its edge, against all its surfaces.
+    const onEdge = (pts: { x: number; y: number }[], x: number, y: number) =>
+      pts.some((a, i) => {
+        const b2 = pts[(i + 1) % pts.length];
+        const [dx, dy] = [b2.x - a.x, b2.y - a.y];
+        const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+        return Math.hypot(x - a.x - dx * t, y - a.y - dy * t) < 0.45;
+      });
+    const daylight = p.rooms.map((room) => {
+      const height = p.levels.find((l) => l.id === room.levelId)?.height ?? 3;
+      const floor = area(room.points);
+      const perimeter = room.points.reduce((s, a, i) => s + Math.hypot(room.points[(i + 1) % room.points.length].x - a.x, room.points[(i + 1) % room.points.length].y - a.y), 0);
+      let glazing = 0;
+      for (const o of p.openings.filter((x) => x.kind === 'window')) {
+        const wall = p.walls.find((w) => w.id === o.wallId && w.levelId === room.levelId);
+        if (!wall) continue;
+        const len = Math.hypot(wall.bx - wall.ax, wall.by - wall.ay) || 1;
+        if (onEdge(room.points, wall.ax + ((wall.bx - wall.ax) * o.offset) / len, wall.ay + ((wall.by - wall.ay) * o.offset) / len)) glazing += o.width * o.height;
+      }
+      // Average daylight factor: glass area, its transmittance and 65 degrees of sky seen, over all the room's surfaces at a reflectance of a half.
+      const factor = floor ? (glazing * 0.7 * 65) / ((2 * floor + perimeter * height) * (1 - 0.5 * 0.5)) : 0;
+      return { name: room.name, floor, glazing, factor };
+    });
+    const summer = el('table');
+    summer.createTHead().append(el('tr', {}, ...['Cooling load at the peak', 'W', 'Share'].map((h, i) => el('th', { textContent: h, class: i ? '' : 'text' }))));
+    const parts: [string, number][] = [[`Through the fabric and by ventilation at ${inputs.summer} K`, fabricGain], [`Sun through ${glass.toFixed(1)} m² of glass`, solar], [`People and equipment over ${floorArea.toFixed(0)} m²`, internal]];
+    summer.createTBody().append(...parts.map(([name, w]) => el('tr', {}, el('td', { class: 'text', textContent: name }), el('td', { textContent: w.toFixed(0) }), el('td', { textContent: cooling ? `${Math.round((w / cooling) * 100)}%` : '' }))));
+    summer.createTFoot().append(el('tr', {}, el('td', { class: 'text', textContent: 'Cooling load' }), el('td', { textContent: cooling.toFixed(0) }), el('td', { textContent: `${(cooling / 1000).toFixed(2)} kW` })));
+    const light = el('table');
+    light.createTHead().append(el('tr', {}, ...['Room', 'Floor (m²)', 'Glass (m²)', 'Daylight factor', ''].map((h, i) => el('th', { textContent: h, class: i ? '' : 'text' }))));
+    light.createTBody().append(
+      ...daylight.map((r) =>
+        el('tr', {}, el('td', { class: 'text', textContent: r.name }), el('td', { textContent: r.floor.toFixed(1) }), el('td', { textContent: r.glazing.toFixed(1) }), el('td', { textContent: `${r.factor.toFixed(1)}%` }), el('td', { class: 'text', textContent: r.factor >= 5 ? 'Well daylit' : r.factor >= 2 ? 'Daylit' : 'Needs electric light by day' })),
+      ),
+    );
+    summerResults.replaceChildren(...(groups.size ? [summer, ...(daylight.length ? [light] : [el('div', { class: 'empty', textContent: 'Place rooms to see a daylight factor for each.' })])] : []));
     const all = total + ventilation;
     foot.textContent = groups.size
       ? `Peak loss ${((all * inputs.difference) / 1000).toFixed(2)} kW at ${inputs.difference} K (fabric ${total.toFixed(0)} W/K, ventilation ${ventilation.toFixed(0)} W/K); about ${Math.round((all * inputs.degreeDays * 24) / 1000).toLocaleString()} kWh a year. Embodied carbon of the walls and slabs: about ${(carbon / 1000).toFixed(1)} tCO2e.`

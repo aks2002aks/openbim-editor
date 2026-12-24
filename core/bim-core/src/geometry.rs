@@ -436,6 +436,16 @@ pub fn stair_shape(stair: &crate::model::Stair, rise: f64) -> (Vec<StairBlock>, 
                 blocks.push(StairBlock { origin: a, angle: facing, x0: inner, x1: length, z0: -chord, z1: chord, top: (k + 1) as f64 * r });
             }
             blocks.push(StairBlock { origin: a, angle, x0: -inner, x1: inner, z0: -inner, z1: inner, top: rise + 0.9 });
+            // A handrail round the outside, a straight piece from each tread's edge to the next, climbing with them.
+            let out = length - 0.04;
+            let at = |k: usize| {
+                let t = angle + sign * k as f64 * turn;
+                Point { x: a.x + out * t.cos(), y: a.y + out * t.sin() }
+            };
+            for k in 0..n {
+                let (p, q) = (at(k), at(k + 1));
+                landing_rails.push(StairRail { origin: p, angle: (q.y - p.y).atan2(q.x - p.x), x0: 0.0, x1: p.distance(q), y0: k as f64 * r, y1: (k + 1) as f64 * r, z: 0.0 });
+            }
         }
         "l" | "u" if n >= 4 => {
             // The first flight runs from a to b; the landing is past b; the second flight leaves it turned.
@@ -975,6 +985,11 @@ fn hip_roofs_on_any_outline() {
         assert!(treads.iter().all(|t| (t.x0 - 0.4).abs() < 1e-9 && (t.x1 - 1.5).abs() < 1e-9));
         let swept = treads[17].angle - treads[0].angle;
         assert!((swept - std::f64::consts::TAU * 17.0 / 18.0).abs() < 1e-9, "{swept}");
+        // With handrails asked for, one runs round its outside: a piece a tread, the last ending at the top.
+        let railed = crate::model::Stair { railings: Some("both".into()), ..stair.clone() };
+        let rails = stair_shape(&railed, 3.06).1;
+        assert_eq!(rails.len(), 18);
+        assert!((rails[17].y1 - 3.06).abs() < 1e-9 && rails[0].y0 == 0.0);
         // Turning left, it goes the other way.
         let left = crate::model::Stair { turn: Some("left".into()), ..stair };
         assert!(stair_shape(&left, 3.06).0[1].angle < 0.0);
