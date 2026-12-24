@@ -18,11 +18,14 @@ import {
   stairSteps,
   Store,
   Wall,
+  WALL_TYPES,
   wallLength,
+  wallType,
 } from './model';
 import { toIfc } from './ifc';
 import { PlanView, Tool } from './plan';
-import { View3D } from './view3d';
+import { buildSchedule, scheduleCsv, ScheduleName, SCHEDULES } from './schedule';
+import { View3D, ViewName, VisualStyle } from './view3d';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const mm = (metres: number): number => Math.round(metres * 1000);
@@ -74,6 +77,7 @@ const planView = (levelId: string): ViewId => `plan:${levelId}`;
 const VIEW_ICONS = {
   plan: 'M3 5h18v14H3zM3 11h8v8M15 5v6h6',
   '3d': 'M4 20V10l8-6 8 6v10h-5v-6H9v6z',
+  schedule: 'M3 5h18v14H3zM3 10h18M3 15h18M9 5v14',
 };
 
 let openViews: ViewId[] = [planView(store.activeLevelId), '3d'];
@@ -94,6 +98,7 @@ function icon(path: string): SVGSVGElement {
 /** Which views are on screen, from the open tabs, the active one and the tiling. */
 function shownViews(): { plan: boolean; view3d: boolean } {
   const current = planView(store.activeLevelId);
+  if (activeView === 'schedule') return { plan: false, view3d: false };
   return tiled
     ? { plan: openViews.includes(current), view3d: openViews.includes('3d') }
     : { plan: activeView === current, view3d: activeView === '3d' };
@@ -101,7 +106,7 @@ function shownViews(): { plan: boolean; view3d: boolean } {
 
 function renderViews(): void {
   const levels = new Map(store.project.levels.map((l) => [l.id, l]));
-  openViews = openViews.filter((v) => v === '3d' || levels.has(v.slice(5)));
+  openViews = openViews.filter((v) => v === '3d' || v === 'schedule' || levels.has(v.slice(5)));
   // The active level changed elsewhere (a new level, a pick in 3D): its plan comes forward.
   if (store.activeLevelId !== lastLevelId) {
     lastLevelId = store.activeLevelId;
@@ -113,22 +118,31 @@ function renderViews(): void {
 
   const shown = shownViews();
   $('panes').dataset.layout =
-    shown.plan && shown.view3d ? 'split' : shown.plan ? 'plan' : shown.view3d ? '3d' : 'none';
+    activeView === 'schedule'
+      ? 'schedule'
+      : shown.plan && shown.view3d ? 'split' : shown.plan ? 'plan' : shown.view3d ? '3d' : 'none';
+  if (activeView === 'schedule') renderSchedule();
   const mode = tiled ? 'split' : activeView === '3d' ? '3d' : 'plan';
   for (const b of layoutButtons) b.setAttribute('aria-pressed', String(b.dataset.layout === mode));
 
   $('viewtabs').replaceChildren(
     ...openViews.map((id) => {
       const is3d = id === '3d';
-      const name = is3d ? '{3D}' : (levels.get(id.slice(5))?.name ?? 'Plan');
+      const isSchedule = id === 'schedule';
+      const name = is3d ? '{3D}' : isSchedule ? 'Schedules' : (levels.get(id.slice(5))?.name ?? 'Plan');
       const tab = document.createElement('div');
       tab.className = 'viewtab';
       tab.setAttribute('role', 'tab');
-      const onScreen = is3d ? shown.view3d : shown.plan && id === planView(store.activeLevelId);
+      const onScreen = isSchedule
+        ? activeView === 'schedule'
+        : is3d ? shown.view3d : shown.plan && id === planView(store.activeLevelId);
       tab.setAttribute('aria-selected', String(onScreen));
       const label = document.createElement('button');
       label.className = 'label';
-      label.append(icon(is3d ? VIEW_ICONS['3d'] : VIEW_ICONS.plan), is3d ? name : `Floor Plan: ${name}`);
+      label.append(
+        icon(is3d ? VIEW_ICONS['3d'] : isSchedule ? VIEW_ICONS.schedule : VIEW_ICONS.plan),
+        is3d || isSchedule ? name : `Floor Plan: ${name}`,
+      );
       label.addEventListener('click', () => openView(id));
       const close = document.createElement('button');
       close.className = 'close';
@@ -146,7 +160,7 @@ function renderViews(): void {
 function openView(id: ViewId): void {
   if (!openViews.includes(id)) openViews.push(id);
   activeView = id;
-  const levelId = id === '3d' ? null : id.slice(5);
+  const levelId = id === '3d' || id === 'schedule' ? null : id.slice(5);
   if (levelId && levelId !== store.activeLevelId) {
     lastLevelId = levelId;
     store.setActiveLevel(levelId); // renders
@@ -171,12 +185,90 @@ function setLayout(layout: string): void {
   }
   if (layout !== 'plan' && !openViews.includes('3d')) openViews.push('3d');
   if (layout === '3d') activeView = '3d';
-  else if (layout === 'plan' || activeView === '') activeView = planView(store.activeLevelId);
+  else if (layout === 'plan' || activeView === '' || activeView === 'schedule') {
+    activeView = planView(store.activeLevelId);
+  }
   render();
 }
 for (const b of layoutButtons) b.addEventListener('click', () => setLayout(b.dataset.layout!));
 $('quick-tile').addEventListener('click', () => setLayout('split'));
 $('quick-3d').addEventListener('click', () => openView('3d'));
+$('open-schedule').addEventListener('click', () => openView('schedule'));
+
+// ---- schedules ------------------------------------------------------------
+
+const scheduleSelect = $<HTMLSelectElement>('schedule-name');
+scheduleSelect.replaceChildren(...SCHEDULES.map((name) => new Option(name, name)));
+
+function renderSchedule(): void {
+  const schedule = buildSchedule(store.project, scheduleSelect.value as ScheduleName);
+  const holder = $('schedule-table');
+  if (!schedule.rows.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.textContent = `There are no ${scheduleSelect.value.toLowerCase()} in this project yet.`;
+    return holder.replaceChildren(empty);
+  }
+  const table = document.createElement('table');
+  const line = (cells: (string | number)[], tag: 'th' | 'td') => {
+    const tr = document.createElement('tr');
+    for (const value of cells) {
+      const cell = document.createElement(tag);
+      cell.textContent = String(value);
+      if (typeof value === 'string') cell.className = 'text';
+      tr.append(cell);
+    }
+    return tr;
+  };
+  const head = table.createTHead();
+  head.append(line(schedule.columns, 'th'));
+  // Headings sit over their column: right for numbers, left for words.
+  schedule.rows[0].forEach((value, i) => (head.rows[0].cells[i].className = typeof value === 'string' ? 'text' : ''));
+  table.createTBody().append(...schedule.rows.map((row) => line(row, 'td')));
+  table.createTFoot().append(line(schedule.totals, 'td'));
+  holder.replaceChildren(table);
+}
+scheduleSelect.addEventListener('change', renderSchedule);
+$('schedule-csv').addEventListener('click', () => {
+  const schedule = buildSchedule(store.project, scheduleSelect.value as ScheduleName);
+  if (!schedule.rows.length) return status('This schedule is empty, so there is nothing to export.', true);
+  // The byte-order mark makes Excel read the file as UTF-8.
+  download(`\uFEFF${scheduleCsv(schedule)}`, `${scheduleSelect.value.toLowerCase().replace(/[^a-z]+/g, '-')}.csv`, 'text/csv');
+  status(`Exported the ${scheduleSelect.value.toLowerCase()} schedule.`);
+});
+
+// ---- 3D view controls -----------------------------------------------------
+
+$<HTMLSelectElement>('view3d-view').addEventListener('change', (e) =>
+  view3d.setView((e.target as HTMLSelectElement).value as ViewName),
+);
+$<HTMLSelectElement>('view3d-style').addEventListener('change', (e) =>
+  view3d.setStyle((e.target as HTMLSelectElement).value as VisualStyle),
+);
+
+// ---- modify tools ---------------------------------------------------------
+
+const modifyButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-modify]')];
+for (const b of modifyButtons) {
+  b.addEventListener('click', () => {
+    const action = b.dataset.modify!;
+    if (!store.selection) return status('Select an element first.', true);
+    if (action === 'copy') store.duplicateSelection();
+    else if (action === 'delete') store.deleteSelection();
+    else if (action === 'array') {
+      const count = Number($<HTMLInputElement>('array-count').value);
+      const spacing = Number($<HTMLInputElement>('array-spacing').value) / 1000;
+      if (!Number.isInteger(count) || count < 1 || count > 50) return status('Copies must be a whole number from 1 to 50.', true);
+      if (!(spacing >= 0.01)) return status('Spacing must be at least 10 mm.', true);
+      const direction = $<HTMLSelectElement>('array-direction').value;
+      const sign = direction.startsWith('-') ? -1 : 1;
+      store.arraySelection(count, direction.endsWith('x') ? sign * spacing : 0, direction.endsWith('y') ? sign * spacing : 0);
+      status(`Made ${count} ${count === 1 ? 'copy' : 'copies'}.`);
+    } else if (store.selection.kind === 'opening') {
+      status('A door or window cannot be rotated or mirrored on its own: it follows its wall.', true);
+    } else store.transformSelection(action as 'rotate' | 'mirror-x' | 'mirror-y');
+  });
+}
 $('plan-fit').addEventListener('click', () => plan.fit());
 $('fit-all').addEventListener('click', () => {
   plan.fit();
@@ -433,6 +525,9 @@ window.addEventListener('keydown', (e) => {
   } else if (mod && key === 'y') {
     e.preventDefault();
     store.redo();
+  } else if (mod && key === 'd') {
+    e.preventDefault();
+    store.duplicateSelection();
   } else if (e.key === 'Delete' || e.key === 'Backspace') {
     store.deleteSelection();
   } else if (e.key === 'Escape') plan.setTool('select');
@@ -520,6 +615,10 @@ function renderBrowser(): void {
     ]),
   );
   group([branch('3D Views', true)], [['{3D}', '', shown.view3d, () => openView('3d')]]);
+  group(
+    [branch('Schedules/Quantities', true)],
+    [['Element schedules', '', activeView === 'schedule', () => openView('schedule')]],
+  );
 
   const walls = project.walls.filter((w) => w.levelId === store.activeLevelId);
   const wallIds = new Set(walls.map((w) => w.id));
@@ -629,7 +728,21 @@ function wallProps(wall: Wall): HTMLElement[] {
       // Keep its doors and windows inside it.
       for (const o of p.openings) if (o.wallId === id) o.offset = clampOffset(w, o.offset, o.width);
     });
+  const type = document.createElement('label');
+  type.className = 'field';
+  const select = document.createElement('select');
+  select.replaceChildren(...WALL_TYPES.map((t) => new Option(t.name, t.id)));
+  select.value = wallType(wall).id;
+  // A type brings its own thickness.
+  select.addEventListener('change', () =>
+    edit((w) => {
+      w.type = select.value;
+      w.thickness = wallType(w).thickness;
+    }),
+  );
+  type.append('Type', select);
   return [
+    type,
     mmField('Length', wallLength(wall), 10, (v) =>
       edit((w) => {
         const k = v / wallLength(w);
@@ -881,6 +994,7 @@ function render(): void {
   renderBrowser();
   renderProps();
   renderCounts();
+  for (const b of modifyButtons) b.disabled = !store.selection;
 }
 
 store.subscribe(render);

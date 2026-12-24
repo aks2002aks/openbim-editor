@@ -66,6 +66,23 @@ body.resizing canvas { pointer-events: none; }
 .panes[data-layout="plan"], .panes[data-layout="3d"] { grid-template-columns: 1fr; }
 .panes[data-layout="plan"] [data-pane="3d"], .panes[data-layout="3d"] [data-pane="plan"],
 .panes:not([data-layout="split"]) .splitter { display: none; }
+.panes[data-layout="schedule"] { grid-template-columns: 1fr; }
+.panes[data-layout="schedule"] > :not([data-pane="schedule"]), .panes:not([data-layout="schedule"]) > [data-pane="schedule"] { display: none; }
+.view.schedule { grid-template-rows: auto 1fr; }
+.view.schedule > header { display: flex; align-items: center; gap: 8px; padding: 5px 8px; background: var(--chrome); border-bottom: 1px solid var(--line); }
+.view.schedule button, .view select, .inline input, .inline select, .field select { padding: 2px 6px; border: 1px solid var(--line); border-radius: 3px; background: var(--panel); }
+.view.schedule button:hover { border-color: var(--muted); }
+.table { overflow: auto; min-height: 0; }
+.table table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.table th, .table td { padding: 4px 10px; border-bottom: 1px solid var(--grid); text-align: right; white-space: nowrap; }
+.table th { position: sticky; top: 0; background: var(--chrome); border-bottom: 1px solid var(--line); font-weight: 600; }
+.table th:first-child, .table td:first-child, .table td.text, .table th.text { text-align: left; }
+.table tfoot td { position: sticky; bottom: 0; background: var(--chrome); border-top: 1px solid var(--line); font-weight: 600; }
+.table .empty { padding: 16px; }
+.inline { display: grid; gap: 2px; align-content: center; padding-right: 6px; color: var(--muted); font-size: 11.5px; }
+.inline label { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.inline input { width: 64px; }
+.field select { width: 100%; padding: 3px 4px; color: var(--text); }
 .panes[data-layout="none"] { display: grid; place-items: center; color: var(--muted); }
 .panes[data-layout="none"] > * { display: none; }
 .panes[data-layout="none"]::after { content: "No view is open. Open one from the Project Browser."; }

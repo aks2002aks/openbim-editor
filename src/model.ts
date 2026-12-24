@@ -18,7 +18,20 @@ export interface Wall {
   by: number;
   thickness: number;
   height: number;
+  /** A WALL_TYPES id; walls without one are the generic type. */
+  type?: string;
 }
+
+/** The wall types on offer: each sets a thickness and the colour it is drawn in 3D. */
+export const WALL_TYPES = [
+  { id: 'generic230', name: 'Generic 230', thickness: 0.23, color: 0xd9d4cb },
+  { id: 'brick230', name: 'Brick 230', thickness: 0.23, color: 0xb5654a },
+  { id: 'brick115', name: 'Brick partition 115', thickness: 0.115, color: 0xc07a5e },
+  { id: 'concrete200', name: 'Concrete 200', thickness: 0.2, color: 0x9da3a8 },
+  { id: 'block150', name: 'Concrete block 150', thickness: 0.15, color: 0xbfc3c7 },
+  { id: 'timber100', name: 'Timber stud 100', thickness: 0.1, color: 0xc9a26b },
+] as const;
+export const wallType = (wall: Wall) => WALL_TYPES.find((t) => t.id === wall.type) ?? WALL_TYPES[0];
 
 export type OpeningKind = 'door' | 'window';
 
@@ -341,6 +354,60 @@ export function elementAnchor(p: Project, sel: NonNullable<Selection>): Point | 
   return item.x !== undefined ? { x: item.x, y: item.y! } : null;
 }
 
+/**
+ * Move an element by a plan transform, in place. `quarterTurn` says the
+ * transform turns things by 90°, so a column's width and depth swap. A door or
+ * window is left alone: it lives in its wall.
+ */
+export function transformElement(
+  p: Project,
+  sel: NonNullable<Selection>,
+  f: (q: Point) => Point,
+  quarterTurn = false,
+): void {
+  if (sel.kind === 'opening') return;
+  const item = (p[LISTS[sel.kind]] as { id: string }[]).find((x) => x.id === sel.id) as
+    | { points?: Point[]; ax?: number; ay?: number; bx?: number; by?: number; x?: number; y?: number; width?: number; depth?: number }
+    | undefined;
+  if (!item) return;
+  if (item.points) item.points = item.points.map(f);
+  else if (item.ax !== undefined) {
+    const a = f({ x: item.ax, y: item.ay! });
+    const b = f({ x: item.bx!, y: item.by! });
+    Object.assign(item, { ax: a.x, ay: a.y, bx: b.x, by: b.y });
+  } else if (item.x !== undefined) {
+    Object.assign(item, f({ x: item.x, y: item.y! }));
+    if (quarterTurn && sel.kind === 'column') Object.assign(item, { width: item.depth, depth: item.width });
+  }
+}
+
+/** Copy an element, the copy moved by (dx, dy). A wall takes its doors and windows along. */
+export function duplicateElement(p: Project, sel: NonNullable<Selection>, dx: number, dy: number): Selection {
+  const list = p[LISTS[sel.kind]] as { id: string }[];
+  const original = list.find((x) => x.id === sel.id);
+  if (!original) return null;
+  const copy = structuredClone(original);
+  copy.id = newId(sel.kind);
+  list.push(copy);
+  const made = { kind: sel.kind, id: copy.id };
+  if (sel.kind === 'opening') {
+    // Along the same wall, clear of the original.
+    const o = copy as unknown as Opening;
+    const wall = p.walls.find((w) => w.id === o.wallId);
+    if (wall) o.offset = clampOffset(wall, o.offset + o.width + 0.2, o.width);
+    return made;
+  }
+  transformElement(p, made, (q) => ({ x: q.x + dx, y: q.y + dy }));
+  if (sel.kind === 'wall') {
+    for (const o of p.openings.filter((x) => x.wallId === sel.id)) {
+      p.openings.push({ ...o, id: newId(o.kind), wallId: copy.id });
+    }
+  }
+  if (sel.kind === 'room') (copy as unknown as Room).name += ' copy';
+  if (sel.kind === 'grid') (copy as unknown as Grid).label += "'";
+  return made;
+}
+
 /** Keep an opening inside its wall. */
 export function clampOffset(wall: Wall, offset: number, width: number): number {
   const length = wallLength(wall);
@@ -488,6 +555,38 @@ export class Store {
     if (sel?.kind !== kind) return null;
     const list: { id: string }[] = this.project[LISTS[kind]];
     return (list.find((x) => x.id === sel.id) as Project[(typeof LISTS)[K]][number]) ?? null;
+  }
+
+  /** Copy the selected element, moved by (dx, dy), and select the copy. */
+  duplicateSelection(dx = 0.5, dy = 0.5): void {
+    const sel = this.selection;
+    if (!sel) return;
+    let made: Selection = null;
+    this.edit((p) => (made = duplicateElement(p, sel, dx, dy)));
+    if (made) this.select(made);
+  }
+
+  /** Make `count` copies of the selected element in a row, each (dx, dy) from the last. */
+  arraySelection(count: number, dx: number, dy: number): void {
+    const sel = this.selection;
+    if (!sel) return;
+    this.edit((p) => {
+      for (let i = 1; i <= count; i++) duplicateElement(p, sel, dx * i, dy * i);
+    });
+  }
+
+  /** Turn or flip the selected element about its own middle. */
+  transformSelection(how: 'rotate' | 'mirror-x' | 'mirror-y'): void {
+    const sel = this.selection;
+    const c = sel && elementAnchor(this.project, sel);
+    if (!sel || !c) return;
+    const f = {
+      // A quarter turn clockwise as seen in plan.
+      rotate: (q: Point) => ({ x: c.x - (q.y - c.y), y: c.y + (q.x - c.x) }),
+      'mirror-x': (q: Point) => ({ x: 2 * c.x - q.x, y: q.y }),
+      'mirror-y': (q: Point) => ({ x: q.x, y: 2 * c.y - q.y }),
+    }[how];
+    this.edit((p) => transformElement(p, sel, f, how === 'rotate'));
   }
 
   addDimension(ax: number, ay: number, bx: number, by: number): void {

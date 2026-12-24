@@ -4,7 +4,20 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { Opening, stairSteps, Store, wallLength } from './model';
+import { Opening, stairSteps, Store, WALL_TYPES, wallLength, wallType } from './model';
+
+/** The 3D view's camera: perspective, or a flat view from above or from one side. */
+export type ViewName = '3d' | 'top' | 'south' | 'north' | 'east' | 'west';
+export type VisualStyle = 'shaded' | 'edges' | 'hidden' | 'wireframe';
+
+/** Where each flat view looks from (plan north is -z), and which way is up in it. */
+const VIEW_FROM: Record<Exclude<ViewName, '3d'>, { from: [number, number, number]; up: [number, number, number] }> = {
+  top: { from: [0, 1, 0], up: [0, 0, -1] },
+  south: { from: [0, 0, 1], up: [0, 1, 0] },
+  north: { from: [0, 0, -1], up: [0, 1, 0] },
+  east: { from: [1, 0, 0], up: [0, 1, 0] },
+  west: { from: [-1, 0, 0], up: [0, 1, 0] },
+};
 import { roofTriangles } from './roof';
 
 export class View3D {
@@ -14,6 +27,29 @@ export class View3D {
   private controls: OrbitControls;
   private group = new THREE.Group();
   private wallMaterial = new THREE.MeshStandardMaterial({ color: 0xd9d4cb, roughness: 0.9 });
+  /** One material per wall type, by its id. */
+  private typeMaterials = new Map<string, THREE.Material>(
+    WALL_TYPES.map((t) => [t.id, new THREE.MeshStandardMaterial({ color: t.color, roughness: 0.9 })]),
+  );
+  private ortho = new THREE.OrthographicCamera(-10, 10, 10, -10, -2000, 2000);
+  /** The camera in use: `camera` for 3D, `ortho` for the flat views. */
+  private active: THREE.Camera = this.camera;
+  /** Half the height the flat camera shows at zoom 1, in metres. */
+  private orthoHalf = 10;
+  viewName: ViewName = '3d';
+  style: VisualStyle = 'shaded';
+  private unitEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
+  private edgeMaterial = new THREE.LineBasicMaterial({ color: 0x1d2530 });
+  private edgeLitMaterial = new THREE.LineBasicMaterial({ color: 0x0f6fde });
+  private paperMaterial = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
+  });
+  private wireMaterial = new THREE.MeshBasicMaterial({ color: 0x33404d, wireframe: true });
+  private wireLitMaterial = new THREE.MeshBasicMaterial({ color: 0x0f6fde, wireframe: true });
   private fadedMaterial = new THREE.MeshStandardMaterial({
     color: 0xd9d4cb,
     roughness: 0.9,
@@ -78,7 +114,7 @@ export class View3D {
       this.resize();
       if (this.dirty) this.rebuild();
       this.controls.update();
-      this.renderer.render(this.scene, this.camera);
+      this.renderer.render(this.scene, this.active);
     };
     tick();
   }
@@ -92,13 +128,14 @@ export class View3D {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.frameOrtho();
   }
 
   private rebuild(): void {
     this.dirty = false;
     this.group.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      if (mesh.isMesh && mesh.geometry !== this.unit) mesh.geometry.dispose();
+      const geometry = (obj as THREE.Mesh).geometry;
+      if (geometry && geometry !== this.unit && geometry !== this.unitEdges) geometry.dispose();
     });
     this.group.clear();
     const { project, activeLevelId } = this.store;
@@ -117,7 +154,7 @@ export class View3D {
       const material = wallSelected
         ? this.selectedMaterial
         : wall.levelId === activeLevelId || this.exporting
-          ? this.wallMaterial
+          ? (this.typeMaterials.get(wallType(wall).id) ?? this.wallMaterial)
           : this.fadedMaterial;
       // The wall's own frame: x along it from its start, y up, z across it.
       const frame = new THREE.Group();
@@ -228,6 +265,53 @@ export class View3D {
       }
       this.group.add(flight);
     }
+
+    if (!this.exporting && this.style !== 'shaded') this.applyStyle();
+  }
+
+  /** Redraw the model in the visual style: edges over shading, white faces with edges, or wires. */
+  private applyStyle(): void {
+    const meshes: THREE.Mesh[] = [];
+    this.group.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) meshes.push(obj as THREE.Mesh);
+    });
+    for (const mesh of meshes) {
+      const lit = mesh.material === this.selectedMaterial;
+      if (this.style === 'wireframe') {
+        mesh.material = lit ? this.wireLitMaterial : this.wireMaterial;
+        continue;
+      }
+      const edges = mesh.geometry === this.unit ? this.unitEdges : new THREE.EdgesGeometry(mesh.geometry, 20);
+      mesh.add(new THREE.LineSegments(edges, lit ? this.edgeLitMaterial : this.edgeMaterial));
+      if (this.style === 'hidden' && !lit) mesh.material = this.paperMaterial;
+    }
+  }
+
+  setStyle(style: VisualStyle): void {
+    this.style = style;
+    this.dirty = true;
+  }
+
+  /** Switch between the 3D view and the flat views from above and from each side. */
+  setView(name: ViewName): void {
+    this.viewName = name;
+    const flat = name !== '3d';
+    this.active = flat ? this.ortho : this.camera;
+    this.controls.object = this.active as THREE.PerspectiveCamera;
+    this.controls.enableRotate = !flat;
+    // A flat view cannot orbit, so its left drag pans.
+    this.controls.mouseButtons.LEFT = flat ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+    this.fit();
+  }
+
+  /** Size the flat camera's box to the canvas. */
+  private frameOrtho(): void {
+    const aspect = this.canvas.clientWidth / Math.max(this.canvas.clientHeight, 1);
+    this.ortho.left = -this.orthoHalf * aspect;
+    this.ortho.right = this.orthoHalf * aspect;
+    this.ortho.top = this.orthoHalf;
+    this.ortho.bottom = -this.orthoHalf;
+    this.ortho.updateProjectionMatrix();
   }
 
   private pick(e: PointerEvent): void {
@@ -237,8 +321,10 @@ export class View3D {
       -((e.clientY - rect.top) / rect.height) * 2 + 1,
     );
     const ray = new THREE.Raycaster();
-    ray.setFromCamera(point, this.camera);
-    const data = ray.intersectObjects(this.group.children, true)[0]?.object.userData ?? {};
+    ray.setFromCamera(point, this.active);
+    // Edge lines carry no ids: the first face under the pointer is what was clicked.
+    const hits = ray.intersectObjects(this.group.children, true);
+    const data = hits.find((h) => (h.object as THREE.Mesh).isMesh)?.object.userData ?? {};
     const { project } = this.store;
     const opening = project.openings.find((o) => o.id === data.openingId);
     const wall = project.walls.find((w) => w.id === (opening ? opening.wallId : data.wallId));
@@ -325,6 +411,17 @@ export class View3D {
     if (this.reference) box.expandByObject(this.reference);
     if (box.isEmpty()) return;
     const sphere = box.getBoundingSphere(new THREE.Sphere());
+    if (this.viewName !== '3d') {
+      const { from, up } = VIEW_FROM[this.viewName];
+      this.orthoHalf = Math.max(sphere.radius, 2) * 1.15;
+      this.ortho.zoom = 1;
+      this.ortho.up.set(...up);
+      this.ortho.position.copy(sphere.center).addScaledVector(new THREE.Vector3(...from), sphere.radius * 4 + 50);
+      this.controls.target.copy(sphere.center);
+      this.ortho.lookAt(sphere.center);
+      this.frameOrtho();
+      return;
+    }
     const distance = Math.max(sphere.radius, 2) / Math.sin((this.camera.fov * Math.PI) / 360);
     this.camera.position
       .copy(sphere.center)

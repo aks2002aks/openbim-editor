@@ -37,6 +37,7 @@
         <button role="tab" data-tab="annotate" aria-selected="false">Annotate</button>
         <button role="tab" data-tab="insert" aria-selected="false">Insert</button>
         <button role="tab" data-tab="view" aria-selected="false">View</button>
+        <button role="tab" data-tab="modify" aria-selected="false">Modify</button>
       </div>
 
       <div class="tabpanel" data-panel="architecture">
@@ -130,6 +131,36 @@
         </div>
       </div>
 
+      <div class="tabpanel" data-panel="modify" hidden>
+        <div class="group">
+          <div class="tools">
+            <button class="tool big" data-tool="select" title="Modify: select and edit elements (V)"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-2 6z" /></svg><span>Modify</span></button>
+          </div>
+          <div class="caption">Select</div>
+        </div>
+        <div class="group">
+          <div class="tools">
+            <button class="tool" data-modify="copy" title="Copy the selected element (Ctrl/Cmd+D)"><svg viewBox="0 0 24 24"><path d="M8 8h12v12H8zM4 16V4h12" /></svg><span>Copy</span></button>
+            <button class="tool" data-modify="rotate" title="Rotate the selected element a quarter turn"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-3-6.2M20 4v5h-5" /></svg><span>Rotate</span></button>
+            <button class="tool" data-modify="mirror-x" title="Mirror the selected element left to right"><svg viewBox="0 0 24 24"><path d="M12 3v18M9 7l-5 5 5 5zM15 7l5 5-5 5" /></svg><span>Mirror ↔</span></button>
+            <button class="tool" data-modify="mirror-y" title="Mirror the selected element top to bottom"><svg viewBox="0 0 24 24"><path d="M3 12h18M7 9l5-5 5 5zM7 15l5 5 5-5" /></svg><span>Mirror ↕</span></button>
+            <button class="tool" data-modify="delete" title="Delete the selected element (Delete)"><svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13" /></svg><span>Delete</span></button>
+          </div>
+          <div class="caption">Modify</div>
+        </div>
+        <div class="group">
+          <div class="tools">
+            <div class="inline">
+              <label>Copies <input id="array-count" type="number" min="1" max="50" value="3" /></label>
+              <label>Spacing (mm) <input id="array-spacing" type="number" min="10" step="100" value="1000" /></label>
+              <label>Direction <select id="array-direction"><option value="x">Right</option><option value="-x">Left</option><option value="-y">Up</option><option value="y">Down</option></select></label>
+            </div>
+            <button class="tool" data-modify="array" title="Copy the selected element in a row"><svg viewBox="0 0 24 24"><path d="M3 9h4v6H3zM10 9h4v6h-4zM17 9h4v6h-4z" /></svg><span>Array</span></button>
+          </div>
+          <div class="caption">Array</div>
+        </div>
+      </div>
+
       <div class="tabpanel" data-panel="view" hidden>
         <div class="group">
           <div class="tools">
@@ -150,6 +181,12 @@
             <button class="tool" id="fit-all" title="Zoom every view to the model"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg><span>Zoom all</span></button>
           </div>
           <div class="caption">Navigate</div>
+        </div>
+        <div class="group">
+          <div class="tools">
+            <button class="tool" id="open-schedule" title="Open schedules and quantities as a view"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 10h18M3 15h18M9 5v14" /></svg><span>Schedules</span></button>
+          </div>
+          <div class="caption">Create</div>
         </div>
       </div>
     </nav>
@@ -190,11 +227,24 @@
           <section class="view" data-pane="3d">
             <div class="canvas"><canvas id="view3d"></canvas></div>
             <footer>
-              <span>{3D} · Shaded</span>
+              <select id="view3d-view" aria-label="3D view direction" title="View direction">
+                <option value="3d">3D</option><option value="top">Top</option><option value="south">South elevation</option><option value="north">North elevation</option><option value="east">East elevation</option><option value="west">West elevation</option>
+              </select>
+              <select id="view3d-style" aria-label="Visual style" title="Visual style">
+                <option value="shaded">Shaded</option><option value="edges">Shaded with edges</option><option value="hidden">Hidden line</option><option value="wireframe">Wireframe</option>
+              </select>
               <button id="fit" title="Zoom the 3D view to the model"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg></button>
               <span class="spacer"></span>
               <span>Drag to orbit · scroll to zoom</span>
             </footer>
+          </section>
+          <section class="view schedule" data-pane="schedule">
+            <header>
+              <label>Schedule <select id="schedule-name"></select></label>
+              <span class="spacer"></span>
+              <button id="schedule-csv" title="Save this schedule as a CSV file for a spreadsheet">Export CSV</button>
+            </header>
+            <div class="table" id="schedule-table"></div>
           </section>
         </div>
       </div>
