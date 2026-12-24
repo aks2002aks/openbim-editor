@@ -47,10 +47,10 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | User Interface toggles (Properties, Project Browser, status bar) | done | View tab |
 | Parametric constraints (locks, equal spacing, aligned-to) | todo | |
 | Bidirectional associativity across views | partial | plan, 3D, schedules, sheets and properties share one model; dimensions follow the wall ends they are drawn on |
-| Phasing | partial | named phases, created and demolished per element, a phase to view by (existing greyed, demolition red, future hidden); schedules and exports ignore it |
+| Phasing | partial | named phases, created and demolished per element, a phase to view by (existing greyed, demolition red, future hidden); schedules follow the phase shown; exports include every phase |
 | Design options | partial | named options; elements assigned in Properties; the views show the main model plus one option; accept an option as the design; no option sets |
 | Worksets / multi-user worksharing | partial | a central project on the worksharing server (`npm run share`, a Rust program; this machine only by default, with an optional password); no worksets, borrowing or element locks |
-| Units and project settings | partial | Properties lengths in mm, cm, m, inches or feet (per browser); lists and ribbon fields stay in mm; no feet-and-inches entry |
+| Units and project settings | partial | Properties lengths in mm, cm, m, inches, feet, or feet and inches with fractions (per browser); lists and ribbon fields stay in mm |
 | Selection: multi-select, window select | done | shift-click and a selection box; group move, copy, rotate, mirror, delete |
 | Selection filters, select all instances | done | Select all instances on the level by kind and type; a filter that keeps chosen kinds in the selection |
 
@@ -156,7 +156,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Callout, drafting view, legend | partial | callouts framed on a plan and shown enlarged on a sheet; a legend view of materials, line types and colour fill; no drafting views |
 | Reflected ceiling plan, structural plan, area plan | partial | plan kinds (floor, reflected ceiling, structural, services) as category presets of the one plan window; not separate saved views |
 | Camera and walkthrough | partial | a walkthrough view at eye height, walked with the keyboard; saved cameras (per browser); no recorded paths |
-| Schedules / quantities | partial | fixed columns per category with a column chooser, totals, CSV export; sort by a column and filter rows; not editable |
+| Schedules / quantities | partial | fixed columns per category with a column chooser, totals, CSV export; sort and filter; a row selects its element; rows follow the phase and design option shown; cells are not editable |
 | Sheet list, note block | done | sheet list; general notes as a note block on sheets |
 | Sheets, title blocks, print to PDF | partial | sheets stored in the project with several views (plans, callouts, 3D views, elevations, sections, schedules, legends, notes), shared evenly or dragged into place; fixed title block |
 | Viewports, sheet list, revisions on sheets | done | sheet list, revisions with a table on every sheet; views dragged and sized on the sheet, or placed by typed position |
@@ -200,7 +200,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Energy, daylight, heating and cooling loads, carbon | partial | a steady-state heat-loss estimate: fabric from areas, type layers and material conductivity, plus ventilation from room volume and air changes; embodied carbon of walls and slabs from typical figures; no solar gain, daylight or cooling |
 | Material Browser | partial | project materials with Identity, Graphics, Physical and Thermal properties; search, categories, new, duplicate, delete; no appearance assets or external libraries |
 | Paint | partial | paints whole elements, not single faces |
-| Material take-off | partial | Materials schedule: volume, mass and cost of wall and floor layers |
+| Material take-off | done | Materials schedule: volume, mass and cost of every material in walls, slabs and roofs (layer by layer), columns, beams, braces and footings |
 | Project parameters, shared parameters, project units | partial | project parameters (text, number, yes/no) by category, edited in Properties and listed in a schedule; no shared parameter files |
 | Purge, transfer project standards, warnings review | done | Purge unused materials and types; transfer materials, types and families from another project file; a warnings review |
 | Visual programming (Dynamo-style) | todo | |

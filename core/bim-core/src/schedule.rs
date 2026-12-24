@@ -43,6 +43,8 @@ impl From<f64> for Cell {
 pub struct Schedule {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<Cell>>,
+    /// The id of the element each row is about, in the order of `rows`; empty where a row is not one element.
+    pub ids: Vec<String>,
     /// One value per column: a total, or empty text where a total means nothing.
     pub totals: Vec<Cell>,
 }
@@ -82,6 +84,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
     let level = |id: &str| p.level(id).map_or(String::new(), |l| l.name.clone());
     let columns: Vec<&str>;
     let mut rows: Vec<Vec<Cell>> = Vec::new();
+    let mut ids: Vec<String> = Vec::new();
     // Columns that are added up in the totals row, each with the places it is rounded to.
     let summed: Vec<usize>;
 
@@ -92,6 +95,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
             for w in &p.walls {
                 let area = net_wall_area(p, w);
                 let ty = p.wall_type(w);
+                ids.push(w.id.clone());
                 rows.push(vec![
                     wall_label(p, w).into(),
                     level(&w.level_id).into(),
@@ -123,6 +127,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                     ),
                     None => word.to_string(),
                 };
+                ids.push(o.id.clone());
                 rows.push(vec![
                     label.into(),
                     wall.map_or(String::new(), |w| level(&w.level_id)).into(),
@@ -138,6 +143,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
             columns = vec!["Name", "Level", "Area (m²)", "Perimeter (mm)"];
             summed = vec![2];
             for r in &p.rooms {
+                ids.push(r.id.clone());
                 rows.push(vec![
                     r.name.as_str().into(),
                     level(&r.level_id).into(),
@@ -150,6 +156,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
             columns = vec!["Name", "Level", "Width (mm)", "Depth (mm)", "Height (mm)", "Volume (m³)"];
             summed = vec![5];
             for c in &p.columns {
+                ids.push(c.id.clone());
                 rows.push(vec![
                     numbered("Column", p.columns.iter().filter(|x| x.level_id == c.level_id), |x| x.id == c.id).into(),
                     level(&c.level_id).into(),
@@ -167,6 +174,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                 let rise = p.level(&t.level_id).map_or(3.0, |l| l.height);
                 let run = (t.bx - t.ax).hypot(t.by - t.ay);
                 let steps = stair_steps(run, rise);
+                ids.push(t.id.clone());
                 rows.push(vec![
                     numbered("Stair", p.stairs.iter().filter(|x| x.level_id == t.level_id), |x| x.id == t.id).into(),
                     level(&t.level_id).into(),
@@ -184,6 +192,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
             for c in &p.components {
                 let fam = p.family_info(&c.family);
                 let material = c.material_id.as_deref().or(fam.as_ref().map(|f| f.material_id.as_str())).and_then(|id| p.material(id));
+                ids.push(c.id.clone());
                 rows.push(vec![
                     numbered("Component", p.components.iter().filter(|x| x.level_id == c.level_id), |x| x.id == c.id).into(),
                     level(&c.level_id).into(),
@@ -206,6 +215,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                 let length = (m.bx - m.ax).hypot(m.by - m.ay);
                 // A pipe is round: its section is a circle on its diameter.
                 let section = if m.role == "pipe" || m.role == "conduit" { std::f64::consts::PI * m.width * m.width / 4.0 } else { m.width * m.depth };
+                ids.push(m.id.clone());
                 rows.push(vec![
                     p.label(&crate::model::Sel::new(crate::model::Kind::Member, &m.id)).unwrap_or_default().into(),
                     level(&m.level_id).into(),
@@ -232,6 +242,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
             columns = vec!["Kind", "Of", "Level", "Size (mm)", "Height (mm)"];
             summed = vec![];
             for f in p.fittings() {
+                ids.push(f.member_id.clone());
                 rows.push(vec![capitalise_word(&f.kind).into(), capitalise_word(&f.role).into(), level(&f.level_id).into(), mm(f.size).into(), mm(f.offset).into()]);
             }
         }
@@ -243,6 +254,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                 let Some(sel) = p.find(id) else { continue };
                 for param in p.parameters.iter().filter(|q| values.contains_key(&q.id)) {
                     let value = &values[&param.id];
+                    ids.push(id.clone());
                     rows.push(vec![
                         p.label(&sel).unwrap_or_default().into(),
                         p.level_of(&sel).map(|l| level(&l)).unwrap_or_default().into(),
@@ -257,7 +269,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
             }
         }
         "Materials" => {
-            // A take-off: the volume of each material in the walls and floors, layer by layer.
+            // A take-off: the volume of each material in everything built, layer by layer where there are layers.
             columns = vec!["Material", "Category", "Volume (m³)", "Mass (kg)", "Cost"];
             summed = vec![2, 3, 4];
             let mut volumes: Vec<(String, f64)> = Vec::new();
@@ -273,8 +285,9 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                     (None, None) => {}
                 }
             }
-            for s in p.slabs.iter().filter(|s| s.kind == "floor") {
-                let area = polygon_area(&s.points);
+            for s in &p.slabs {
+                // A pitched roof's surface is larger than its plan.
+                let area = polygon_area(&s.points) / if s.kind == "roof" { s.pitch.min(80.0).to_radians().cos() } else { 1.0 };
                 let ty = s.type_id.as_ref().and_then(|id| p.types.iter().find(|t| t.kind == "floor" && &t.id == id));
                 match (&s.material_id, ty) {
                     (Some(id), _) => add(id, area * s.thickness),
@@ -282,8 +295,21 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                     (None, None) => add("concrete", area * s.thickness),
                 }
             }
+            // What has one material: its own, or concrete where none is given (steel for a brace).
+            let of = |own: &Option<String>, fallback: &str| own.clone().unwrap_or_else(|| fallback.to_string());
+            for c in &p.columns {
+                add(&of(&c.material_id, "concrete"), c.width * c.depth * c.height);
+            }
+            for m in p.members.iter().filter(|m| matches!(m.role.as_str(), "beam" | "strip" | "brace")) {
+                let length = ((m.bx - m.ax).hypot(m.by - m.ay).powi(2) + m.rise * m.rise).sqrt();
+                add(&of(&m.material_id, if m.role == "brace" { "steel" } else { "concrete" }), m.width * m.depth * length);
+            }
+            for f in &p.footings {
+                add(&of(&f.material_id, "concrete"), f.width * f.depth * f.thickness);
+            }
             for (id, volume) in volumes {
                 let m = p.material(&id);
+                ids.push(String::new());
                 rows.push(vec![
                     m.map_or(id.as_str(), |m| m.name.as_str()).into(),
                     m.map_or("", |m| m.category.as_str()).into(),
@@ -306,6 +332,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                     _ => "Ceiling",
                 };
                 let kind = if pitched { format!("Roof, {}° pitch", s.pitch) } else { word.to_string() };
+                ids.push(s.id.clone());
                 rows.push(vec![
                     numbered(word, p.slabs.iter().filter(|x| x.level_id == s.level_id && x.kind == s.kind), |x| x.id == s.id).into(),
                     level(&s.level_id).into(),
@@ -331,7 +358,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
             }
         })
         .collect();
-    Schedule { columns: columns.into_iter().map(String::from).collect(), rows, totals }
+    Schedule { columns: columns.into_iter().map(String::from).collect(), rows, ids, totals }
 }
 
 /// A number as a spreadsheet reads it: whole numbers without a decimal point.

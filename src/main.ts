@@ -43,7 +43,7 @@ import { fillLegend, PLAN_TYPES, ViewSettings } from './visibility';
 import { readDxf } from './dxf';
 import { readPdfPage } from './pdf-link';
 import { fetchCentral, merge, readLink, sendCentral, watchCentral, writeLink } from './share';
-import { currentUnit, fromUnit, setUnit, toUnit, Unit, UNIT_NAMES, unitStep } from './units';
+import { currentUnit, feetInches, fromUnit, parseFeetInches, setUnit, toUnit, Unit, UNIT_NAMES, unitStep } from './units';
 import { beamSystem, modifyTool, PlanView, Tool, topoTool } from './plan';
 import { buildSchedule, coreVersion, scheduleCsv, SCHEDULES, toIfc } from './core';
 import { View3D, ViewName, VisualStyle } from './view3d';
@@ -859,7 +859,16 @@ function renderSchedule(): void {
   }
   // Rows can be narrowed by a word and ordered by a column.
   const wanted = scheduleFilter.value.trim().toLowerCase();
-  let rows = wanted ? schedule.rows.filter((row) => row.some((v) => String(v).toLowerCase().includes(wanted))) : [...schedule.rows];
+  // Each row keeps the id of its element. A schedule follows the views: what the phase or the design option
+  // shown leaves out of them is left out of it too, and demolished work is not counted as there.
+  const statuses = view.phase ? store.phaseStatuses(view.phase) : {};
+  const idOf = new Map(schedule.rows.map((row, i) => [row, schedule.ids?.[i] ?? '']));
+  const inView = schedule.rows.filter((row) => {
+    const id = idOf.get(row);
+    return !id || (statuses[id] !== 'hidden' && statuses[id] !== 'demolished' && !view.inOtherOption(store.project, id));
+  });
+  const filteredByView = inView.length !== schedule.rows.length;
+  let rows = wanted ? inView.filter((row) => row.some((v) => String(v).toLowerCase().includes(wanted))) : [...inView];
   if (scheduleSort && scheduleSort.name === scheduleSelect.value && scheduleSort.column < schedule.columns.length) {
     const { column, descending } = scheduleSort;
     rows.sort((a, b) => {
@@ -896,9 +905,24 @@ function renderSchedule(): void {
   });
   // Headings sit over their column: right for numbers, left for words.
   schedule.rows[0].forEach((value, i) => (head.rows[0].cells[i].className = typeof value === 'string' ? 'text' : ''));
-  table.createTBody().append(...rows.map((row) => line(row, 'td')));
+  table.createTBody().append(
+    ...rows.map((row) => {
+      const tr = line(row, 'td');
+      const sel = idOf.get(row) ? store.find(idOf.get(row)!) : null;
+      if (sel) {
+        // A row is its element: clicking it selects it in the model.
+        tr.style.cursor = 'pointer';
+        tr.title = 'Select this element in the model';
+        tr.addEventListener('click', () => {
+          store.select(sel);
+          status(`${store.label(sel) ?? 'Element'} selected. Its properties are on the left; switch to a plan or the 3D view to see it.`);
+        });
+      }
+      return tr;
+    }),
+  );
   // The totals are the whole schedule's, so a filtered table says how much of it is shown instead.
-  if (wanted) table.createTFoot().append(line([`${rows.length} of ${schedule.rows.length} rows shown`, ...schedule.columns.slice(1).map(() => '')], 'td'));
+  if (wanted || filteredByView) table.createTFoot().append(line([`${rows.length} of ${schedule.rows.length} rows shown${filteredByView ? ' (the phase or design option shown leaves the rest out)' : ''}`, ...schedule.columns.slice(1).map(() => '')], 'td'));
   else table.createTFoot().append(line(schedule.totals, 'td'));
   // Columns turned off are left out of the table (the CSV keeps them all).
   const off = scheduleHidden.get(scheduleSelect.value);
@@ -906,6 +930,10 @@ function renderSchedule(): void {
   holder.replaceChildren(table);
 }
 scheduleSelect.addEventListener('change', renderSchedule);
+// What the views leave out, the schedule leaves out: it is redrawn when the phase or the option shown changes.
+view.subscribe(() => {
+  if (activeView === 'schedule') renderSchedule();
+});
 scheduleFilter.addEventListener('input', renderSchedule);
 $('schedule-csv').addEventListener('click', () => {
   const schedule = buildSchedule(store.project, scheduleSelect.value);
@@ -1631,6 +1659,23 @@ function mmField(label: string, metres: number, min: number, apply: (metres: num
   const row = document.createElement('label');
   row.className = 'field';
   const input = document.createElement('input');
+  if (currentUnit() === 'ftin') {
+    // Feet and inches are typed as text: 5' 6 1/2", 5-6, 66" or 5.5.
+    input.value = feetInches(metres);
+    input.title = `Feet and inches, such as 5' 6 1/2", 5-6 or 66"`;
+    input.addEventListener('change', () => {
+      const value = parseFeetInches(input.value);
+      if (value === null || value < min / 1000 - 1e-9) {
+        input.value = feetInches(metres);
+        return status(value === null ? `${label}: type feet and inches, such as 5' 6", 5-6 or 66".` : `${label} must be at least ${feetInches(min / 1000)}.`, true);
+      }
+      // Leaving a field as it was shown must not nudge the model by the rounding of the display.
+      if (feetInches(value) === feetInches(metres)) return void (input.value = feetInches(metres));
+      apply(value);
+    });
+    row.append(label, input);
+    return row;
+  }
   input.type = 'number';
   // Typed and shown in the unit chosen in the status bar; `min` is in millimetres.
   input.step = unitStep();

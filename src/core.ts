@@ -57,6 +57,8 @@ export function toIfc(project: Project): string {
 export interface Schedule {
   columns: string[];
   rows: (string | number)[][];
+  /** The id of the element each row is about, in the order of `rows`; '' where a row is not one element. */
+  ids: string[];
   /** One value per column: a total, or '' where a total means nothing. */
   totals: (string | number)[];
 }
