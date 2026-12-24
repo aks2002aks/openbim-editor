@@ -295,6 +295,19 @@ export class PlanView {
 
   /** Snap as the core says: to a wall end if one is near, else the grid, locked to 45° from `from` unless `free`. */
   private snap(p: Point, free: boolean, from: Point | null = this.start): Point {
+    // A point of what is shown under the plan (a drawing's line ends, a scan's slice) catches first, so that
+    // it can be traced; a very large underlay is left out, to keep the pointer quick.
+    const u = this.underlay;
+    if (u && u.length <= 400_000) {
+      const reach = SNAP_PX / this.scale;
+      let best = reach;
+      let found: Point | null = null;
+      for (let i = 0; i < u.length; i += 2) {
+        const d = Math.hypot(u[i] - p.x, u[i + 1] - p.y);
+        if (d < best) [best, found] = [d, { x: u[i], y: u[i + 1] }];
+      }
+      if (found) return found;
+    }
     return this.store.snap(p, free, from, SNAP_PX / this.scale);
   }
 
