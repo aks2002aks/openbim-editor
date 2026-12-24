@@ -5,7 +5,7 @@
 //! line of facts beside it saying whose it is and how to shade it. Triangles
 //! wind counter-clockwise seen from outside.
 
-use crate::geometry::{component_parts, roof_triangles, stair_steps, wall_centre};
+use crate::geometry::{component_parts, offset_polygon, roof_faces, stair_steps, wall_centre};
 use crate::model::{Kind, Point, Project, Sel, Wall};
 use serde::Serialize;
 
@@ -342,7 +342,7 @@ pub fn scene(project: &Project) -> Scene {
         };
         if role == "roof" && slab.pitch > 0.0 {
             let base = level.elevation + level.height;
-            for t in roof_triangles(&slab.points, slab.pitch, slab.shape.as_deref() == Some("gable")).chunks_exact(9) {
+            for t in roof_faces(slab).chunks_exact(9) {
                 b.tri([t[0], base + t[1], t[2]], [t[3], base + t[4], t[5]], [t[6], base + t[7], t[8]]);
             }
         } else {
@@ -355,7 +355,9 @@ pub fn scene(project: &Project) -> Scene {
                 }
                 _ => (level.elevation + level.height, level.elevation + level.height + slab.thickness),
             };
-            b.prism_with_holes(&slab.points, &p.slab_holes(slab), y0, y1);
+            // A flat roof runs out past its boundary by its overhang.
+            let outline = if role == "roof" { offset_polygon(&slab.points, slab.overhang.unwrap_or(0.0).max(0.0)) } else { slab.points.clone() };
+            b.prism_with_holes(&outline, &p.slab_holes(slab), y0, y1);
         }
         b.item(start, Kind::Slab, &slab.id, &slab.level_id, role, true);
     }

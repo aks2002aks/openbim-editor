@@ -73,7 +73,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Component | partial | ten built-in families (furniture, casework, plumbing fixtures, equipment) with size, material and identity fields; no family files or editor |
 | In-place extrusion (solid and void) | partial | boundary, start and end, material; a void is shown and excluded from IFC but does not cut other elements; no work planes |
 | Column (architectural) | done | rectangular |
-| Roof by footprint | partial | flat; hip or gable on rectangles; single peak otherwise; no overhang |
+| Roof by footprint | partial | flat; hip or gable on rectangles; single peak otherwise; overhang |
 | Roof by extrusion, by face; fascia, gutter, soffit | todo | |
 | Ceiling | done | boundary and height |
 | Floor | done | boundary by corners or rectangle, layered types; no slope or openings |
@@ -141,8 +141,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Text | partial | single line; no leaders or formatting |
 | Tag by category | partial | names the element; no tag families or parameters |
 | Tag all, room tag, area tag, material tag, keynotes | partial | Tag all not tagged (doors, windows, rooms, columns, components); no material tags or keynotes |
-| Detail line, region (filled, masking), detail component, insulation | todo | |
-| Symbols, revision cloud | todo | |
+| Detail line, region (filled, masking), detail component, insulation | partial | detail lines (solid, dashed, centre), filled regions (hatch, crosshatch, solid) and masking regions on plans; no detail components or insulation |
+| Symbols, revision cloud | partial | revision clouds; no symbols or revision table |
 
 ## View tab
 
@@ -178,7 +178,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Array | partial | linear; no radial |
 | Delete | done | |
 | Align, offset, trim/extend to corner, split | partial | walls only; offset also on other lines; no trim to a single boundary |
-| Scale, pin | todo | |
+| Scale, pin | partial | pin in place (no drag, turn, mirror or delete); no scale |
 | Join / unjoin geometry, cut, paint, wall joins | todo | |
 | Copy / paste between levels, match type, create similar | partial | copy, cut and paste to the same place on another level; Create similar; no match type |
 | Measure | done | between two points in plan |

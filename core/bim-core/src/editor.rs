@@ -150,6 +150,7 @@ impl Project {
             Kind::Room => self.rooms.iter().find(|x| x.id == sel.id).map(|x| &x.points),
             Kind::Extrusion => self.extrusions.iter().find(|x| x.id == sel.id).map(|x| &x.points),
             Kind::Shaft => self.shafts.iter().find(|x| x.id == sel.id).map(|x| &x.points),
+            Kind::Detail => self.details.iter().find(|x| x.id == sel.id).map(|x| &x.points),
             _ => None,
         }
     }
@@ -160,6 +161,7 @@ impl Project {
             Kind::Room => self.rooms.iter_mut().find(|x| x.id == sel.id).map(|x| &mut x.points),
             Kind::Extrusion => self.extrusions.iter_mut().find(|x| x.id == sel.id).map(|x| &mut x.points),
             Kind::Shaft => self.shafts.iter_mut().find(|x| x.id == sel.id).map(|x| &mut x.points),
+            Kind::Detail => self.details.iter_mut().find(|x| x.id == sel.id).map(|x| &mut x.points),
             _ => None,
         }
     }
@@ -374,6 +376,7 @@ impl Editor {
                 _ => 0.02,
             },
             pitch: 0.0,
+            overhang: None,
             shape: None,
             height,
             type_id: ty.map(|t| t.id),
@@ -565,6 +568,28 @@ impl Editor {
         self.checkpoint();
         self.project.extrusions.push(Extrusion { id: id.clone(), level_id: level.into(), points, start: 0.0, end: 1.0, void: false, material_id: None });
         id
+    }
+
+    /// Add drafting to a plan: `shape` is "line", "region", "mask" or "cloud".
+    pub fn add_detail(&mut self, level: &str, shape: &str, points: Vec<Point>) -> String {
+        let id = self.new_id("detail");
+        self.checkpoint();
+        self.project.details.push(Detail { id: id.clone(), level_id: level.into(), shape: shape.into(), points, style: None, pattern: None });
+        id
+    }
+
+    /// Pin elements in place, or let them go.
+    pub fn set_pinned(&mut self, sels: &[Sel], pinned: bool) {
+        self.checkpoint();
+        self.project.pinned.retain(|id| !sels.iter().any(|s| &s.id == id));
+        if pinned {
+            self.project.pinned.extend(sels.iter().map(|s| s.id.clone()));
+        }
+    }
+
+    /// The elements of a selection that are free to change: those not pinned.
+    fn free(&self, sels: &[Sel]) -> Vec<Sel> {
+        sels.iter().filter(|s| !self.project.pinned.contains(&s.id)).cloned().collect()
     }
 
     /// Add a shaft: an opening cut through the slabs it passes.
@@ -765,6 +790,7 @@ impl Editor {
 
     /// Delete elements, as one step. A wall takes its doors and windows; a tag goes with the element it names.
     pub fn delete(&mut self, sels: &[Sel]) {
+        let sels = &self.free(sels)[..];
         if sels.is_empty() {
             return;
         }
@@ -778,6 +804,7 @@ impl Editor {
         for sel in sels {
             self.project.phasing.remove(&sel.id);
         }
+        self.project.pinned.retain(|id| !sels.iter().any(|s| &s.id == id));
         let p = &self.project;
         let alive: Vec<bool> = p.tags.iter().map(|t| p.anchor(&t.target).is_some()).collect();
         let mut alive = alive.into_iter();
@@ -845,6 +872,7 @@ impl Editor {
 
     /// Turn ("rotate") or flip ("mirror-x", "mirror-y") elements about their shared middle.
     pub fn transform(&mut self, sels: &[Sel], how: &str) {
+        let sels = &self.free(sels)[..];
         let anchors: Vec<Point> = sels.iter().filter_map(|s| self.project.anchor(s)).collect();
         if anchors.is_empty() {
             return;
@@ -1056,6 +1084,12 @@ impl Editor {
     /// Take hold of an element (or, with a `group` of several, all of them)
     /// at `from`. Nothing changes until the first [`Editor::drag_to`].
     pub fn drag_begin(&mut self, sel: Sel, part: Part, from: Point, group: Vec<Sel>, level: &str) {
+        // A pinned element stays put, and is left behind when a group it is in is dragged.
+        if self.project.pinned.contains(&sel.id) {
+            self.drag = None;
+            return;
+        }
+        let group = self.free(&group);
         let base = self.project.clone();
         let mut links = vec![];
         if sel.kind == Kind::Wall {
@@ -1141,7 +1175,7 @@ impl Editor {
                     self.project.list_mut(sel.kind).transform(&sel.id, &|q| Point::new(q.x + fx, q.y + fy), false);
                 }
             }
-            Kind::Slab | Kind::Room | Kind::Extrusion | Kind::Shaft => {
+            Kind::Slab | Kind::Room | Kind::Extrusion | Kind::Shaft | Kind::Detail => {
                 if !self.restore(base, sel) {
                     return;
                 }
@@ -1531,5 +1565,26 @@ mod tests {
         assert_eq!(e.project.hit(&level, Point::new(1.5, 1.5), 0.1, 50.0, None, false), Some(sel.clone()));
         e.delete(&[sel]);
         assert!(e.project.shafts.is_empty());
+    }
+
+    #[test]
+    fn a_pinned_element_is_not_deleted_turned_or_dragged() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let line = e.add_detail(&level, "line", vec![Point::new(0.0, 0.0), Point::new(2.0, 0.0)]);
+        let cloud = e.add_detail(&level, "cloud", vec![Point::new(0.0, 0.0), Point::new(2.0, 0.0), Point::new(2.0, 1.0)]);
+        let (line, cloud) = (Sel::new(Kind::Detail, &line), Sel::new(Kind::Detail, &cloud));
+        assert_eq!(e.project.hit(&level, Point::new(1.0, 0.02), 0.1, 50.0, None, false), Some(line.clone()));
+        e.set_pinned(&[line.clone()], true);
+        e.delete(&[line.clone(), cloud.clone()]);
+        assert_eq!(e.project.details.len(), 1, "the pinned line stays");
+        e.transform(&[line.clone()], "rotate");
+        e.drag_begin(line.clone(), Part::Body, Point::new(1.0, 0.0), vec![], &level);
+        e.drag_to(Point::new(5.0, 5.0), true, 0.1);
+        e.drag_end();
+        assert_eq!(e.project.details[0].points[1], Point::new(2.0, 0.0));
+        e.set_pinned(&[line.clone()], false);
+        e.delete(&[line]);
+        assert!(e.project.details.is_empty() && e.project.pinned.is_empty());
     }
 }

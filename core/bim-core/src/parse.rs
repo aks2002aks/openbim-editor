@@ -30,6 +30,8 @@ pub fn new_project(level_id: &str) -> Project {
         extrusions: vec![],
         sections: vec![],
         shafts: vec![],
+        details: vec![],
+        pinned: vec![],
         opening_types: crate::library::default_opening_types(),
         phases: crate::model::default_phases(),
         phasing: Default::default(),
@@ -78,6 +80,7 @@ pub fn parse_project(json: &str) -> Result<Project, String> {
         && p.footings.iter().all(|x| on_level(&x.level_id))
         && p.extrusions.iter().all(|x| on_level(&x.level_id) && x.points.len() >= 3)
         && p.shafts.iter().all(|x| on_level(&x.level_id) && x.points.len() >= 3)
+        && p.details.iter().all(|x| on_level(&x.level_id) && x.points.len() >= 2 && ["line", "region", "mask", "cloud"].contains(&x.shape.as_str()))
         && p.dimensions.iter().all(|x| on_level(&x.level_id))
         && p.texts.iter().all(|x| on_level(&x.level_id))
         && p.tags.iter().all(|x| on_level(&x.level_id));

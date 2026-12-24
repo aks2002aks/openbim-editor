@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   Column,
   Dimension,
+  Detail,
   Extrusion,
   Shaft,
   Footing,
@@ -77,6 +78,10 @@ const HINTS: Record<Tool, string> = {
   duct: 'Duct: click its two ends. It runs below the top of the level; set its size and height in Properties.',
   pipe: 'Pipe: click its two ends. Give it a rise in Properties to slope it.',
   footing: 'Isolated footing: click to place a pad under the level.',
+  detail: 'Detail line: click along a run of lines; Enter or double-click finishes. It is drafting, not part of the building.',
+  region: 'Filled region: sketch its boundary; Enter or double-click finishes. Set its pattern in Properties.',
+  mask: 'Masking region: sketch its boundary to blank out the floors and rooms under it.',
+  cloud: 'Revision cloud: sketch a boundary around what changed.',
   measure: 'Measure: click two points. The distance shows in the status bar; nothing is added to the model.',
   shaft: 'Shaft: sketch the opening’s boundary inside a floor. It cuts the floors, ceilings and flat roofs it passes. Enter or double-click finishes.',
   extrusion: 'Extrusion: sketch its boundary, then set where it starts and ends, and solid or void, in Properties.',
@@ -1129,6 +1134,11 @@ function renderBrowser(): void {
     [branch('Footings', true)],
     onLevel(project.footings).map((t, i) => [`Footing ${i + 1}`, `${mm(t.width)} × ${mm(t.depth)}`, selection?.id === t.id, () => store.select({ kind: 'footing', id: t.id })]),
   );
+  const DETAIL_NAMES = { line: 'Detail line', region: 'Filled region', mask: 'Masking region', cloud: 'Revision cloud' };
+  group(
+    [branch('Drafting', true)],
+    onLevel(project.details).map((x, i) => [`${DETAIL_NAMES[x.shape]} ${i + 1}`, '', selection?.id === x.id, () => store.select({ kind: 'detail', id: x.id })]),
+  );
   group(
     [branch('Shaft openings', true)],
     onLevel(project.shafts).map((x, i) => [`Shaft ${i + 1}`, `${polygonArea(x.points).toFixed(2)} m²`, selection?.id === x.id, () => store.select({ kind: 'shaft', id: x.id })]),
@@ -1378,6 +1388,7 @@ function slabProps(slab: Slab): HTMLElement[] {
   else rows.push(mmField('Thickness', slab.thickness, 10, (v) => edit((s) => (s.thickness = v))));
   if (slab.kind === 'roof') {
     rows.push(numField('Pitch (degrees)', slab.pitch, 0, 70, (v) => edit((s) => (s.pitch = v))));
+    rows.push(mmField('Overhang', slab.overhang ?? 0, 0, (v) => edit((s) => (s.overhang = v))));
     if (slab.pitch > 0) {
       rows.push(
         selectField('Shape', [['hip', 'Hip: every edge slopes'], ['gable', 'Gable: two slopes, upright ends']], slab.shape ?? 'hip', (v) =>
@@ -1485,6 +1496,10 @@ const KIND_ICONS = {
   footing: 'M10 3h4v10h-4zM4 13h16v6H4z',
   extrusion: 'M4 9l8-4 8 4-8 4zM4 9v7l8 4 8-4V9M12 13v7',
   shaft: 'M4 8l8-4 8 4-8 4zM9 7.5l3-1.5 3 1.5-3 1.5zM4 8v8l8 4 8-4V8',
+  detail: 'M4 19l6-9 5 5 5-10',
+  region: 'M4 5h16v14H4zM4 13l8-8M4 19L18 5M10 19l10-10',
+  mask: 'M4 5h16v14H4z',
+  cloud: 'M7 18a4 4 0 01-.5-8A5 5 0 0116 8.5a4 4 0 012 7.5 3 3 0 01-3 2z',
   section: 'M3 12h18M5 12V6l-2 2M19 12V6l2 2',
   level: 'M3 17l9 4 9-4M3 12l9 4 9-4M12 3l9 4-9 4-9-4z',
 };
@@ -1568,6 +1583,7 @@ function renderProps(): void {
   const extrusion = store.selected('extrusion');
   const section = store.selected('section');
   const shaft = store.selected('shaft');
+  const detail = store.selected('detail');
   const kind = opening?.kind ?? slab?.kind ?? store.selection?.kind ?? 'level';
   const iconKind = kind === 'opening' || kind === 'slab' ? 'level' : kind;
   $('props-icon').replaceChildren(icon(KIND_ICONS[iconKind]));
@@ -1585,6 +1601,8 @@ function renderProps(): void {
     ? memberProps(member)
     : footing
       ? footingProps(footing)
+      : detail
+        ? detailProps(detail)
       : shaft
         ? shaftProps(shaft)
       : extrusion
@@ -1618,6 +1636,18 @@ function renderProps(): void {
                           : ramp
                             ? rampProps(ramp)
                             : levelProps(store.activeLevel);
+  // Anything can be pinned where it is.
+  if (store.selection) {
+    const pinned = store.allSelected.every((s) => store.project.pinned?.includes(s.id));
+    rows.splice(
+      rows.length - 1,
+      0,
+      checkField('Pinned in place', pinned, (v) => {
+        store.setPinned(v);
+        status(v ? 'Pinned: it cannot be dragged, turned, mirrored or deleted until it is unpinned.' : 'Unpinned.');
+      }),
+    );
+  }
   // Anything that is built says when: the phase it is created in and, if ever, demolished in.
   const sel = store.selection;
   if (sel && !['grid', 'section', 'dimension', 'text', 'tag', 'room'].includes(sel.kind) && store.project.phases.length > 1) {
@@ -1811,6 +1841,20 @@ function checkField(label: string, value: boolean, apply: (value: boolean) => vo
   return row;
 }
 
+function detailProps(x: Detail): HTMLElement[] {
+  const edit = editor('detail', x.id);
+  const rows: HTMLElement[] = [];
+  if (x.shape === 'line') {
+    rows.push(selectField('Line style', [['solid', 'Solid'], ['dashed', 'Dashed'], ['centre', 'Centre line']], x.style ?? 'solid', (v) => edit((d) => (d.style = v))));
+  } else if (x.shape === 'region') {
+    rows.push(selectField('Fill pattern', [['hatch', 'Diagonal hatch'], ['cross', 'Crosshatch'], ['solid', 'Solid fill']], x.pattern ?? 'hatch', (v) => edit((d) => (d.pattern = v))));
+  }
+  const what = { line: 'A detail line', region: 'A filled region', mask: 'A masking region', cloud: 'A revision cloud' }[x.shape];
+  const size = x.shape === 'line' ? '' : ` of ${polygonArea(x.points).toFixed(2)} m²`;
+  rows.push(note(`${what}${size}. It is drafting on this level's plan: it is not in the 3D view, the schedules or the IFC export. Drag its corners to reshape it.`), deleteButton('Delete'));
+  return rows;
+}
+
 function shaftProps(x: Shaft): HTMLElement[] {
   const edit = editor('shaft', x.id);
   return [
@@ -1892,6 +1936,7 @@ function renderCounts(): void {
     [p.footings.length, 'footings'],
     [p.extrusions.length, 'extrusions'],
     [p.shafts.length, 'shaft openings'],
+    [p.details.length, 'drafting items'],
     [p.sections.length, 'sections'],
     [p.railings.length, 'railings'],
     [p.ramps.length, 'ramps'],

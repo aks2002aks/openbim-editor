@@ -236,6 +236,11 @@ impl Editor {
     pub fn add_extrusion(&mut self, level: &str, boundary: &[f64]) -> String {
         self.inner.add_extrusion(level, points(boundary))
     }
+    /// `shape` is "line", "region", "mask" or "cloud".
+    #[wasm_bindgen(js_name = addDetail)]
+    pub fn add_detail(&mut self, level: &str, shape: &str, boundary: &[f64]) -> String {
+        self.inner.add_detail(level, shape, points(boundary))
+    }
     #[wasm_bindgen(js_name = addShaft)]
     pub fn add_shaft(&mut self, level: &str, boundary: &[f64]) -> String {
         self.inner.add_shaft(level, points(boundary))
@@ -304,6 +309,11 @@ impl Editor {
         self.inner.put_phases(json).map_err(refused)
     }
     /// Say when the selected elements are built ("created") or taken down ("demolished"). No phase clears it.
+    #[wasm_bindgen(js_name = setPinned)]
+    pub fn set_pinned(&mut self, selection: &str, pinned: bool) -> Result<(), JsError> {
+        self.inner.set_pinned(&sels(selection)?, pinned);
+        Ok(())
+    }
     #[wasm_bindgen(js_name = setPhase)]
     pub fn set_phase(&mut self, selection: &str, field: &str, phase: Option<String>) -> Result<(), JsError> {
         self.inner.set_phase(&sels(selection)?, field, phase.as_deref());

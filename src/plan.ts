@@ -14,7 +14,10 @@ type LineTool = 'measure' | 'wall' | 'curtain' | 'stair' | 'grid' | 'dimension' 
 /** Tools that act on walls already drawn. */
 type WallTool = 'split' | 'trim' | 'align';
 /** Tools that draw a closed boundary. */
-type AreaTool = SlabKind | 'room' | 'extrusion' | 'shaft';
+type AreaTool = SlabKind | 'room' | 'extrusion' | 'shaft' | DetailTool;
+/** Tools that draft on the plan: a detail line, a filled region, a masking region, a revision cloud. */
+type DetailTool = 'detail' | 'region' | 'mask' | 'cloud';
+const isDetail = (tool: Tool): tool is DetailTool => tool === 'detail' || tool === 'region' || tool === 'mask' || tool === 'cloud';
 export type Tool =
   | 'select' | LineTool | OpeningKind | AreaTool | WallTool
   | 'column' | 'footing' | 'text' | 'tag' | 'component' | 'paint';
@@ -24,7 +27,7 @@ const isLine = (tool: Tool): tool is LineTool =>
 const isWallTool = (tool: Tool): tool is WallTool => tool === 'split' || tool === 'trim' || tool === 'align';
 const isOpening = (tool: Tool): tool is OpeningKind => tool === 'door' || tool === 'window';
 const isArea = (tool: Tool): tool is AreaTool =>
-  tool === 'floor' || tool === 'roof' || tool === 'ceiling' || tool === 'room' || tool === 'extrusion' || tool === 'shaft';
+  tool === 'floor' || tool === 'roof' || tool === 'ceiling' || tool === 'room' || tool === 'extrusion' || tool === 'shaft' || isDetail(tool);
 
 /** How near, in pixels, the pointer must be to a wall end or a handle to catch it. */
 const SNAP_PX = 10;
@@ -315,8 +318,10 @@ export class PlanView {
     const points = this.poly;
     const tool = this.tool;
     this.poly = [];
-    if (points.length < 3 || !isArea(tool)) return;
-    if (tool === 'room') this.store.addRoom(points);
+    // A detail line is an open run and needs only two points; everything else is a boundary.
+    if (!isArea(tool) || points.length < (tool === 'detail' ? 2 : 3)) return;
+    if (isDetail(tool)) this.store.addDetail(tool === 'detail' ? 'line' : tool, points);
+    else if (tool === 'room') this.store.addRoom(points);
     else if (tool === 'extrusion') this.store.addExtrusion(points);
     else if (tool === 'shaft') this.store.addShaft(points);
     else this.store.addSlab(tool, points);
@@ -632,6 +637,8 @@ export class PlanView {
     switch (item.t) {
       case 'area':
         return this.area(item.points, item.kind, lit, true);
+      case 'detail':
+        return this.detail(item.shape, item.points, item.style, lit);
       case 'wallBelow':
         return this.wall(item, css('--wall-below'), null);
       case 'wall':
@@ -790,6 +797,84 @@ export class PlanView {
   }
 
   /** A filled floor or room, or the dashed outline of a roof or ceiling. */
+  /** Drafting: a detail line, a hatched or masking region, or a revision cloud. */
+  private detail(shape: 'line' | 'region' | 'mask' | 'cloud', points: Point[], style: string, lit: boolean): void {
+    const { ctx } = this;
+    const screen = points.map((p) => this.toScreen(p.x, p.y));
+    const trace = (closed: boolean) => {
+      ctx.beginPath();
+      screen.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      if (closed) ctx.closePath();
+    };
+    ctx.lineWidth = lit ? 2 : 1.25;
+    if (shape === 'line') {
+      ctx.strokeStyle = css(lit ? '--accent' : '--detail');
+      ctx.setLineDash(style === 'dashed' ? [7, 4] : style === 'centre' ? [14, 4, 3, 4] : []);
+      trace(false);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      return;
+    }
+    if (shape === 'cloud') {
+      // Scallops along each edge, bulging outward.
+      ctx.strokeStyle = css(lit ? '--accent' : '--cloud');
+      const area = screen.reduce((sum, [x, y], i) => sum + x * screen[(i + 1) % screen.length][1] - screen[(i + 1) % screen.length][0] * y, 0);
+      ctx.beginPath();
+      screen.forEach(([x1, y1], i) => {
+        const [x2, y2] = screen[(i + 1) % screen.length];
+        const len = Math.hypot(x2 - x1, y2 - y1);
+        const bumps = Math.max(1, Math.round(len / 16));
+        const angle = Math.atan2(y2 - y1, x2 - x1);
+        for (let b = 0; b < bumps; b++) {
+          const t = (b + 0.5) / bumps;
+          ctx.arc(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, len / bumps / 2, angle + Math.PI, angle, area < 0);
+        }
+      });
+      ctx.closePath();
+      ctx.stroke();
+      return;
+    }
+    trace(true);
+    if (shape === 'mask') {
+      ctx.fillStyle = css('--plan-bg');
+      ctx.fill();
+      ctx.strokeStyle = css(lit ? '--accent' : '--mask');
+      ctx.setLineDash(lit ? [] : [3, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      return;
+    }
+    ctx.strokeStyle = css(lit ? '--accent' : '--region');
+    if (style === 'solid') {
+      ctx.fillStyle = css('--region');
+      ctx.globalAlpha = 0.45;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    } else {
+      // Hatch lines, clipped to the region.
+      const xs = screen.map(([x]) => x);
+      const ys = screen.map(([, y]) => y);
+      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      ctx.save();
+      ctx.clip();
+      ctx.lineWidth = 0.75;
+      ctx.beginPath();
+      for (let d = x0 - (y1 - y0); d < x1; d += 8) {
+        ctx.moveTo(d, y1);
+        ctx.lineTo(d + (y1 - y0), y0);
+        if (style === 'cross') {
+          ctx.moveTo(d, y0);
+          ctx.lineTo(d + (y1 - y0), y1);
+        }
+      }
+      ctx.stroke();
+      ctx.restore();
+      trace(true);
+      ctx.lineWidth = lit ? 2 : 1.25;
+    }
+    ctx.stroke();
+  }
+
   private area(points: Point[], kind: AreaTool | 'void', lit: boolean, closed: boolean): void {
     const { ctx } = this;
     ctx.beginPath();

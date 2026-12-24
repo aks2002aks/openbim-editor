@@ -72,6 +72,41 @@ pub fn stair_steps(length: f64, rise: f64) -> Steps {
     Steps { count, going: length / f64::from(count), riser: rise / f64::from(count) }
 }
 
+/// A boundary pushed out by `d` metres on every side (in, if negative), corners kept sharp.
+pub fn offset_polygon(points: &[Point], d: f64) -> Vec<Point> {
+    let n = points.len();
+    if n < 3 || d == 0.0 {
+        return points.to_vec();
+    }
+    let area: f64 = (0..n).map(|i| points[i].x * points[(i + 1) % n].y - points[(i + 1) % n].x * points[i].y).sum();
+    let out = if area > 0.0 { 1.0 } else { -1.0 };
+    // Each edge's outward normal.
+    let normal = |i: usize| {
+        let (a, b) = (points[i % n], points[(i + 1) % n]);
+        let len = (b.x - a.x).hypot(b.y - a.y).max(1e-12);
+        (out * (b.y - a.y) / len, -out * (b.x - a.x) / len)
+    };
+    (0..n)
+        .map(|i| {
+            let (n0, n1) = (normal((i + n - 1) % n), normal(i));
+            // The corner moves along the bisector, far enough that both edges move by d; a very sharp corner is capped.
+            let k = (1.0 + n0.0 * n1.0 + n0.1 * n1.1).max(0.25);
+            Point { x: points[i].x + d * (n0.0 + n1.0) / k, y: points[i].y + d * (n0.1 + n1.1) / k }
+        })
+        .collect()
+}
+
+/// A pitched roof's faces with its overhang: the roof runs out past the
+/// boundary and drops as it goes, so that it still meets the wall tops at the boundary.
+/// Heights are above the level's wall tops.
+pub fn roof_faces(slab: &crate::model::Slab) -> Vec<f64> {
+    let d = slab.overhang.unwrap_or(0.0).max(0.0);
+    let drop = d * slab.pitch.min(80.0).to_radians().tan();
+    let mut tris = roof_triangles(&offset_polygon(&slab.points, d), slab.pitch, slab.shape.as_deref() == Some("gable"));
+    tris.iter_mut().skip(1).step_by(3).for_each(|h| *h -= drop);
+    tris
+}
+
 /// Whether a plan point is inside a boundary.
 pub fn in_polygon(p: Point, points: &[Point]) -> bool {
     let n = points.len();
@@ -321,6 +356,22 @@ mod tests {
         // A line along a short side crosses the ridge once, half way.
         let breaks = roof_breaks(&tris, Point { x: 0.5, y: 0.0 }, Point { x: 0.5, y: 3.0 });
         assert!(breaks.iter().any(|x| (x - 1.5).abs() < 1e-6));
+    }
+
+    #[test]
+    fn an_overhang_widens_a_roof_and_keeps_its_ridge() {
+        let grown = offset_polygon(&rect(4.0, 3.0), 0.5);
+        let (min, max) = grown.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p.x), hi.max(p.x)));
+        assert!((min + 0.5).abs() < 1e-9 && (max - 4.5).abs() < 1e-9);
+        let slab = |overhang| crate::model::Slab {
+            id: "r".into(), level_id: "l".into(), kind: "roof".into(), points: rect(4.0, 3.0), thickness: 0.2, pitch: 45.0,
+            overhang, shape: None, height: None, type_id: None, material_id: None,
+        };
+        let top = |t: &[f64]| t.chunks(3).map(|v| v[1]).fold(f64::MIN, f64::max);
+        let low = |t: &[f64]| t.chunks(3).map(|v| v[1]).fold(f64::MAX, f64::min);
+        let (plain, wide) = (roof_faces(&slab(None)), roof_faces(&slab(Some(0.5))));
+        assert!((top(&plain) - top(&wide)).abs() < 1e-9, "the ridge stays where it was");
+        assert!((low(&wide) + 0.5).abs() < 1e-9, "the eaves drop by the overhang at 45 degrees");
     }
 
     #[test]

@@ -100,6 +100,8 @@ export interface Slab {
   thickness: number;
   /** Roofs only: slope in degrees; 0 is a flat roof. */
   pitch: number;
+  /** Roofs: how far the roof runs out past its boundary, in metres. */
+  overhang?: number;
   /** Pitched roofs: 'gable' for two slopes and upright ends; otherwise every edge slopes (hip). */
   shape?: 'gable' | 'hip';
   /** Ceilings only: height of the underside above the level. */
@@ -208,6 +210,18 @@ export interface Footing {
   depth: number;
   thickness: number;
   materialId?: string;
+}
+
+/** Drafting on a plan that is not part of the building: a detail line, a filled or masking region, or a revision cloud. */
+export interface Detail {
+  id: string;
+  levelId: string;
+  shape: 'line' | 'region' | 'mask' | 'cloud';
+  points: Point[];
+  /** Lines: 'solid', 'dashed' or 'centre'. */
+  style?: string;
+  /** Regions: 'hatch', 'cross' or 'solid'. */
+  pattern?: string;
 }
 
 /** A shaft: a boundary that cuts an opening through the floors, ceilings and flat roofs it passes. */
@@ -326,6 +340,9 @@ export interface Project {
   extrusions: Extrusion[];
   sections: Section[];
   shafts: Shaft[];
+  details: Detail[];
+  /** The ids of elements pinned in place. */
+  pinned?: string[];
   /** The project's own door and window types. The first of each kind is what a new one is unless another is chosen. */
   openingTypes: OpeningType[];
   /** The project's phases, earliest first. */
@@ -340,7 +357,7 @@ export interface Project {
 export type SelectionKind =
   | 'wall' | 'opening' | 'slab' | 'column' | 'stair' | 'room' | 'grid'
   | 'dimension' | 'text' | 'tag' | 'railing' | 'ramp' | 'component'
-  | 'member' | 'footing' | 'extrusion' | 'section' | 'shaft';
+  | 'member' | 'footing' | 'extrusion' | 'section' | 'shaft' | 'detail';
 export type Selection = { kind: SelectionKind; id: string } | null;
 type Picked = NonNullable<Selection>;
 
@@ -364,6 +381,7 @@ const LISTS = {
   extrusion: 'extrusions',
   section: 'sections',
   shaft: 'shafts',
+  detail: 'details',
 } as const satisfies Record<SelectionKind, keyof Project>;
 type ElementOf<K extends SelectionKind> = Project[(typeof LISTS)[K]][number];
 
@@ -834,6 +852,19 @@ export class Store {
 
   addExtrusion(points: Point[]): void {
     this.editor.addExtrusion(this.activeLevelId, Float64Array.from(points.flatMap((p) => [p.x, p.y])));
+    this.changed();
+  }
+
+  /** Add drafting to the active level's plan. */
+  addDetail(shape: Detail['shape'], points: Point[]): void {
+    this.editor.addDetail(this.activeLevelId, shape, Float64Array.from(points.flatMap((p) => [p.x, p.y])));
+    this.changed();
+  }
+
+  /** Pin everything selected in place, or let it go. */
+  setPinned(pinned: boolean): void {
+    if (!this.selection) return;
+    this.editor.setPinned(this.picked, pinned);
     this.changed();
   }
 

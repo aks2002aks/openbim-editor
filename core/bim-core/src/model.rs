@@ -41,6 +41,7 @@ pub enum Kind {
     Extrusion,
     Section,
     Shaft,
+    Detail,
 }
 
 impl Kind {
@@ -64,6 +65,7 @@ impl Kind {
             Kind::Extrusion => "extrusion",
             Kind::Section => "section",
             Kind::Shaft => "shaft",
+            Kind::Detail => "detail",
         }
     }
 }
@@ -205,6 +207,9 @@ pub struct Slab {
     /// Ceilings only: height of the underside above the level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<f64>,
+    /// Roofs: how far the roof runs out past its boundary, in metres.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overhang: Option<f64>,
     /// Pitched roofs: "gable" for two slopes and open ends; otherwise every edge slopes (hip).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shape: Option<String>,
@@ -437,6 +442,24 @@ pub struct Shaft {
     pub through: bool,
 }
 
+/// Drafting on a plan that is not part of the building: a detail line, a
+/// filled or masking region, or a revision cloud.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Detail {
+    pub id: String,
+    pub level_id: String,
+    /// "line" (an open run of segments), "region" (filled), "mask" (blanks out what is under it) or "cloud".
+    pub shape: String,
+    pub points: Vec<Point>,
+    /// Lines: "solid", "dashed" or "centre".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+    /// Regions: "hatch", "cross" or "solid".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
+}
+
 /// A door or window type: its size and how it opens.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct OpeningType {
@@ -607,6 +630,11 @@ pub struct Project {
     pub sections: Vec<Section>,
     #[serde(default)]
     pub shafts: Vec<Shaft>,
+    #[serde(default)]
+    pub details: Vec<Detail>,
+    /// The ids of elements pinned in place: they are not dragged, turned, mirrored or deleted until unpinned.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned: Vec<String>,
     /// The project's own door and window types, seeded from the library.
     #[serde(default = "crate::library::default_opening_types", rename = "openingTypes")]
     pub opening_types: Vec<OpeningType>,
@@ -744,6 +772,15 @@ impl Element for Extrusion {
     }
 }
 impl Element for Shaft {
+    on_level!();
+    fn transform(&mut self, f: &dyn Fn(Point) -> Point, _quarter_turn: bool) {
+        self.points.iter_mut().for_each(|p| *p = f(*p));
+    }
+    fn anchor(&self) -> Option<Point> {
+        middle(&self.points)
+    }
+}
+impl Element for Detail {
     on_level!();
     fn transform(&mut self, f: &dyn Fn(Point) -> Point, _quarter_turn: bool) {
         self.points.iter_mut().for_each(|p| *p = f(*p));
@@ -943,6 +980,7 @@ impl Project {
             Kind::Extrusion => &self.extrusions,
             Kind::Section => &self.sections,
             Kind::Shaft => &self.shafts,
+            Kind::Detail => &self.details,
         }
     }
 
@@ -966,6 +1004,7 @@ impl Project {
             Kind::Extrusion => &mut self.extrusions,
             Kind::Section => &mut self.sections,
             Kind::Shaft => &mut self.shafts,
+            Kind::Detail => &mut self.details,
         }
     }
 
@@ -1024,7 +1063,7 @@ impl Project {
             .slabs
             .iter()
             .filter(|s| s.kind == "roof" && s.pitch > 0.0 && s.level_id == wall.level_id && s.points.len() >= 3)
-            .map(|s| crate::geometry::roof_triangles(&s.points, s.pitch, s.shape.as_deref() == Some("gable")))
+            .map(crate::geometry::roof_faces)
             .collect();
         let length = wall.length();
         if roofs.is_empty() || length < 0.001 {

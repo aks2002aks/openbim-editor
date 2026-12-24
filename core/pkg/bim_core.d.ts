@@ -11,6 +11,10 @@ export class Editor {
     addColumn(level: string, x: number, y: number): string;
     addComponent(level: string, family: string, x: number, y: number): string | undefined;
     addCurtainWall(level: string, ax: number, ay: number, bx: number, by: number): string;
+    /**
+     * `shape` is "line", "region", "mask" or "cloud".
+     */
+    addDetail(level: string, shape: string, boundary: Float64Array): string;
     addDimension(level: string, ax: number, ay: number, bx: number, by: number): string;
     addExtrusion(level: string, boundary: Float64Array): string;
     addFooting(level: string, x: number, y: number): string;
@@ -163,10 +167,11 @@ export class Editor {
      */
     scene(): Scene;
     setName(name: string): void;
+    setPhase(selection: string, field: string, phase?: string | null): void;
     /**
      * Say when the selected elements are built ("created") or taken down ("demolished"). No phase clears it.
      */
-    setPhase(selection: string, field: string, phase?: string | null): void;
+    setPinned(selection: string, pinned: boolean): void;
     /**
      * Snap a point, as `[x, y]`. See `Project::snap`.
      */
@@ -285,6 +290,7 @@ export interface InitOutput {
     readonly editor_addColumn: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_addComponent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_addCurtainWall: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly editor_addDetail: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_addDimension: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_addExtrusion: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_addFooting: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
@@ -347,6 +353,7 @@ export interface InitOutput {
     readonly editor_scene: (a: number) => number;
     readonly editor_setName: (a: number, b: number, c: number) => void;
     readonly editor_setPhase: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly editor_setPinned: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly editor_snap: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => void;
     readonly editor_splitWall: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly editor_splitWallAt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;

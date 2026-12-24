@@ -4,7 +4,7 @@
 //! becomes IFC (x, -y): the building reads the same way round seen from above.
 //! Lengths are metres.
 
-use crate::geometry::{component_parts, roof_triangles, stair_steps, wall_centre};
+use crate::geometry::{component_parts, stair_steps, wall_centre};
 use crate::library::family;
 use crate::model::{Point, Project};
 
@@ -282,7 +282,7 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             if slab.kind == "roof" && slab.pitch > 0.0 {
                 // Sloped faces, eaves on top of the level's walls.
                 let gable = slab.shape.as_deref() == Some("gable");
-                let tris = roof_triangles(&slab.points, slab.pitch, gable);
+                let tris = crate::geometry::roof_faces(slab);
                 let mut faces: Vec<String> = Vec::new();
                 for tri in tris.chunks(9) {
                     let corners: Vec<String> = tri.chunks(3).map(|c| w.point(&[c[0], -c[2], c[1]])).collect();
@@ -299,7 +299,8 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
                 contained.push(w.add(format!("IFCROOF('{id}',$,{name},$,$,{roof_placement},{roof_shape},$,{})", if gable { ".GABLE_ROOF." } else { ".HIP_ROOF." })));
                 continue;
             }
-            let corners: Vec<(f64, f64)> = slab.points.iter().map(|p| (p.x, -p.y)).collect();
+            let outline = if slab.kind == "roof" { crate::geometry::offset_polygon(&slab.points, slab.overhang.unwrap_or(0.0).max(0.0)) } else { slab.points.clone() };
+            let corners: Vec<(f64, f64)> = outline.iter().map(|p| (p.x, -p.y)).collect();
             let voids: Vec<Vec<(f64, f64)>> = project.slab_holes(slab).iter().map(|h| h.iter().map(|p| (p.x, -p.y)).collect()).collect();
             let profile = w.outline_with_voids(&corners, &voids);
             // A floor's top is at the level; a flat roof sits on the level's walls; a ceiling hangs below them.

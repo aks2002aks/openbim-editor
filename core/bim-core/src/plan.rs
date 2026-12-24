@@ -5,7 +5,7 @@ use crate::editor::{clamp_offset, Part};
 use crate::geometry::{polygon_area, stair_steps, wall_centre};
 use crate::geometry::in_polygon;
 use crate::library::family;
-use crate::model::{Kind, Point, Project, Sel, Wall};
+use crate::model::{Detail, Kind, Point, Project, Sel, Wall};
 use serde::Serialize;
 
 /// One thing to paint, with everything worked out: in plan metres, in the order to paint it.
@@ -14,6 +14,8 @@ use serde::Serialize;
 pub enum Draw {
     /// A boundary: `kind` is "floor", "room", "roof", "ceiling", "extrusion", "void" or "shaft".
     Area { id: String, kind: String, points: Vec<Point> },
+    /// Drafting: `shape` is "line", "region", "mask" or "cloud"; `style` is the line style or the fill pattern.
+    Detail { id: String, shape: String, points: Vec<Point>, style: String },
     /// A wall of the level below, shown faintly for reference.
     WallBelow { ax: f64, ay: f64, bx: f64, by: f64, thickness: f64 },
     /// A wall along the centre of its body, with its material's cut pattern.
@@ -89,6 +91,14 @@ impl Project {
             out.push(Draw::Footing { id: t.id.clone(), x: t.x, y: t.y, width: t.width, depth: t.depth });
         }
         out.extend(self.extrusions.iter().filter(|e| here(&e.level_id)).map(|e| area(&e.id, if e.void { "void" } else { "extrusion" }, &e.points)));
+        // Masking regions go under everything drawn after them on purpose: they blank out the floors and rooms only.
+        let detail = |d: &Detail| Draw::Detail {
+            id: d.id.clone(),
+            shape: d.shape.clone(),
+            points: d.points.clone(),
+            style: if d.shape == "line" { d.style.clone().unwrap_or_else(|| "solid".into()) } else { d.pattern.clone().unwrap_or_else(|| "hatch".into()) },
+        };
+        out.extend(self.details.iter().filter(|d| here(&d.level_id) && d.shape == "mask").map(detail));
         // A shaft shows on its own level, and on those above that it cuts through.
         out.extend(
             self.shafts
@@ -184,6 +194,7 @@ impl Project {
                 out.push(Draw::Tag { id: tag.id.clone(), x: tag.x, y: tag.y, label, tx: at.x, ty: at.y });
             }
         }
+        out.extend(self.details.iter().filter(|d| here(&d.level_id) && d.shape != "mask").map(detail));
         out
     }
 
@@ -234,6 +245,7 @@ impl Project {
             Kind::Room => self.rooms.iter().find(|r| r.id == sel.id).is_some_and(|r| in_polygon(p, &r.points)),
             Kind::Extrusion => self.extrusions.iter().find(|e| e.id == sel.id).is_some_and(|e| in_polygon(p, &e.points)),
             Kind::Shaft => self.shafts.iter().find(|e| e.id == sel.id).is_some_and(|e| in_polygon(p, &e.points)),
+            Kind::Detail => self.details.iter().find(|e| e.id == sel.id).is_some_and(|e| e.shape != "line" && in_polygon(p, &e.points)),
             _ => false,
         }
     }
@@ -296,6 +308,14 @@ impl Project {
                 return Some(Sel::new(Kind::Stair, &s.id));
             }
         }
+        for d in self.details.iter().filter(|d| here(&d.level_id)) {
+            // Drafting is picked by its lines; a region also by its inside, further down.
+            let n = d.points.len();
+            let segments = if d.shape == "line" { n - 1 } else { n };
+            if (0..segments).any(|i| to_segment(p, d.points[i], d.points[(i + 1) % n]) <= near) {
+                return Some(Sel::new(Kind::Detail, &d.id));
+            }
+        }
         for r in self.railings.iter().filter(|r| here(&r.level_id)) {
             if to_segment(p, Point::new(r.ax, r.ay), Point::new(r.bx, r.by)) <= near {
                 return Some(Sel::new(Kind::Railing, &r.id));
@@ -326,7 +346,8 @@ impl Project {
                 return Some(Sel::new(Kind::Footing, &t.id));
             }
         }
-        let mut under: Vec<Sel> = self.shafts.iter().filter(|e| here(&e.level_id) && in_polygon(p, &e.points)).map(|e| Sel::new(Kind::Shaft, &e.id)).collect();
+        let mut under: Vec<Sel> = self.details.iter().filter(|e| here(&e.level_id) && e.shape != "line" && in_polygon(p, &e.points)).map(|e| Sel::new(Kind::Detail, &e.id)).collect();
+        under.extend(self.shafts.iter().filter(|e| here(&e.level_id) && in_polygon(p, &e.points)).map(|e| Sel::new(Kind::Shaft, &e.id)));
         under.extend(self.extrusions.iter().filter(|e| here(&e.level_id) && in_polygon(p, &e.points)).map(|e| Sel::new(Kind::Extrusion, &e.id)));
         under.extend(self.rooms.iter().filter(|r| here(&r.level_id) && in_polygon(p, &r.points)).map(|r| Sel::new(Kind::Room, &r.id)));
         under.extend(self.slabs.iter().filter(|s| here(&s.level_id) && in_polygon(p, &s.points)).map(|s| Sel::new(Kind::Slab, &s.id)));
@@ -341,7 +362,7 @@ impl Project {
     pub fn everything(&self, level: &str) -> Vec<Sel> {
         let kinds = [
             Kind::Wall, Kind::Slab, Kind::Column, Kind::Component, Kind::Stair, Kind::Room, Kind::Railing, Kind::Ramp,
-            Kind::Dimension, Kind::Text, Kind::Tag, Kind::Member, Kind::Footing, Kind::Extrusion, Kind::Shaft,
+            Kind::Dimension, Kind::Text, Kind::Tag, Kind::Member, Kind::Footing, Kind::Extrusion, Kind::Shaft, Kind::Detail,
         ];
         let mut out: Vec<Sel> = kinds.iter().flat_map(|&k| self.list(k).ids(Some(level)).into_iter().map(move |id| Sel::new(k, id))).collect();
         out.extend(
