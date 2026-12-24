@@ -115,8 +115,11 @@ pub fn parse_project(json: &str) -> Result<Project, String> {
     if p.materials.is_empty() {
         p.materials = default_materials();
     }
-    if !p.types.iter().any(|t| t.kind == "wall") {
-        p.types = default_types();
+    // A project with no wall types, or no floor types, gets the library's of that kind.
+    for kind in ["wall", "floor"] {
+        if !p.types.iter().any(|t| t.kind == kind) {
+            p.types.extend(default_types().into_iter().filter(|t| t.kind == kind && !p.types.iter().any(|o| o.id == t.id)));
+        }
     }
     Ok(p)
 }

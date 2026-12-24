@@ -11,6 +11,9 @@ type P3 = [f64; 3];
 /// One element of the file: its IFC type and its triangles' corners, in the plan's axes.
 pub struct Element {
     pub kind: String,
+    /// Its name and its type's name as the file gives them; empty where it gives none.
+    pub name: String,
+    pub type_name: String,
     pub points: Vec<P3>,
 }
 
@@ -117,34 +120,55 @@ fn join_walls(walls: &mut [WallFit]) {
     }
 }
 
-/// A flat slab from its shape: the outline of its top, its top's height and its thickness.
-fn fit_slab(points: &[P3]) -> Option<(Vec<(f64, f64)>, f64, f64)> {
-    let (z0, z1) = range(points.iter().map(|p| p[2]));
-    let thickness = z1 - z0;
-    if !(0.01..=1.5).contains(&thickness) {
-        return None;
+/// The outline in plan of a set of triangles that together cover an area once: the edges that belong to one
+/// triangle only, joined up. Where one triangle's corner lies part-way along another's edge, the edge is cut
+/// there first, so that the two halves still pair off. The largest closed run is the outline; holes are left out.
+fn plan_outline(triangles: &[[P3; 3]]) -> Option<Vec<(f64, f64)>> {
+    type K = (i64, i64);
+    let key = |p: &P3| -> K { ((p[0] * 1000.0).round() as i64, (p[1] * 1000.0).round() as i64) };
+    let corners: std::collections::BTreeSet<K> = triangles.iter().flatten().map(key).collect();
+    if corners.len() > 4000 {
+        return None; // too fine a mesh to be a floor or a roof worth outlining this way
     }
-    // The edges of the top that belong to one triangle only are its outline.
-    let key = |p: &P3| ((p[0] * 1000.0).round() as i64, (p[1] * 1000.0).round() as i64);
-    let mut edges: BTreeMap<((i64, i64), (i64, i64)), u32> = BTreeMap::new();
-    for t in points.chunks_exact(3).filter(|t| t.iter().all(|p| p[2] > z1 - 1e-3)) {
+    let mut edges: BTreeMap<(K, K), u32> = BTreeMap::new();
+    for t in triangles {
         for k in 0..3 {
             let (p, q) = (key(&t[k]), key(&t[(k + 1) % 3]));
-            if p != q {
-                *edges.entry(if p < q { (p, q) } else { (q, p) }).or_default() += 1;
+            if p == q {
+                continue;
+            }
+            // The corners that lie on this edge, in order along it.
+            let (dx, dy) = ((q.0 - p.0) as f64, (q.1 - p.1) as f64);
+            let len2 = dx * dx + dy * dy;
+            let mut on: Vec<(f64, K)> = corners
+                .iter()
+                .filter(|c| **c != p && **c != q)
+                .filter_map(|c| {
+                    let (cx, cy) = ((c.0 - p.0) as f64, (c.1 - p.1) as f64);
+                    let along = (cx * dx + cy * dy) / len2;
+                    let off = (cx * dy - cy * dx).abs() / len2.sqrt();
+                    (along > 0.0 && along < 1.0 && off < 1.5).then_some((along, *c))
+                })
+                .collect();
+            on.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut from = p;
+            for to in on.into_iter().map(|(_, c)| c).chain([q]) {
+                if from != to {
+                    *edges.entry(if from < to { (from, to) } else { (to, from) }).or_default() += 1;
+                }
+                from = to;
             }
         }
     }
-    let mut next: BTreeMap<(i64, i64), Vec<(i64, i64)>> = BTreeMap::new();
+    let mut next: BTreeMap<K, Vec<K>> = BTreeMap::new();
     for ((p, q), _) in edges.iter().filter(|(_, n)| **n == 1) {
         next.entry(*p).or_default().push(*q);
         next.entry(*q).or_default().push(*p);
     }
-    // Walk each closed run; the largest is the outline, the others are holes and are left out.
-    let mut seen: std::collections::BTreeSet<(i64, i64)> = Default::default();
+    let mut seen: std::collections::BTreeSet<K> = Default::default();
     let mut outline: Vec<(f64, f64)> = vec![];
     let mut largest = 0.0;
-    let starts: Vec<(i64, i64)> = next.keys().copied().collect();
+    let starts: Vec<K> = next.keys().copied().collect();
     for start in starts {
         if seen.contains(&start) {
             continue;
@@ -175,34 +199,168 @@ fn fit_slab(points: &[P3]) -> Option<(Vec<(f64, f64)>, f64, f64)> {
         })
         .map(|i| outline[i])
         .collect();
-    (kept.len() >= 3 && largest > 0.01).then_some((kept, z1, thickness))
+    (kept.len() >= 3 && largest > 0.01).then_some(kept)
+}
+
+/// A flat slab from its shape: the outline of its top, its top's height and its thickness.
+fn fit_slab(points: &[P3]) -> Option<(Vec<(f64, f64)>, f64, f64)> {
+    let (z0, z1) = range(points.iter().map(|p| p[2]));
+    let thickness = z1 - z0;
+    if !(0.01..=1.5).contains(&thickness) {
+        return None;
+    }
+    let top: Vec<[P3; 3]> = points.chunks_exact(3).filter(|t| t.iter().all(|p| p[2] > z1 - 1e-3)).map(|t| [t[0], t[1], t[2]]).collect();
+    Some((plan_outline(&top)?, z1, thickness))
+}
+
+/// A triangle's normal and its area.
+fn normal(t: &[P3]) -> (P3, f64) {
+    let (e, f) = ([t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]], [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]]);
+    let n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+    let size = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    (n, size / 2.0)
+}
+
+struct RoofFit {
+    outline: Vec<(f64, f64)>,
+    /// Degrees; 0 for a flat roof.
+    pitch: f64,
+    gable: bool,
+    /// The height of its eaves, and from them to its top.
+    eaves: f64,
+    rise: f64,
+}
+
+/// A roof from its shape: the outline its slopes cover, their pitch, and whether it is a gable.
+fn fit_roof(points: &[P3]) -> Option<RoofFit> {
+    let (z0, z1) = range(points.iter().map(|p| p[2]));
+    // The faces that look up or down, not the upright ones at a gable end or round a slab's edge.
+    let faces: Vec<([P3; 3], P3, f64)> = points
+        .chunks_exact(3)
+        .map(|t| ([t[0], t[1], t[2]], normal(t)))
+        .filter(|(_, (n, area))| *area > 1e-9 && n[2].abs() > 0.1 * 2.0 * area)
+        .map(|(t, (n, area))| (t, n, area))
+        .collect();
+    // A roof with thickness has an underside under its top: keep the faces that look up, if they are wound to say so.
+    let up: Vec<&([P3; 3], P3, f64)> = faces.iter().filter(|f| f.1[2] > 0.0).collect();
+    let plan = |f: &([P3; 3], P3, f64)| f.2 * f.1[2].abs() / (f.1[0] * f.1[0] + f.1[1] * f.1[1] + f.1[2] * f.1[2]).sqrt();
+    let (all, upward): (f64, f64) = (faces.iter().map(plan).sum(), up.iter().map(|f| plan(f)).sum());
+    let chosen: Vec<&([P3; 3], P3, f64)> = if upward > 0.4 * all && upward < 0.6 * all { up } else { faces.iter().collect() };
+    let outline = plan_outline(&chosen.iter().map(|f| f.0).collect::<Vec<_>>())?;
+    // The pitch is that of its sloping faces, by area; which ways they fall says hip or gable.
+    let mut sloped = 0.0;
+    let mut angle = 0.0;
+    let mut ways: BTreeMap<i64, f64> = BTreeMap::new();
+    for f in &chosen {
+        let level = f.1[0].hypot(f.1[1]);
+        let slope = level.atan2(f.1[2].abs()).to_degrees();
+        if slope > 2.0 {
+            sloped += f.2;
+            angle += slope * f.2;
+            let fall = if f.1[2] > 0.0 { (f.1[1]).atan2(f.1[0]) } else { (-f.1[1]).atan2(-f.1[0]) };
+            *ways.entry((fall.to_degrees() / 15.0).round() as i64).or_default() += f.2;
+        }
+    }
+    let pitch = if sloped > 0.0 { angle / sloped } else { 0.0 };
+    let ways = ways.values().filter(|a| **a > 0.05 * sloped).count();
+    Some(RoofFit { gable: pitch > 0.0 && ways == 2 && outline.len() == 4, outline, pitch: if pitch < 2.0 { 0.0 } else { pitch.min(80.0) }, eaves: z0, rise: z1 - z0 })
+}
+
+/// A straight flight of stairs from its shape: the line up its middle from its foot to its head, and its width.
+fn fit_stair(points: &[P3]) -> Option<((f64, f64), (f64, f64), f64, f64)> {
+    // The way it climbs is the way its height grows across the plan, by least squares.
+    let n = points.len() as f64;
+    let mean = |k: usize| points.iter().map(|p| p[k]).sum::<f64>() / n;
+    let (mx, my, mz) = (mean(0), mean(1), mean(2));
+    let (mut xx, mut xy, mut yy, mut xz, mut yz) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    for p in points {
+        let (x, y, z) = (p[0] - mx, p[1] - my, p[2] - mz);
+        xx += x * x;
+        xy += x * y;
+        yy += y * y;
+        xz += x * z;
+        yz += y * z;
+    }
+    let det = xx * yy - xy * xy;
+    let (gx, gy) = if det.abs() > 1e-9 { ((xz * yy - yz * xy) / det, (yz * xx - xz * xy) / det) } else if xx > yy { (xz / xx.max(1e-9), 0.0) } else { (0.0, yz / yy.max(1e-9)) };
+    let steep = gx.hypot(gy);
+    if steep < 0.1 {
+        return None;
+    }
+    let (mut dx, mut dy) = (gx / steep, gy / steep);
+    // That is nearly the way; exactly, it runs along or square to the stair's own longest level edge.
+    let mut longest = (0.0, (dx, dy));
+    for t in points.chunks_exact(3) {
+        // Upright faces only: across a tread, a triangle's diagonal is level too and runs askew.
+        let (n, area) = normal(t);
+        if area < 1e-9 || n[2].abs() > 1e-3 * 2.0 * area {
+            continue;
+        }
+        for k in 0..3 {
+            let (p, q) = (t[k], t[(k + 1) % 3]);
+            let len = (q[0] - p[0]).hypot(q[1] - p[1]);
+            if (p[2] - q[2]).abs() < 1e-4 && len > longest.0 {
+                longest = (len, ((q[0] - p[0]) / len, (q[1] - p[1]) / len));
+            }
+        }
+    }
+    let (ex, ey) = longest.1;
+    let (along, across) = (dx * ex + dy * ey, -dx * ey + dy * ex);
+    if along.abs() > 0.94 {
+        (dx, dy) = (ex * along.signum(), ey * along.signum());
+    } else if across.abs() > 0.94 {
+        (dx, dy) = (-ey * across.signum(), ex * across.signum());
+    }
+    let (u0, u1) = range(points.iter().map(|p| p[0] * dx + p[1] * dy));
+    let (v0, v1) = range(points.iter().map(|p| -p[0] * dy + p[1] * dx));
+    let (z0, _) = range(points.iter().map(|p| p[2]));
+    let (length, width) = (u1 - u0, v1 - v0);
+    // One straight flight: longer than it is wide, and no wider than a flight is.
+    if length < 0.5 || !(0.3..=3.0).contains(&width) || width > length {
+        return None;
+    }
+    let vm = (v0 + v1) / 2.0;
+    let at = |u: f64| (u * dx - vm * dy, u * dy + vm * dx);
+    Some((at(u0), at(u1), width, z0))
 }
 
 /// The project made from a file's elements, with what was made and what was left out:
 /// `{"project": {...}, "made": {"walls": n, ...}, "left": {"IFCROOF": n, ...}}`.
-pub fn build(elements: &[Element], name: &str) -> String {
+pub fn build(elements: &[Element], project_name: &str) -> String {
     let mut left: BTreeMap<String, u32> = BTreeMap::new();
     let mut leave = |kind: &str| *left.entry(kind.to_string()).or_default() += 1;
 
     let mut walls: Vec<WallFit> = vec![];
+    // For each wall made, the element of the file it came from.
+    let mut wall_source: Vec<&Element> = vec![];
     for e in elements.iter().filter(|e| matches!(e.kind.as_str(), "IFCWALL" | "IFCWALLSTANDARDCASE")) {
         match fit_wall(&e.points) {
-            Some(w) => walls.push(w),
+            Some(w) => {
+                walls.push(w);
+                wall_source.push(e);
+            }
             None => leave(&e.kind),
         }
     }
+    // The names the file gives its elements, kept as a text parameter on each.
+    let mut names: BTreeMap<String, String> = BTreeMap::new();
+    let mut name = |id: &str, e: &Element| {
+        if !e.name.trim().is_empty() {
+            names.insert(id.to_string(), e.name.trim().to_string());
+        }
+    };
     join_walls(&mut walls);
-    let slabs: Vec<(Vec<(f64, f64)>, f64, f64)> = elements
-        .iter()
-        .filter(|e| e.kind == "IFCSLAB")
-        .filter_map(|e| {
-            let fit = fit_slab(&e.points);
-            if fit.is_none() {
-                leave(&e.kind);
+    let mut slabs: Vec<(Vec<(f64, f64)>, f64, f64)> = vec![];
+    let mut slab_source: Vec<&Element> = vec![];
+    for e in elements.iter().filter(|e| e.kind == "IFCSLAB") {
+        match fit_slab(&e.points) {
+            Some(fit) => {
+                slabs.push(fit);
+                slab_source.push(e);
             }
-            fit
-        })
-        .collect();
+            None => leave(&e.kind),
+        }
+    }
 
     // Levels are where the walls stand; with no walls, where the floors' tops are.
     let mut heights: Vec<f64> = if walls.is_empty() { slabs.iter().map(|s| s.1).collect() } else { walls.iter().map(|w| w.base).collect() };
@@ -224,15 +382,36 @@ pub fn build(elements: &[Element], name: &str) -> String {
     };
 
     let point = |p: (f64, f64)| serde_json::json!({ "x": round(p.0), "y": round(p.1) });
+    // A wall type for each kind of wall in the file: those of one thickness with one type name share it.
+    let mut types: Vec<serde_json::Value> = vec![];
+    let mut type_ids: BTreeMap<(String, i64), String> = BTreeMap::new();
+    let mut type_of = |e: &Element, thickness: f64| -> String {
+        let mm = (thickness * 1000.0).round() as i64;
+        let given = e.type_name.trim().to_string();
+        type_ids
+            .entry((given.clone(), mm))
+            .or_insert_with(|| {
+                let id = format!("ifc-walltype-{}", types.len() + 1);
+                let name = if given.is_empty() { format!("Imported {mm}") } else if given.contains(&mm.to_string()) { given.clone() } else { format!("{given} {mm}") };
+                types.push(serde_json::json!({
+                    "id": id, "kind": "wall", "name": name, "function": "Exterior",
+                    "layers": [{ "function": "Structure", "materialId": "plaster", "thickness": round(thickness), "core": true }],
+                }));
+                id
+            })
+            .clone()
+    };
     let wall_json: Vec<serde_json::Value> = walls
         .iter()
         .enumerate()
         .map(|(i, w)| {
+            name(&format!("ifc-wall-{}", i + 1), wall_source[i]);
+            let type_id = type_of(wall_source[i], w.thickness);
             let level = level_of(w.base);
             let mut v = serde_json::json!({
                 "id": format!("ifc-wall-{}", i + 1), "levelId": level_id(level),
                 "ax": round(w.a.0), "ay": round(w.a.1), "bx": round(w.b.0), "by": round(w.b.1),
-                "thickness": round(w.thickness), "height": round(w.height),
+                "thickness": round(w.thickness), "height": round(w.height), "type": type_id,
             });
             let offset = round(w.base - levels[level]);
             if offset.abs() > 1e-4 {
@@ -285,6 +464,7 @@ pub fn build(elements: &[Element], name: &str) -> String {
             continue;
         }
         let is_door = e.kind == "IFCDOOR";
+        name(&format!("ifc-{}-{}", if is_door { "door" } else { "window" }, openings.len() + 1), e);
         if is_door {
             doors += 1;
         } else {
@@ -297,10 +477,11 @@ pub fn build(elements: &[Element], name: &str) -> String {
         }));
     }
 
-    let slab_json: Vec<serde_json::Value> = slabs
+    let mut slab_json: Vec<serde_json::Value> = slabs
         .iter()
         .enumerate()
         .map(|(i, (outline, top, thickness))| {
+            name(&format!("ifc-slab-{}", i + 1), slab_source[i]);
             // A floor's top is at its level. One sitting on the top of the highest walls is that level's flat roof.
             let level = level_of(*top);
             let last = levels.len() - 1;
@@ -312,6 +493,56 @@ pub fn build(elements: &[Element], name: &str) -> String {
         })
         .collect();
 
+    // Roofs sit on the walls of the level whose top their eaves are nearest.
+    let top_level = |z: f64| (0..levels.len()).min_by(|a, b| (levels[*a] + level_height(*a) - z).abs().total_cmp(&(levels[*b] + level_height(*b) - z).abs())).unwrap_or(0);
+    let mut roofs = 0;
+    for e in elements.iter().filter(|e| e.kind == "IFCROOF") {
+        let Some(roof) = fit_roof(&e.points) else {
+            leave(&e.kind);
+            continue;
+        };
+        roofs += 1;
+        let id = format!("ifc-roof-{roofs}");
+        name(&id, e);
+        let mut v = serde_json::json!({
+            "id": id, "levelId": level_id(top_level(roof.eaves)), "kind": "roof",
+            "points": roof.outline.iter().map(|p| point(*p)).collect::<Vec<_>>(),
+            "thickness": if roof.pitch > 0.0 { 0.2 } else { round(roof.rise.clamp(0.05, 1.0)) }, "pitch": round(roof.pitch),
+        });
+        if roof.gable {
+            v["shape"] = "gable".into();
+        }
+        slab_json.push(v);
+    }
+
+    // A level's floor is the highest level at or below a height.
+    let under = |z: f64| (0..levels.len()).rev().find(|i| levels[*i] <= z + 0.05).unwrap_or(0);
+    let mut stairs: Vec<serde_json::Value> = vec![];
+    for e in elements.iter().filter(|e| matches!(e.kind.as_str(), "IFCSTAIR" | "IFCSTAIRFLIGHT")) {
+        let Some((a, b, width, foot)) = fit_stair(&e.points) else {
+            leave(&e.kind);
+            continue;
+        };
+        let id = format!("ifc-stair-{}", stairs.len() + 1);
+        name(&id, e);
+        stairs.push(serde_json::json!({ "id": id, "levelId": level_id(under(foot)), "ax": round(a.0), "ay": round(a.1), "bx": round(b.0), "by": round(b.1), "width": round(width) }));
+    }
+    let mut members: Vec<serde_json::Value> = vec![];
+    for e in elements.iter().filter(|e| e.kind == "IFCBEAM") {
+        // A beam is measured like a wall: its line along the middle of its body, its width across and its depth.
+        let Some(beam) = fit_wall(&e.points).filter(|b| b.thickness <= 1.5 && b.height <= 2.5) else {
+            leave(&e.kind);
+            continue;
+        };
+        let id = format!("ifc-beam-{}", members.len() + 1);
+        name(&id, e);
+        let level = under(beam.base);
+        members.push(serde_json::json!({
+            "id": id, "levelId": level_id(level), "role": "beam", "ax": round(beam.a.0), "ay": round(beam.a.1), "bx": round(beam.b.0), "by": round(beam.b.1),
+            "width": round(beam.thickness), "depth": round(beam.height), "offset": round(beam.base + beam.height / 2.0 - levels[level]),
+        }));
+    }
+
     let mut columns: Vec<serde_json::Value> = vec![];
     for e in elements.iter().filter(|e| e.kind == "IFCCOLUMN") {
         let (x0, x1) = range(e.points.iter().map(|p| p[0]));
@@ -321,13 +552,14 @@ pub fn build(elements: &[Element], name: &str) -> String {
             leave(&e.kind);
             continue;
         }
+        name(&format!("ifc-column-{}", columns.len() + 1), e);
         columns.push(serde_json::json!({
             "id": format!("ifc-column-{}", columns.len() + 1), "levelId": level_id(level_of(z0)),
             "x": round((x0 + x1) / 2.0), "y": round((y0 + y1) / 2.0), "width": round(x1 - x0), "depth": round(y1 - y0), "height": round(z1 - z0),
         }));
     }
     for e in elements {
-        if !matches!(e.kind.as_str(), "IFCWALL" | "IFCWALLSTANDARDCASE" | "IFCSLAB" | "IFCDOOR" | "IFCWINDOW" | "IFCCOLUMN") {
+        if !matches!(e.kind.as_str(), "IFCWALL" | "IFCWALLSTANDARDCASE" | "IFCSLAB" | "IFCDOOR" | "IFCWINDOW" | "IFCCOLUMN" | "IFCROOF" | "IFCSTAIR" | "IFCSTAIRFLIGHT" | "IFCBEAM") {
             leave(&e.kind);
         }
     }
@@ -335,9 +567,17 @@ pub fn build(elements: &[Element], name: &str) -> String {
     let level_json: Vec<serde_json::Value> = (0..levels.len())
         .map(|i| serde_json::json!({ "id": level_id(i), "name": format!("Level {}", i + 1), "elevation": levels[i], "height": level_height(i) }))
         .collect();
+    let mut project = serde_json::json!({
+        "version": 1, "name": project_name, "levels": level_json, "walls": wall_json, "openings": openings, "slabs": slab_json,
+        "columns": columns, "stairs": stairs, "members": members, "types": types,
+    });
+    if !names.is_empty() {
+        project["parameters"] = serde_json::json!([{ "id": "ifc-name", "name": "IFC name", "category": "all", "kind": "text" }]);
+        project["values"] = names.iter().map(|(id, n)| (id.clone(), serde_json::json!({ "ifc-name": n }))).collect::<serde_json::Map<_, _>>().into();
+    }
     serde_json::json!({
-        "project": { "version": 1, "name": name, "levels": level_json, "walls": wall_json, "openings": openings, "slabs": slab_json, "columns": columns },
-        "made": { "levels": levels.len(), "walls": walls.len(), "doors": doors, "windows": windows, "slabs": slabs.len(), "columns": columns.len() },
+        "project": project,
+        "made": { "levels": levels.len(), "walls": walls.len(), "doors": doors, "windows": windows, "slabs": slabs.len(), "roofs": roofs, "stairs": stairs.len(), "beams": members.len(), "columns": columns.len(), "wallTypes": types.len(), "names": names.len() },
         "left": left,
     })
     .to_string()

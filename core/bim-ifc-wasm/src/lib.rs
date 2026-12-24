@@ -81,7 +81,9 @@ pub fn read_elements(text: &str) -> Result<Vec<import::Element>, String> {
             }
         }
         if !points.is_empty() {
-            out.push(import::Element { kind: type_name.to_string(), points });
+            // An element's name is its third attribute and its type's name its fifth, in every kind of element.
+            let word = |i: usize| element.get_string(i).unwrap_or("").to_string();
+            out.push(import::Element { kind: type_name.to_string(), name: word(2), type_name: word(4), points });
         }
     }
     Ok(out)
@@ -229,7 +231,7 @@ mod tests {
     #[test]
     fn an_export_comes_back_as_the_elements_it_was_made_from() {
         let made: serde_json::Value = serde_json::from_str(&import_ifc(&sample(), "Back").unwrap()).unwrap();
-        assert_eq!(made["made"], serde_json::json!({ "levels": 1, "walls": 4, "doors": 1, "windows": 0, "slabs": 1, "columns": 0 }));
+        assert_eq!(made["made"], serde_json::json!({ "levels": 1, "walls": 4, "doors": 1, "windows": 0, "slabs": 1, "roofs": 0, "stairs": 0, "beams": 0, "columns": 0, "wallTypes": 1, "names": 6 }));
         // It is a sound project, and the editor reads it.
         let project = bim_core::parse::parse_project(&made["project"].to_string()).unwrap();
         assert_eq!((project.walls.len(), project.openings.len(), project.slabs.len()), (4, 1, 1));
@@ -284,6 +286,44 @@ mod tests {
         }
         let window = &back.openings[0];
         assert!((window.width - 1.2).abs() < 2e-3 && (window.sill - 0.9).abs() < 2e-3 && (window.offset - 2.0).abs() < 2e-3, "{window:?}");
+    }
+
+    #[test]
+    fn roofs_stairs_beams_types_and_names_come_back_too() {
+        let source = bim_core::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"g","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"a","levelId":"g","ax":0,"ay":0,"bx":10,"by":0,"thickness":0.23,"height":3},{"id":"b","levelId":"g","ax":10,"ay":0,"bx":10,"by":4,"thickness":0.23,"height":3},
+            {"id":"p","levelId":"g","ax":5,"ay":0,"bx":5,"by":4,"thickness":0.115,"height":3,"type":"brick115"}],
+            "slabs":[{"id":"h","levelId":"g","kind":"roof","thickness":0.2,"pitch":30,"points":[{"x":0,"y":0},{"x":10,"y":0},{"x":10,"y":4},{"x":4,"y":4},{"x":4,"y":10},{"x":0,"y":10}]},
+            {"id":"k","levelId":"g","kind":"roof","thickness":0.2,"pitch":40,"shape":"gable","points":[{"x":20,"y":0},{"x":28,"y":0},{"x":28,"y":5},{"x":20,"y":5}]}],
+            "stairs":[{"id":"s","levelId":"g","ax":1,"ay":6,"bx":1,"by":9,"width":1.1}],
+            "members":[{"id":"m","levelId":"g","role":"beam","ax":0,"ay":2,"bx":10,"by":2,"width":0.25,"depth":0.5,"offset":2.75}]}"#,
+        )
+        .unwrap();
+        let made: serde_json::Value = serde_json::from_str(&import_ifc(&bim_core::ifc::to_ifc(&source, "2026-01-01T00:00:00", 1), "Back").unwrap()).unwrap();
+        let back = bim_core::parse::parse_project(&made["project"].to_string()).unwrap();
+        assert_eq!(made["left"], serde_json::json!({}), "{}", made["made"]);
+        // The L roof keeps its six corners and its pitch as a hip; the other comes back a gable.
+        let roofs: Vec<_> = back.slabs.iter().filter(|s| s.kind == "roof").collect();
+        assert_eq!(roofs.len(), 2);
+        let (l, gable) = if roofs[0].points.len() == 6 { (roofs[0], roofs[1]) } else { (roofs[1], roofs[0]) };
+        assert!(l.points.len() == 6 && (l.pitch - 30.0).abs() < 0.5 && l.shape.is_none(), "{} {}", l.points.len(), l.pitch);
+        assert!((bim_core::geometry::polygon_area(&l.points) - 64.0).abs() < 0.01);
+        assert!(gable.points.len() == 4 && (gable.pitch - 40.0).abs() < 0.5 && gable.shape.as_deref() == Some("gable"), "{} {:?}", gable.pitch, gable.shape);
+        // The stair climbs the way it did, at its width.
+        let stair = &back.stairs[0];
+        assert!((stair.ax - 1.0).abs() < 0.01 && (stair.ay - 6.0).abs() < 0.01 && (stair.by - 9.0).abs() < 0.01 && (stair.width - 1.1).abs() < 0.01, "{stair:?}");
+        // The beam has its line, its section and its height.
+        let beam = &back.members[0];
+        assert!((beam.width - 0.25).abs() < 2e-3 && (beam.depth - 0.5).abs() < 2e-3 && (beam.offset - 2.75).abs() < 2e-3 && ((beam.bx - beam.ax).abs() - 10.0).abs() < 2e-3, "{beam:?}");
+        // Two kinds of wall in the file are two wall types here, named from the file's, and each wall has its name.
+        let named: Vec<&str> = back.types.iter().filter(|t| t.id.starts_with("ifc-walltype")).map(|t| t.name.as_str()).collect();
+        assert_eq!(named.len(), 2, "{named:?}");
+        assert!(named.iter().any(|n| n.contains("230")) && named.iter().any(|n| n.contains("115")), "{named:?}");
+        assert!(back.walls.iter().all(|w| w.type_id.as_deref().is_some_and(|id| back.types.iter().any(|t| t.id == id && (t.thickness() - w.thickness).abs() < 1e-3))));
+        assert_eq!(back.values.get("ifc-wall-1").and_then(|v| v.get("ifc-name")).and_then(|v| v.as_str()), Some("Wall 1"));
+        // Floor types from the library are still there for new floors.
+        assert!(back.types.iter().any(|t| t.kind == "floor"));
     }
 
     #[test]

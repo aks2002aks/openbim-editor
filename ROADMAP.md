@@ -125,7 +125,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Export IFC | done | IFC4; validated by parsing with web-ifc |
 | Export glTF | done | |
 | Export `.rvt` | blocked | no open tool writes a file Revit opens; Autodesk's cloud Revit engine is the one real route |
-| Link or import IFC | partial | an `.ifc` shown as a read-only reference (read in Rust by the `ifc-lite` crates), or imported as an editable project: straight walls, flat floor slabs, doors, windows and columns are measured from their shapes, with levels from where the walls stand; curved walls, roofs, stairs, beams and everything else are counted and left out; types, materials and names are not carried over |
+| Link or import IFC | partial | an `.ifc` shown as a read-only reference (read in Rust by the `ifc-lite` crates), or imported as an editable project: straight walls with a wall type for each kind, flat slabs, hip and gable roofs, doors, windows, columns, straight stairs and beams are measured from their shapes, with levels from where the walls stand and each element's IFC name kept as a parameter; curved walls, turning stairs and everything else are counted and left out; materials and layers are not carried over |
 | Link or import CAD (DWG, DXF, DGN), SKP, 3DM, OBJ, STEP | partial | text DXF line work (lines, polylines, circles, arcs) as a plan underlay; no blocks, text or hatches; DWG and DGN are proprietary formats |
 | Import PDF and images as underlays | done | a picture (PNG, JPEG, SVG) or a page of a PDF under the plan at a set width; PDF pages are drawn by the Rust `hayro` crate in its own WebAssembly module, fetched when first used; not saved with the project |
 | Point clouds | todo | |

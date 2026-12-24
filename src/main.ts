@@ -1648,12 +1648,12 @@ ifcImportInput.addEventListener('change', async () => {
 async function importIfcFile(bytes: Uint8Array, fileName: string): Promise<string> {
   const result = await importIfc(bytes, fileName.replace(/\.ifc$/i, ''));
   const made = result.made;
-  if (!made.walls && !made.slabs && !made.columns) throw new Error('It holds no walls, floors or columns to make elements from. Link it as a reference instead.');
+  if (!made.walls && !made.slabs && !made.columns && !made.roofs) throw new Error('It holds no walls, floors or columns to make elements from. Link it as a reference instead.');
   store.load(parseProject(result.project));
   plan.fit();
   view3d.fit();
   const count = (n: number, one: string, many = `${one}s`) => (n ? `${n} ${n === 1 ? one : many}` : '');
-  const got = [count(made.walls, 'wall'), count(made.slabs, 'floor or roof slab', 'floor and roof slabs'), count(made.doors, 'door'), count(made.windows, 'window'), count(made.columns, 'column')].filter(Boolean).join(', ');
+  const got = [count(made.walls, 'wall'), count(made.slabs, 'floor slab'), count(made.roofs, 'roof'), count(made.doors, 'door'), count(made.windows, 'window'), count(made.columns, 'column'), count(made.stairs, 'stair'), count(made.beams, 'beam')].filter(Boolean).join(', ');
   const left = Object.entries(result.left);
   const missed = left.reduce((sum, [, n]) => sum + n, 0);
   const kinds = left.slice(0, 4).map(([kind, n]) => `${n} ${kind.replace(/^IFC/, '').toLowerCase()}`).join(', ');
