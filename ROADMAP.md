@@ -48,8 +48,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Parametric constraints (locks, equal spacing, aligned-to) | todo | |
 | Bidirectional associativity across views | partial | plan, 3D, schedules and properties share one model; dimensions are not associative |
 | Phasing | partial | named phases, created and demolished per element, a phase to view by (existing greyed, demolition red, future hidden); schedules and exports ignore it |
-| Design options | todo | |
-| Worksets / multi-user worksharing | todo | buildable: the machine the editor is installed on is to be the server |
+| Design options | partial | named options; elements assigned in Properties; the views show the main model plus one option; no option sets or accept-primary |
+| Worksets / multi-user worksharing | partial | a central project on the worksharing server (`npm run share`, this machine only by default); no worksets, borrowing or element locks |
 | Units and project settings | partial | Properties lengths in mm, cm, m, inches or feet (per browser); lists and ribbon fields stay in mm; no feet-and-inches entry |
 | Selection: multi-select, window select | done | shift-click and a selection box; group move, copy, rotate, mirror, delete |
 | Selection filters, select all instances | partial | Select all instances on the level, by kind and type; no filter dialog |
@@ -127,7 +127,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Export `.rvt` | blocked | no open tool writes a file Revit opens; Autodesk's cloud Revit engine is the one real route |
 | Link or import IFC | partial | an `.ifc` shown as a read-only reference in 3D and as a plan underlay; not converted to editable elements |
 | Link or import CAD (DWG, DXF, DGN), SKP, 3DM, OBJ, STEP | partial | text DXF line work (lines, polylines, circles, arcs) as a plan underlay; no blocks, text or hatches; DWG and DGN are proprietary formats |
-| Import PDF and images as underlays | todo | |
+| Import PDF and images as underlays | partial | a picture (PNG, JPEG, SVG) under the plan at a set width; PDF pages are not read |
 | Point clouds | todo | |
 | Load family, load as group | todo | |
 
@@ -155,14 +155,14 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Section | partial | a line in plan gives a cut, flat view of the model; cut faces are not filled and it cannot be annotated |
 | Callout, drafting view, legend | partial | callouts framed on a plan and shown enlarged on a sheet; a legend view of materials, line types and colour fill; no drafting views |
 | Reflected ceiling plan, structural plan, area plan | partial | plan kinds (floor, reflected ceiling, structural, services) as category presets of the one plan window; not separate saved views |
-| Camera and walkthrough | todo | |
+| Camera and walkthrough | partial | a walkthrough view at eye height, walked with the keyboard; no saved cameras or recorded paths |
 | Schedules / quantities | partial | fixed columns per category, totals, CSV export; sort by a column and filter rows; not editable |
 | Sheet list, note block | partial | sheet list; no note block |
 | Sheets, title blocks, print to PDF | partial | sheets stored in the project, each with a number, name, paper size and several views (plans, callouts, schedules, legends) sharing the sheet evenly; fixed title block; views cannot be placed freely |
 | Viewports, sheet list, revisions on sheets | partial | sheet list, revisions with a table on every sheet and the latest in the title block; viewports are laid out automatically |
 | Visibility/Graphics by category, per view kind | done | plan and 3D; remembered per browser |
 | Hide in view, reveal hidden | done | until the session ends |
-| Graphic overrides per element, view templates, filters | todo | |
+| Graphic overrides per element, view templates, filters | partial | a colour per element in the views (per session); view templates saved in the browser; no rule-based filters |
 | View range, crop region, scale, detail level | todo | |
 | Section box | done | six sliders cut into the 3D model from each side |
 | Rendering, sun and shadows | partial | sun shadows for an hour of the day; no location, date or ray-traced rendering |
@@ -195,17 +195,17 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 
 | Feature | Status | Notes |
 |---|---|---|
-| Worksharing, sync with central, coordination review | todo | buildable: the machine the editor is installed on is to be the server |
+| Worksharing, sync with central, coordination review | partial | create, open and synchronise with central; element-by-element merge, first to synchronise wins a conflict; a notice when someone else synchronises; no passwords, no review of what changed |
 | Clash detection | partial | Interference check between two groups by bounding boxes; click a result to select the pair |
-| Energy, daylight, heating and cooling loads, carbon | todo | |
+| Energy, daylight, heating and cooling loads, carbon | partial | a steady-state fabric heat-loss estimate from areas, type layers and material conductivity; no ventilation, solar, daylight or carbon |
 | Material Browser | partial | project materials with Identity, Graphics, Physical and Thermal properties; search, categories, new, duplicate, delete; no appearance assets or external libraries |
 | Paint | partial | paints whole elements, not single faces |
 | Material take-off | partial | Materials schedule: volume, mass and cost of wall and floor layers |
-| Project parameters, shared parameters, project units | todo | |
+| Project parameters, shared parameters, project units | partial | project parameters (text, number, yes/no) by category, edited in Properties and listed in a schedule; no shared parameter files |
 | Purge, transfer project standards, warnings review | partial | Purge unused materials and types; no transfer or warnings |
 | Visual programming (Dynamo-style) | todo | |
-| Scripting API and plug-ins | todo | |
-| Issue tracking, mobile and offline field sync | todo | needs a server |
+| Scripting API and plug-ins | partial | a script console running JavaScript against the editor's own commands; no plug-in packaging |
+| Issue tracking, mobile and offline field sync | partial | issues with status and note, tied to elements and saved in the project; no mobile or field sync |
 
 ## Sources
 

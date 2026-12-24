@@ -11,6 +11,7 @@ import {
 } from './library';
 import { Issue, newId, OpeningKind, OpeningType, Parameter, Phase, Project, Revision, SelectionKind, Sheet, SheetView, Store } from './model';
 import { CATEGORIES, CATEGORIES_3D, ViewSettings } from './visibility';
+import { readLink, writeLink } from './share';
 
 type Say = (message: string, isError?: boolean) => void;
 
@@ -1157,4 +1158,61 @@ export function openScriptConsole(store: Store, say: Say): void {
     code,
     output,
   );
+}
+
+/** Worksharing: link this copy to a central project on the server, and synchronise with it. */
+export function openWorksharing(actions: { create: () => Promise<string>; open: () => Promise<string>; sync: () => Promise<string> }, say: Say): void {
+  const { body, foot } = dialog('Worksharing', false);
+  body.classList.add('stack');
+  const link = readLink();
+  const text = (label: string, key: 'server' | 'name' | 'user', placeholder: string) => {
+    const input = el('input', { value: link[key], placeholder });
+    input.addEventListener('change', () => {
+      const next = readLink();
+      next[key] = input.value.trim();
+      // A different server or project is a different central copy: what was known of the old one no longer applies.
+      if (key !== 'user') Object.assign(next, { revision: 0, base: null });
+      writeLink(next);
+      state();
+    });
+    return el('label', { class: 'field' }, label, input);
+  };
+  const button = (label: string, title: string, action: () => Promise<string>) => {
+    const b = el('button', { textContent: label, title });
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      foot.textContent = 'Working…';
+      try {
+        const message = await action();
+        foot.textContent = message;
+        say(message);
+      } catch (err) {
+        foot.textContent = (err as Error).message;
+        say((err as Error).message, true);
+      }
+      b.disabled = false;
+      state();
+    });
+    return b;
+  };
+  const where = el('p', { class: 'note' });
+  function state(): void {
+    const now = readLink();
+    where.textContent = now.base ? `This copy is linked to "${now.name}" at revision ${now.revision}.` : 'This copy is not linked to a central project yet.';
+  }
+  body.append(
+    el('p', { class: 'note', textContent: 'The central project lives on the worksharing server (start it on this machine with "npm run share"). Everyone opens the central project, works in their own copy, and synchronises: that takes in what others sent, element by element, then sends your changes. If two people changed the same element, the one who synchronised first keeps it.' }),
+    text('Server', 'server', 'http://localhost:5185'),
+    text('Project name', 'name', 'letters, digits and dashes'),
+    text('Your name', 'user', 'shown to the others'),
+    where,
+    el(
+      'div',
+      { class: 'row' },
+      button('Synchronise with central', 'Take in what others sent, then send your changes', actions.sync),
+      button('Open central', 'Replace this copy with the central project', actions.open),
+      button('Create central from this project', 'Publish this project as a new central project', actions.create),
+    ),
+  );
+  state();
 }

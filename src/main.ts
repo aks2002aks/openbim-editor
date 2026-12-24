@@ -35,11 +35,12 @@ import {
   wallLength,
   wallType,
 } from './model';
-import { openEnergy, openScriptConsole, openViewTemplates, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
+import { openWorksharing, openEnergy, openScriptConsole, openViewTemplates, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
 import { FAMILIES, LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
 import { readIfc } from './ifc-link';
 import { fillLegend, PLAN_TYPES, ViewSettings } from './visibility';
 import { readDxf } from './dxf';
+import { fetchCentral, merge, readLink, sendCentral, watchCentral, writeLink } from './share';
 import { currentUnit, fromUnit, setUnit, toUnit, Unit, UNIT_NAMES, unitStep } from './units';
 import { beamSystem, PlanView, Tool, topoTool } from './plan';
 import { buildSchedule, coreVersion, scheduleCsv, SCHEDULES, toIfc } from './core';
@@ -274,6 +275,79 @@ sidesInput.addEventListener('change', () => {
 $('open-materials').addEventListener('click', () => openMaterialBrowser(store, status));
 $('open-phases').addEventListener('click', () => openPhases(store, status));
 $('open-energy').addEventListener('click', () => openEnergy(store));
+
+// ---- worksharing ----------------------------------------------------------
+
+let stopWatching: (() => void) | null = null;
+/** Listen for others synchronising with the central project this copy is linked to. */
+function watchLink(): void {
+  stopWatching?.();
+  stopWatching = null;
+  const link = readLink();
+  if (!link.base || !link.name) return;
+  stopWatching = watchCentral(link, (revision, user) => {
+    if (revision > readLink().revision && user !== readLink().user) status(`${user} synchronised "${link.name}". Synchronise (Manage, Worksharing) to take in their changes.`);
+  });
+}
+const linked = () => {
+  const link = readLink();
+  if (!link.name) throw new Error('Give the project a name first.');
+  return link;
+};
+const workshare = {
+  /** Publish this project as a new central project. */
+  async create(): Promise<string> {
+    const link = linked();
+    const project = structuredClone(store.project);
+    const { ok, revision } = await sendCentral(link, project, 0);
+    if (!ok) throw new Error(`There is already a central project called "${link.name}". Open it, or choose another name.`);
+    writeLink({ ...link, revision, base: project });
+    watchLink();
+    return `"${link.name}" is now a central project on ${link.server}. Others can open it by that name.`;
+  },
+  /** Replace this copy with the central project. */
+  async open(): Promise<string> {
+    const link = linked();
+    const central = await fetchCentral(link);
+    store.load(parseProject(central.project));
+    writeLink({ ...link, revision: central.revision, base: central.project });
+    watchLink();
+    return `Opened "${link.name}" at revision ${central.revision}${central.user ? `, last synchronised by ${central.user}` : ''}.`;
+  },
+  /** Take in what others sent, then send this copy's changes. */
+  async sync(): Promise<string> {
+    let link = linked();
+    if (!link.base) throw new Error('This copy is not linked yet: open the central project, or create one from this project.');
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const central = await fetchCentral(link);
+      const merged = merge(link.base!, store.project, central.project);
+      // The merged model must still be a sound project: a door needs its wall, and so on.
+      let project: Project;
+      try {
+        project = parseProject(merged.project);
+      } catch (err) {
+        throw new Error(`Your changes do not fit the central project as it now is (${(err as Error).message}). Open the central project and redo them.`);
+      }
+      const nothingToSend = JSON.stringify(project) === JSON.stringify(parseProject(central.project));
+      const sent = nothingToSend ? { ok: true, revision: central.revision } : await sendCentral(link, project, central.revision);
+      if (!sent.ok) continue; // someone synchronised in between: take that in too
+      // Show what came from the others. With nothing taken in, the model on screen is already right and keeps its undo history.
+      if (merged.taken || JSON.stringify(project) !== JSON.stringify(parseProject(store.project))) store.load(project);
+      link = { ...link, revision: sent.revision, base: structuredClone(project) };
+      writeLink(link);
+      watchLink();
+      const parts = [
+        merged.taken ? `took in ${merged.taken} change${merged.taken === 1 ? '' : 's'} from others` : '',
+        nothingToSend ? '' : `sent ${merged.sent} of yours`,
+        merged.conflicts.length ? `${merged.conflicts.length} of your changes gave way to someone else's on the same element` : '',
+      ].filter(Boolean);
+      return `Synchronised at revision ${sent.revision}: ${parts.join('; ') || 'nothing had changed'}.`;
+    }
+    throw new Error('Others kept synchronising at the same moment. Try again.');
+  },
+};
+$('open-share').addEventListener('click', () => openWorksharing(workshare, status));
+watchLink();
 $('open-script').addEventListener('click', () => openScriptConsole(store, status));
 $('open-options').addEventListener('click', () => openDesignOptions(store, view, status));
 $('open-parameters').addEventListener('click', () => openParameters(store, status));
@@ -2400,5 +2474,5 @@ view3d.fit();
 
 // For debugging from the browser console in development.
 if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
-  Object.assign(window, { bim: { store, plan, view3d, view, openRvt, openIfc, openDxf, toIfc, parseProject } });
+  Object.assign(window, { bim: { workshare, store, plan, view3d, view, openRvt, openIfc, openDxf, toIfc, parseProject } });
 }

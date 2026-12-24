@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "build:core": "sh scripts/build-core.sh",
-    "test:core": "sh scripts/build-core.sh --offline"
+    "test:core": "sh scripts/build-core.sh --offline",
+    "share": "node server/share.mjs"
   },
   "dependencies": {
     "rvt-web-viewer": "file:../rvt-web-viewer",
