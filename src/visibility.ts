@@ -7,7 +7,7 @@
 
 import type { PlanItem, SceneItem } from './core';
 import type { Project, Selection } from './model';
-import { Filter, filterColours, readFilters } from './filters';
+import { Filter, filterColours, filterLines, readFilters } from './filters';
 
 /** The categories a view can turn off, with the names shown for them. */
 export const CATEGORIES: [id: string, name: string][] = [
@@ -50,6 +50,11 @@ export class ViewSettings {
   /** What the plan is cropped to: nothing (''), the level's model ('extent') or a callout's id. */
   crop = '';
 
+  /** View depth: whether the plan looks down to the level below and shows its walls faintly. */
+  showBelow = true;
+  /** How a rule draws the lines of the elements it fits: 'dashed' or 'heavy'. */
+  filterLines = new Map<string, string>();
+
   /** Colours given to single elements in the views, by element id, as '#rrggbb'. Kept for the session. */
   overrides = new Map<string, string>();
   /** Rules that colour elements by what they are, and the colour each element takes from them. */
@@ -61,6 +66,7 @@ export class ViewSettings {
     const all = filterColours(project, this.filters);
     // A rule that hides gives the word 'hide' in place of a colour.
     const next = new Map([...all].filter(([, c]) => c !== 'hide'));
+    this.filterLines = filterLines(project, this.filters);
     const hidden = new Set([...all].filter(([, c]) => c === 'hide').map(([id]) => id));
     const same = next.size === this.filterColours.size && [...next].every(([id, c]) => this.filterColours.get(id) === c) && hidden.size === this.filterHidden.size && [...hidden].every((id) => this.filterHidden.has(id));
     this.filterColours = next;

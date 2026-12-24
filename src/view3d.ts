@@ -12,7 +12,7 @@ import { sceneCategory, ViewSettings } from './visibility';
 
 /** The 3D view's camera: perspective, or a flat view from above or from one side. */
 export type ViewName = '3d' | 'walk' | 'top' | 'south' | 'north' | 'east' | 'west' | `section:${string}`;
-export type VisualStyle = 'shaded' | 'edges' | 'hidden' | 'wireframe';
+export type VisualStyle = 'shaded' | 'realistic' | 'edges' | 'hidden' | 'wireframe';
 
 /** Where each flat view looks from (plan north is -z), and which way is up in it. */
 const VIEW_FROM: Record<string, { from: [number, number, number]; up: [number, number, number] }> = {
@@ -351,7 +351,7 @@ export class View3D {
       mesh.userData.closed = isClosed(geometry.getAttribute('position').array as Float32Array);
       this.group.add(mesh);
     }
-    if (!this.exporting && this.style !== 'shaded') this.applyStyle();
+    if (!this.exporting && this.style !== 'shaded' && this.style !== 'realistic') this.applyStyle();
     this.built += 1;
     this.cut();
   }
@@ -549,8 +549,27 @@ export class View3D {
 
   setStyle(style: VisualStyle): void {
     this.style = style;
+    // Realistic: soft shadows from the sun, a film-like response to light and a sky that lights from above.
+    const real = style === 'realistic';
+    this.renderer.toneMapping = real ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    this.renderer.toneMappingExposure = real ? 1.15 : 1;
+    if (real) {
+      if (!this.sky) {
+        this.sky = new THREE.HemisphereLight(0xdde9ff, 0x8a7f70, 0.9);
+        this.scene.add(this.sky);
+      }
+      this.sunBeforeRealistic = this.sun.castShadow;
+      if (!this.sun.castShadow) this.setSun(true);
+    } else if (this.sunBeforeRealistic === false) {
+      this.setSun(false);
+      this.sunBeforeRealistic = null;
+    }
+    if (this.sky) this.sky.visible = real;
     this.dirty = true;
   }
+  private sky: THREE.HemisphereLight | null = null;
+  /** Whether sun shadows were on before the realistic style turned them on; null when it did not. */
+  private sunBeforeRealistic: boolean | null = null;
 
   /** Switch between the 3D view and the flat views from above and from each side. */
   setView(name: ViewName): void {

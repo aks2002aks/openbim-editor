@@ -1921,6 +1921,7 @@ export function openViewProperties(store: Store, view: ViewSettings): void {
     return s;
   };
   const detail = pick([['coarse', 'Coarse: walls solid, doors without swings'], ['medium', 'Medium'], ['fine', 'Fine: wall layers shown']], view.detail, (v) => (view.detail = v as ViewSettings['detail']));
+  const depth = pick([['below', 'Down to the level below, shown faintly'], ['level', 'This level only']], view.showBelow ? 'below' : 'level', (v) => (view.showBelow = v === 'below'));
   const callouts = store.project.details.filter((d) => d.shape === 'callout');
   const crop = pick([['', 'Not cropped'], ['extent', 'The model on this level'], ...callouts.map((d) => [d.id, `Callout: ${d.name ?? 'unnamed'}`] as [string, string])], view.crop, (v) => (view.crop = v));
   function state(): void {
@@ -1931,6 +1932,7 @@ export function openViewProperties(store: Store, view: ViewSettings): void {
     el('label', { class: 'field' }, 'Cut plane height (mm)', cut),
     el('label', { class: 'field' }, 'Detail level', detail),
     el('label', { class: 'field' }, 'Crop region', crop),
+    el('label', { class: 'field' }, 'View depth', depth),
   );
   state();
 }

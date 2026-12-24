@@ -422,12 +422,9 @@ pub fn scene(project: &Project) -> Scene {
         // The wall itself: solid between its openings, with a piece under and over each.
         // Past each end by half the thickness, so that walls meeting at a corner close it.
         // An end marked as not joining stops square at the wall's line.
-        let (mut lead, mut tail) = match wall.unjoined.as_deref() {
-            Some("a") => (0.0, half),
-            Some("b") => (half, 0.0),
-            Some("both") => (0.0, 0.0),
-            _ => (half, half),
-        };
+        // At a butt join one wall runs on to the other's far face and the other stops against it.
+        let corners = p.wall_corners(wall);
+        let (mut lead, mut tail) = (-corners[0].0, corners[1].0 - length);
         // Where just one other wall ends at this wall's end, at an angle, the two are mitred: each face runs to
         // where it meets the other wall's face, instead of the two walls overlapping in a square.
         let mitres = p.wall_mitres(wall);
@@ -793,10 +790,55 @@ pub fn scene(project: &Project) -> Scene {
                 b.tri(f.world(0.0, 0.0, 0.0), ring(0.0, k + 1), ring(0.0, k));
                 b.tri(f.world(length, 0.0, 0.0), ring(length, k), ring(length, k + 1));
             }
+        } else if p.data.get(&m.id).and_then(|d| d.get("section")).and_then(|v| v.as_str()) == Some("i") {
+            // A rolled I section: two flanges and the web between them.
+            let (flange, web) = ((m.depth / 12.0).max(0.008), (m.width / 14.0).max(0.006));
+            b.boxed(&f, 0.0, length, m.depth / 2.0 - flange, m.depth / 2.0, -m.width / 2.0, m.width / 2.0);
+            b.boxed(&f, 0.0, length, -m.depth / 2.0, -m.depth / 2.0 + flange, -m.width / 2.0, m.width / 2.0);
+            b.boxed(&f, 0.0, length, -m.depth / 2.0 + flange, m.depth / 2.0 - flange, -web / 2.0, web / 2.0);
         } else {
             b.boxed(&f, 0.0, length, -m.depth / 2.0, m.depth / 2.0, -m.width / 2.0, m.width / 2.0);
         }
         b.item(start, Kind::Member, &m.id, &m.level_id, if matches!(m.role.as_str(), "beam" | "strip" | "brace") { "structure" } else { "service" }, true);
+    }
+
+    // Mesh reinforcement in floors and slab foundations: bars both ways at one spacing, at the middle of the slab.
+    for slab in p.slabs.iter().filter(|s| matches!(s.kind.as_str(), "floor" | "pad") && s.points.len() >= 3) {
+        let (Some(level), Some((_, d, spacing))) = (p.level(&slab.level_id), rebar(&slab.id)) else { continue };
+        let top = if slab.kind == "pad" { level.elevation + slab.height.unwrap_or(0.0) } else { level.elevation };
+        let y = top - slab.thickness / 2.0;
+        let (lo, hi) = slab.points.iter().fold((slab.points[0], slab.points[0]), |(lo, hi), q| (Point::new(lo.x.min(q.x), lo.y.min(q.y)), Point::new(hi.x.max(q.x), hi.y.max(q.y))));
+        // No more bars than a view can use: a very large slab is drawn at a wider spacing.
+        let step = spacing.max(0.05).max(((hi.x - lo.x) + (hi.y - lo.y)) / 400.0);
+        let start = b.mark();
+        let n = slab.points.len();
+        for across in [false, true] {
+            // Bars along x at each y, then along y at each x: each cut to where it lies inside the outline.
+            let (from, to) = if across { (lo.x, hi.x) } else { (lo.y, hi.y) };
+            let mut at = from + step / 2.0;
+            while at < to {
+                let mut hits: Vec<f64> = (0..n)
+                    .filter_map(|i| {
+                        let (p0, p1) = (slab.points[i], slab.points[(i + 1) % n]);
+                        let (a0, a1, b0, b1) = if across { (p0.x, p1.x, p0.y, p1.y) } else { (p0.y, p1.y, p0.x, p1.x) };
+                        ((a0 <= at) != (a1 <= at)).then(|| b0 + (b1 - b0) * (at - a0) / (a1 - a0))
+                    })
+                    .collect();
+                hits.sort_by(f64::total_cmp);
+                for span in hits.chunks_exact(2) {
+                    let (s0, s1) = (span[0] + 0.04, span[1] - 0.04);
+                    if s1 - s0 < 0.05 {
+                        continue;
+                    }
+                    let (a, z) = if across { (Point::new(at, s0), Point::new(at, s1)) } else { (Point::new(s0, at), Point::new(s1, at)) };
+                    // The two layers sit one on the other.
+                    let lift = if across { d / 2.0 } else { -d / 2.0 };
+                    b.boxed(&Frame::along(a, z, y + lift), 0.0, s1 - s0, -d / 2.0, d / 2.0, -d / 2.0, d / 2.0);
+                }
+                at += step;
+            }
+        }
+        b.item(start, Kind::Slab, &slab.id, &slab.level_id, "rebar", false);
     }
 
     // Steel connections: an end plate across a beam's end or a fin plate beside its web, with their bolts,
@@ -1084,6 +1126,45 @@ mod tests {
         assert!(level_top.is_empty(), "no corner lies inside the landing: it is one flat piece");
         assert!(landed.positions.chunks_exact(3).any(|p| (p[0] - 4.0).abs() < 1e-6 && (p[1] - 1.5).abs() < 1e-6));
         assert!(landed.positions.chunks_exact(3).any(|p| (p[0] - 6.0).abs() < 1e-6 && (p[1] - 1.5).abs() < 1e-6));
+    }
+
+    #[test]
+    fn a_butt_join_runs_one_wall_through_and_stops_the_other() {
+        let corner = |data: &str| {
+            build(&format!(
+                r#"{{{LEVEL},"walls":[{{"id":"a","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.2,"height":3}},
+                {{"id":"b","levelId":"l","ax":4,"ay":0,"bx":4,"by":3,"thickness":0.3,"height":3}}]{data}}}"#
+            ))
+        };
+        let span = |s: &Scene, i: usize, k: usize| {
+            let item = &s.items[i];
+            let v: Vec<f32> = s.positions[item.start * 3..(item.start + item.count) * 3].chunks_exact(3).map(|c| c[k]).collect();
+            (v.iter().cloned().fold(f32::MAX, f32::min), v.iter().cloned().fold(f32::MIN, f32::max))
+        };
+        // Wall a runs through at its end: on to wall b's far face, square. Wall b stops against a's face.
+        let s = corner(r#","data":{"a":{"butt":"b"}}"#);
+        assert!((span(&s, 0, 0).1 - 4.15).abs() < 1e-5, "{:?}", span(&s, 0, 0));
+        assert!((span(&s, 1, 2).0 - 0.1).abs() < 1e-5, "{:?}", span(&s, 1, 2));
+        // Every corner of a is square: no face stops short of the other.
+        let item = &s.items[0];
+        assert!(s.positions[item.start * 3..(item.start + item.count) * 3].chunks_exact(3).filter(|c| c[0] > 3.0).all(|c| (c[0] - 4.15).abs() < 1e-5));
+        // The other way round, b runs through and a stops against it.
+        let s = corner(r#","data":{"b":{"butt":"a"}}"#);
+        assert!((span(&s, 0, 0).1 - 3.85).abs() < 1e-5 && (span(&s, 1, 2).0 + 0.1).abs() < 1e-5, "{:?} {:?}", span(&s, 0, 0), span(&s, 1, 2));
+    }
+
+    #[test]
+    fn an_i_section_beam_and_a_floors_mesh_are_built() {
+        let s = build(&format!(
+            r#"{{{LEVEL},"members":[{{"id":"m","levelId":"l","role":"beam","ax":0,"ay":0,"bx":5,"by":0,"width":0.2,"depth":0.4,"offset":2.8}}],
+            "slabs":[{{"id":"f","levelId":"l","kind":"floor","points":[{{"x":0,"y":2}},{{"x":4,"y":2}},{{"x":4,"y":4}},{{"x":0,"y":4}}],"thickness":0.2,"pitch":0}}],
+            "data":{{"m":{{"section":"i"}},"f":{{"rebar":{{"bars":1,"diameter":10,"links":500}}}}}}}}"#
+        ));
+        // Two flanges and a web.
+        assert_eq!(s.items.iter().find(|i| i.id == "m").unwrap().count, 3 * 36);
+        // Bars at 500: four along the 4 m side's two-metre width, eight across its length.
+        let mesh = s.items.iter().find(|i| i.id == "f" && i.role == "rebar").unwrap();
+        assert_eq!(mesh.count, (4 + 8) * 36);
     }
 
     #[test]

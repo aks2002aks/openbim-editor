@@ -842,6 +842,9 @@ impl Editor {
             "connectionA" | "connectionB" => value.as_str().is_some_and(|k| ["endplate", "fin"].contains(&k)),
             "baseplate" => value.as_bool() == Some(true),
             "precast" => value.as_f64().is_some_and(|w| (0.3..=12.0).contains(&w)),
+            // A wall that runs through at an end, the wall it meets stopping against it; a beam's rolled section.
+            "butt" => value.as_str().is_some_and(|k| ["a", "b", "both"].contains(&k)),
+            "section" => value.as_str() == Some("i"),
             _ => return Err("That is not a kind of engineering data.".into()),
         };
         if !value.is_null() && !fits {

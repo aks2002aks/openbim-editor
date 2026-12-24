@@ -265,6 +265,16 @@ export class PlanView {
     return this.paper?.h ?? this.canvas.clientHeight;
   }
 
+  /** The line style a rule gives the element being painted: 'dashed', 'heavy' or none. */
+  private ruleLine = '';
+
+  /** Show the plan at a paper scale on screen, 1 to `one`, taking a screen as 96 dots to the inch. */
+  setPaperScale(one: number): void {
+    this.scale = Math.min(4000, Math.max(2, 96 / 0.0254 / one));
+    this.onZoom?.(Math.round((this.scale / 60) * 100));
+    this.draw();
+  }
+
   private toScreen(x: number, y: number): [number, number] {
     return [(x - this.cx) * this.scale + this.viewW / 2, (y - this.cy) * this.scale + this.viewH / 2];
   }
@@ -680,10 +690,34 @@ export class PlanView {
       if (status === 'hidden') continue;
       ctx.filter = status === 'existing' ? 'opacity(0.4) grayscale(1)' : status === 'demolished' ? 'opacity(0.75) sepia(1) saturate(8) hue-rotate(-50deg)' : 'none';
       tint = (id && !this.paper && this.view.colourOf(id)) || null;
+      // A rule can ask for dashed or heavy lines: every line of the element is drawn so.
+      const ruled = id && !this.paper ? this.view.filterLines.get(id) : undefined;
+      this.ruleLine = ruled ?? '';
+      if (item.t === 'wallBelow' && !this.view.showBelow) continue;
+      if (ruled) {
+        // Every line the element draws goes through here: dashed, or twice as heavy.
+        const plain = CanvasRenderingContext2D.prototype.stroke;
+        (ctx as { stroke: unknown }).stroke = function (this: CanvasRenderingContext2D, path?: Path2D) {
+          const [dash, width] = [this.getLineDash(), this.lineWidth];
+          const cap = this.lineCap;
+          // Dashes as long as the line is thick, with square ends that do not close the gaps.
+          if (ruled === 'dashed') {
+            this.lineCap = 'butt';
+            this.setLineDash([Math.max(7, width), Math.max(4, width * 0.6)]);
+          }
+          else this.lineWidth = Math.max(width * 2, 2.5);
+          if (path) plain.call(this, path);
+          else (plain as unknown as (this: CanvasRenderingContext2D) => void).call(this);
+          this.setLineDash(dash);
+          this.lineWidth = width;
+          this.lineCap = cap;
+        };
+      }
       try {
         this.paint(item, !!id && selected.has(id));
       } finally {
         tint = null;
+        if (ruled) delete (ctx as { stroke?: unknown }).stroke;
       }
     }
     ctx.filter = 'none';
@@ -992,6 +1026,14 @@ export class PlanView {
         });
         ctx.closePath();
       };
+      if (this.ruleLine === 'dashed') {
+        // A rule asks for dashed lines: the wall's outline, dashed, in place of its solid body.
+        trace();
+        ctx.strokeStyle = colour;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        return;
+      }
       trace();
       ctx.fillStyle = colour;
       ctx.fill();

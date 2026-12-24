@@ -66,7 +66,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Attach walls to a roof | partial | a wall can follow the underside of a pitched roof, or stop under a flat roof or the floor of the level above, in 3D and in the IFC export; no choice of which roof or floor |
 | Slanted walls | partial | angle from vertical in 3D and IFC; doors and windows lean with the wall; plan shows the base |
 | Tapered walls, wall profile editing | partial | a thickness at the top for a taper; the top edge edited as points along the wall; no cut-outs in the profile |
-| Wall joins and clean-up | partial | two walls meeting at a corner are mitred in 3D, plans and the IFC export, each face running to the other's; three or more still overlap square; a wall that is both attached and mitred is exported with square ends; either end can be set not to join; joined ends follow when dragged; no butt choice |
+| Wall joins and clean-up | partial | two walls meeting at a corner are mitred, or butt jointed with either running through, in 3D, plans and the IFC export; three or more still overlap square; a wall that is both attached and mitred is exported with square ends; either end can be set not to join; joined ends follow when dragged |
 | Curved and elliptical walls, sweeps and reveals, embedded walls | partial | curved walls by a bulge at the middle, in plan, 3D, IFC and room detection, hosting doors and windows round the arc; no ellipses, sweeps or reveals |
 | Door, Window | done | hosted, cut openings, slide along the wall |
 | Door and window types, swing direction, flip | done | project-owned types (name, size, sill, leaves, swing/sliding/fixed) with a type editor; hinge side and flip |
@@ -93,10 +93,10 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Feature | Status | Notes |
 |---|---|---|
 | Structural column | partial | same element as the architectural column; can be turned to any angle |
-| Beam | partial | rectangular section hung from the top of the level; beam systems; braces; trusses (two chords and diagonals) from a line; no I, channel or other rolled sections |
+| Beam | partial | rectangular or rolled I section hung from the top of the level; beam systems; braces; trusses (two chords and diagonals) from a line; the I section is in 3D only, and there are no channels, angles or tubes |
 | Structural wall and floor | partial | structural usage on walls; a floor can be marked structural, shown in its schedule and in the IFC export; walls and floors are the architectural elements, not separate structural ones |
 | Foundation: isolated | done | pad footings, strip foundations under walls and slab foundations (the pad element, exported as a base slab) |
-| Rebar, area and path reinforcement, fabric | partial | main bars and links on columns, beams and wall foundations, drawn in 3D; mesh reinforcement on floors and slab foundations; a schedule with steel weight; no path reinforcement, slab mesh is not drawn |
+| Rebar, area and path reinforcement, fabric | partial | main bars and links on columns, beams and wall foundations, and mesh in floors and slab foundations, drawn in 3D; a schedule with steel weight; no path reinforcement |
 | Analytical model, loads, boundary conditions | partial | line loads on beams and axial loads on columns; each beam checked as a simply supported span (moment, shear, deflection against span/250); no frame analysis or supports |
 | Links to analysis packages (ETABS, STAAD and others) | blocked | proprietary third-party software |
 
@@ -151,7 +151,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Floor plan per level | done | |
 | 3D view (perspective orbit) | done | |
 | Elevations (north, south, east, west) and top view | partial | camera views of the 3D model, placed on sheets as hidden-line drawings; text, dimensions and spot elevations can be drawn on the four elevations, catching on the model's corners, and show on sheets; an annotation does not move when the model does |
-| Visual styles | partial | shaded, shaded with edges, hidden line, wireframe; no realistic or ray trace |
+| Visual styles | partial | shaded, realistic (soft sun shadows and a lit sky), shaded with edges, hidden line, wireframe; no ray tracing or material textures |
 | Section | partial | a line in plan gives a cut, flat view of the model with its cut faces filled, which can be placed on a sheet; text, dimensions and spot elevations can be drawn on it, catching on the model's and the cut's corners; one fill for every material |
 | Callout, drafting view, legend | partial | callouts framed on a plan and shown enlarged on a sheet; a legend view of materials, line types and colour fill; no drafting views |
 | Reflected ceiling plan, structural plan, area plan | partial | plan kinds (floor, reflected ceiling, structural, services, area) as category presets; a plan can be kept as a named view in the project, listed under Floor Plans, with its level, kind, detail, cut height and what it shows; one plan window shows them in turn |
@@ -162,8 +162,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Viewports, sheet list, revisions on sheets | done | sheet list, revisions with a table on every sheet; views dragged and sized on the sheet, or placed by typed position |
 | Visibility/Graphics by category, per view kind | done | plan and 3D; remembered per browser |
 | Hide in view, reveal hidden | done | until the session ends |
-| Graphic overrides per element, view templates, filters | partial | a colour per element in the views (per session); view templates saved in the browser; view filters that colour or hide elements by rule (kind, field, test, value) in plan and 3D; no line styles by rule |
-| View range, crop region, scale, detail level | partial | plan cut plane height; coarse, medium and fine detail (wall layers at fine); crop to the model or to a callout; no view depth, no per-view scale on screen |
+| Graphic overrides per element, view templates, filters | partial | a colour per element in the views (per session); view templates saved in the browser; view filters that colour, hide, dash or thicken elements by rule (kind, field, test, value); line styles apply in plan, not in 3D |
+| View range, crop region, scale, detail level | partial | plan cut plane height; view depth to this level only or down to the level below; a drawing scale on screen (1:20 to 1:500); coarse, medium and fine detail (wall layers at fine); crop to the model or to a callout; the scale is a zoom, not kept with a view |
 | Section box | done | six sliders cut into the 3D model from each side |
 | Rendering, sun and shadows | partial | sun shadows for a latitude, date and hour; no ray-traced rendering |
 

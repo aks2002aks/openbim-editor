@@ -1589,6 +1589,14 @@ $('fit-all').addEventListener('click', () => {
   view3d.fit();
 });
 plan.onZoom = (percent) => ($('plan-zoom').textContent = `${percent}%`);
+// A drawing scale on screen: the plan zoomed so that a metre measures what it would on paper at that scale.
+$<HTMLSelectElement>('plan-scale').addEventListener('change', (e) => {
+  const select = e.target as HTMLSelectElement;
+  if (!select.value) return;
+  plan.setPaperScale(Number(select.value));
+  status(`The plan is at 1 : ${select.value} on a screen of 96 dots to the inch. Scrolling zooms away from it.`);
+  select.value = '';
+});
 // A new text note is selected: put the caret in its Text field, ready to type over.
 plan.onTextPlaced = () => {
   const field = document.querySelector<HTMLInputElement>('#props input');
@@ -3004,7 +3012,7 @@ function renderProps(): void {
     const sel = store.selection;
     const data = store.project.data?.[sel.id] ?? {};
     const item = findElement(store.project, sel) as { role?: string; family?: string } | undefined;
-    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast', value: unknown) => {
+    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section', value: unknown) => {
       try {
         store.setData(key, value);
       } catch (err) {
@@ -3062,6 +3070,22 @@ function renderProps(): void {
       extra.push(
         selectField('Connection at start', kinds, data.connectionA ?? '', (v) => set('connectionA', v || null)),
         selectField('Connection at end', kinds, data.connectionB ?? '', (v) => set('connectionB', v || null)),
+      );
+    }
+    if (sel.kind === 'member' && ['beam', 'brace'].includes(item?.role ?? '')) {
+      extra.push(selectField('Section', [['', 'Rectangular'], ['i', 'Rolled I section']], data.section ?? '', (v) => set('section', v || null)));
+    }
+    if (sel.kind === 'wall' && !(item as { curtain?: unknown }).curtain) {
+      // How this wall meets the one at each end: mitred, or running through with the other stopping against it.
+      const now = data.butt ?? '';
+      const at = (end: 'a' | 'b') => now === 'both' || now === end;
+      const next = (end: 'a' | 'b', on: boolean) => {
+        const [a, b] = [end === 'a' ? on : at('a'), end === 'b' ? on : at('b')];
+        return a && b ? 'both' : a ? 'a' : b ? 'b' : null;
+      };
+      extra.push(
+        selectField('Join at start', [['', 'Mitred'], ['butt', 'Butt: this wall runs through']], at('a') ? 'butt' : '', (v) => set('butt', next('a', v === 'butt'))),
+        selectField('Join at end', [['', 'Mitred'], ['butt', 'Butt: this wall runs through']], at('b') ? 'butt' : '', (v) => set('butt', next('b', v === 'butt'))),
       );
     }
     if (sel.kind === 'column') extra.push(checkField('Base plate with anchors', !!data.baseplate, (v) => set('baseplate', v ? true : null)));

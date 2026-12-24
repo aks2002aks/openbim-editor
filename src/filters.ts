@@ -16,6 +16,8 @@ export interface Filter {
   on: boolean;
   /** Hide what fits instead of colouring it. */
   hide?: boolean;
+  /** Draw what fits with dashed or heavy lines in plan. */
+  line?: '' | 'dashed' | 'heavy';
 }
 
 /** What can be filtered, with the fields worth asking about. Lengths are compared in millimetres. */
@@ -62,6 +64,15 @@ export function filterColours(project: Project, filters: Filter[]): Map<string, 
         : numbers ? Math.abs(a - b) >= 1e-9 : text !== wanted.toLowerCase();
       if (fits && typeof item.id === 'string') out.set(item.id, f.hide ? 'hide' : f.colour);
     }
+  }
+  return out;
+}
+
+/** The line style each element takes from the rules that are on and set one. */
+export function filterLines(project: Project, filters: Filter[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const f of filters.filter((x) => x.on && x.line)) {
+    for (const id of filterColours(project, [{ ...f, hide: false }]).keys()) out.set(id, f.line!);
   }
   return out;
 }
@@ -183,6 +194,10 @@ export function openFilters(view: ViewSettings, getProject: () => Project, say: 
         }),
         value,
         colour,
+        pick([['', 'lines as drawn'], ['dashed', 'dashed lines'], ['heavy', 'heavy lines']], f.line ?? '', (v) => {
+          f.line = v as Filter['line'];
+          apply();
+        }),
         hide,
         remove,
       );
