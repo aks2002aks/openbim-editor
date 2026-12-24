@@ -1,31 +1,26 @@
 /**
  * Reading a page of a PDF as a picture, to show it under the plan.
- * The reader (pdf.js) is fetched only when a PDF is linked.
+ *
+ * The page is drawn by the editor's own Rust reader (the `hayro` crate,
+ * compiled to WebAssembly). It is a module of its own, several megabytes,
+ * fetched the first time a PDF is linked.
  */
-
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
 /** A page of a PDF as a picture, and how many pages the file has. Pages are numbered from 1. */
 export async function readPdfPage(bytes: Uint8Array, pageNumber: number): Promise<{ picture: HTMLImageElement; pages: number; page: number }> {
-  const pdfjs = await import('pdfjs-dist');
-  pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
-  const task = pdfjs.getDocument({ data: bytes });
-  const pdf = await task.promise;
-  try {
-    const number = Math.min(Math.max(1, Math.round(pageNumber) || 1), pdf.numPages);
-    const page = await pdf.getPage(number);
-    // Drawn large enough to stay sharp when zoomed into: about 2,400 pixels on its longer side.
-    const natural = page.getViewport({ scale: 1 });
-    const viewport = page.getViewport({ scale: 2400 / Math.max(natural.width, natural.height) });
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.ceil(viewport.width);
-    canvas.height = Math.ceil(viewport.height);
-    await page.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport }).promise;
-    const picture = new Image();
-    picture.src = canvas.toDataURL('image/png');
-    await picture.decode();
-    return { picture, pages: pdf.numPages, page: number };
-  } finally {
-    await task.destroy();
-  }
+  const reader = await import('../core/pkg-pdf/bim_pdf.js');
+  await reader.default();
+  const wanted = Math.max(1, Math.round(pageNumber) || 1);
+  // About 2,400 pixels on its longer side: sharp enough to zoom into.
+  const out = reader.renderPdfPage(bytes, wanted, 2400);
+  const header = new DataView(out.buffer, out.byteOffset, 12);
+  const [width, height, pages] = [header.getUint32(0, true), header.getUint32(4, true), header.getUint32(8, true)];
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(out.subarray(12)), width, height), 0, 0);
+  const picture = new Image();
+  picture.src = canvas.toDataURL('image/png');
+  await picture.decode();
+  return { picture, pages, page: Math.min(wanted, pages) };
 }

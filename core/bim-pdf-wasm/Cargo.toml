@@ -1,0 +1,14 @@
+[package]
+name = "bim-pdf-wasm"
+description = "Reads PDF pages as pictures for the editor, in Rust. Its own module, fetched only when a PDF is linked."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+hayro = "0.10.0"
+wasm-bindgen = "=0.2.118"

@@ -127,7 +127,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Export `.rvt` | blocked | no open tool writes a file Revit opens; Autodesk's cloud Revit engine is the one real route |
 | Link or import IFC | partial | an `.ifc` shown as a read-only reference in 3D and as a plan underlay; not converted to editable elements |
 | Link or import CAD (DWG, DXF, DGN), SKP, 3DM, OBJ, STEP | partial | text DXF line work (lines, polylines, circles, arcs) as a plan underlay; no blocks, text or hatches; DWG and DGN are proprietary formats |
-| Import PDF and images as underlays | done | a picture (PNG, JPEG, SVG) or a page of a PDF under the plan at a set width; not saved with the project |
+| Import PDF and images as underlays | done | a picture (PNG, JPEG, SVG) or a page of a PDF under the plan at a set width; PDF pages are drawn by the Rust `hayro` crate in its own WebAssembly module, fetched when first used; not saved with the project |
 | Point clouds | todo | |
 | Load family, load as group | partial | load and save family files (.family.json); no groups |
 

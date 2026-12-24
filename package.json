@@ -12,7 +12,6 @@
     "share": "node server/share.mjs"
   },
   "dependencies": {
-    "pdfjs-dist": "^6.5.438",
     "rvt-web-viewer": "file:../rvt-web-viewer",
     "three": "^0.187.0",
     "web-ifc": "^0.0.66"
