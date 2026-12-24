@@ -302,6 +302,64 @@ fn fit_slab(points: &[P3]) -> Option<(Vec<(f64, f64)>, f64, f64, Vec<Vec<(f64, f
 }
 
 /// A triangle's normal and its area.
+/// A stair that turns, from its shape: the corners of its line of travel from foot to head, its width, and
+/// the height of its foot. The line runs through the middle of each tread in turn; None if it does not turn.
+fn fit_turning_stair(points: &[P3]) -> Option<(Vec<(f64, f64)>, f64, f64)> {
+    let (z0, _) = range(points.iter().map(|p| p[2]));
+    // Each tread: the level faces at one height, with their middle and their corners.
+    let mut treads: BTreeMap<i64, (f64, f64, f64, Vec<(f64, f64)>)> = BTreeMap::new();
+    for t in points.chunks_exact(3) {
+        let (n, area) = normal(t);
+        let z = (t[0][2] + t[1][2] + t[2][2]) / 3.0;
+        if area < 1e-9 || n[2].abs() < 0.99 * 2.0 * area || z < z0 + 0.02 {
+            continue;
+        }
+        let tread = treads.entry((z * 1000.0).round() as i64).or_insert((0.0, 0.0, 0.0, vec![]));
+        tread.0 += area;
+        tread.1 += area * (t[0][0] + t[1][0] + t[2][0]) / 3.0;
+        tread.2 += area * (t[0][1] + t[1][1] + t[2][1]) / 3.0;
+        tread.3.extend(t.iter().map(|p| (p[0], p[1])));
+    }
+    if treads.len() < 4 {
+        return None;
+    }
+    let line: Vec<(f64, f64)> = treads.values().map(|t| (t.1 / t.0, t.2 / t.0)).collect();
+    // The line of travel with its small wanderings taken out: what is left are its turns.
+    fn simplify(line: &[(f64, f64)], out: &mut Vec<(f64, f64)>) {
+        let (a, b) = (line[0], line[line.len() - 1]);
+        let len = (b.0 - a.0).hypot(b.1 - a.1).max(1e-9);
+        let off = |p: &(f64, f64)| ((p.0 - a.0) * (b.1 - a.1) - (p.1 - a.1) * (b.0 - a.0)).abs() / len;
+        let (at, far) = line.iter().enumerate().map(|(i, p)| (i, off(p))).fold((0, 0.0), |best, c| if c.1 > best.1 { c } else { best });
+        if far > 0.2 && at > 0 && at < line.len() - 1 {
+            simplify(&line[..=at], out);
+            out.pop();
+            simplify(&line[at..], out);
+        } else {
+            out.extend([a, b]);
+        }
+    }
+    let mut corners = vec![];
+    simplify(&line, &mut corners);
+    if corners.len() < 3 {
+        return None;
+    }
+    // The line starts at the front of the first tread and ends at the back of the last: half a going beyond their middles.
+    let going = (line[1].0 - line[0].0).hypot(line[1].1 - line[0].1);
+    let step = |from: (f64, f64), to: (f64, f64)| {
+        let d = (to.0 - from.0).hypot(to.1 - from.1).max(1e-9);
+        ((to.0 - from.0) / d, (to.1 - from.1) / d)
+    };
+    let first = step(corners[0], corners[1]);
+    let n = corners.len();
+    let last = step(corners[n - 2], corners[n - 1]);
+    corners[0] = (corners[0].0 - first.0 * going / 2.0, corners[0].1 - first.1 * going / 2.0);
+    corners[n - 1] = (corners[n - 1].0 + last.0 * going / 2.0, corners[n - 1].1 + last.1 * going / 2.0);
+    // Its width: how far the first tread reaches across the way it is walked.
+    let foot_tread = &treads.values().next()?.3;
+    let (lo, hi) = range(foot_tread.iter().map(|p| -p.0 * first.1 + p.1 * first.0));
+    (hi - lo > 0.3).then_some((corners, hi - lo, z0))
+}
+
 fn normal(t: &[P3]) -> (P3, f64) {
     let (e, f) = ([t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]], [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]]);
     let n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
@@ -648,6 +706,14 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
     let under = |z: f64| (0..levels.len()).rev().find(|i| levels[*i] <= z + 0.05).unwrap_or(0);
     let mut stairs: Vec<serde_json::Value> = vec![];
     for e in elements.iter().filter(|e| matches!(e.kind.as_str(), "IFCSTAIR" | "IFCSTAIRFLIGHT")) {
+        // A stair whose line of travel turns comes back sketched along that line, flight by flight.
+        if let Some((corners, width, foot)) = fit_turning_stair(&e.points) {
+            let id = format!("ifc-stair-{}", stairs.len() + 1);
+            name(&id, e);
+            let rest: Vec<serde_json::Value> = corners[2..].iter().map(|c| serde_json::json!({ "x": round(c.0), "y": round(c.1) })).collect();
+            stairs.push(serde_json::json!({ "id": id, "levelId": level_id(under(foot)), "ax": round(corners[0].0), "ay": round(corners[0].1), "bx": round(corners[1].0), "by": round(corners[1].1), "width": round(width), "path": rest }));
+            continue;
+        }
         let Some((a, b, width, foot)) = fit_stair(&e.points) else {
             leave(&e.kind);
             continue;

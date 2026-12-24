@@ -295,6 +295,28 @@ mod tests {
     }
 
     #[test]
+    fn a_stair_that_turns_comes_back_sketched_along_its_line() {
+        // An L stair turning right, and a straight one beside it.
+        let source = bim_core::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"g","name":"G","elevation":0,"height":3}],
+            "stairs":[{"id":"l","levelId":"g","ax":0,"ay":0,"bx":3,"by":0,"width":1.0,"shape":"l"},{"id":"s","levelId":"g","ax":0,"ay":10,"bx":4,"by":10,"width":1.0}]}"#,
+        )
+        .unwrap();
+        let made: serde_json::Value = serde_json::from_str(&import_ifc(&bim_core::ifc::to_ifc(&source, "2026-01-01T00:00:00", 1), "Back").unwrap()).unwrap();
+        assert_eq!(made["left"], serde_json::json!({}), "{}", made["made"]);
+        let back = bim_core::parse::parse_project(&made["project"].to_string()).unwrap();
+        assert_eq!(back.stairs.len(), 2);
+        let turned = back.stairs.iter().find(|s| s.path.is_some()).expect("the L stair is sketched");
+        // Its foot where the stair began, its corner at the middle of the landing, and then down the plan.
+        let path = turned.path.as_ref().unwrap();
+        assert!(turned.ax.abs() < 0.05 && turned.ay.abs() < 0.05 && (turned.bx - 3.5).abs() < 0.1 && turned.by.abs() < 0.1, "{turned:?}");
+        assert!(path.len() == 1 && (path[0].x - 3.5).abs() < 0.1 && path[0].y > 1.0 && (turned.width - 1.0).abs() < 0.02, "{turned:?}");
+        // The straight one is still one flight.
+        let straight = back.stairs.iter().find(|s| s.path.is_none()).expect("the straight stair");
+        assert!((straight.bx - straight.ax - 4.0).abs() < 0.02);
+    }
+
+    #[test]
     fn a_curved_wall_comes_back_curved() {
         let source = bim_core::parse::parse_project(
             r#"{"version":1,"name":"t","levels":[{"id":"g","name":"G","elevation":0,"height":3}],
