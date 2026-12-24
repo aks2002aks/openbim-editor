@@ -1,3 +1,5 @@
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import * as THREE from 'three';
 import {
   Column,
@@ -669,11 +671,51 @@ dxfInput.addEventListener('change', async () => {
   dxfInput.value = '';
   if (!file) return;
   try {
+    if (/\.(obj|stl)$/i.test(file.name)) return status(await openMeshFile(file));
     status(openDxf(await file.text(), file.name));
   } catch (err) {
     status(`Could not open ${file.name}. ${(err as Error).message}`, true);
   }
 });
+
+/**
+ * Show an OBJ or STL model as a reference: in 3D, with its edges under the plan. Such files carry no unit, so
+ * a model more than 500 across is taken to be in millimetres; and one whose height runs along z is stood up.
+ */
+async function openMeshFile(file: File): Promise<string> {
+  const isObj = /\.obj$/i.test(file.name);
+  let root: THREE.Object3D;
+  if (isObj) {
+    root = new OBJLoader().parse(await file.text());
+  } else {
+    root = new THREE.Mesh(new STLLoader().parse(await file.arrayBuffer()));
+    // STL files are drawn with z up.
+    root.rotation.x = -Math.PI / 2;
+  }
+  let triangles = 0;
+  const grey = new THREE.MeshStandardMaterial({ color: 0xaab3c2, roughness: 0.9, side: THREE.DoubleSide });
+  root.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.material = grey;
+    mesh.geometry.computeVertexNormals();
+    triangles += (mesh.geometry.index?.count ?? mesh.geometry.getAttribute('position').count) / 3;
+  });
+  if (!triangles) throw new Error('It has no faces to show.');
+  const holder = new THREE.Group();
+  holder.add(root);
+  holder.updateMatrixWorld(true);
+  const size = new THREE.Box3().setFromObject(holder).getSize(new THREE.Vector3());
+  const inMillimetres = Math.max(size.x, size.y, size.z) > 500;
+  if (inMillimetres) holder.scale.setScalar(0.001);
+  // Stand it on the level, with its middle where the plan's origin is.
+  holder.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(holder);
+  holder.position.y -= box.min.y;
+  plan.setUnderlay(view3d.setReferenceObject(holder));
+  $<HTMLButtonElement>('clear-rvt').disabled = false;
+  return `${file.name} is shown as a reference: ${Math.round(triangles)} triangles${inMillimetres ? ', taken to be in millimetres' : ', taken to be in metres'}. It is not editable and is not saved with the project.`;
+}
 
 /** Show a DXF drawing's lines under the plan and on the ground in 3D. Returns a line about it. */
 function openDxf(text: string, fileName: string): string {
