@@ -987,6 +987,8 @@ impl Editor {
         let fits = match key {
             "system" => value.as_str().is_some_and(|id| self.project.systems.iter().any(|s| s.id == id)),
             "load" | "watts" => value.as_f64().is_some_and(|n| n >= 0.0),
+            // A reveal: a groove along a wall's exterior face, at a height, of a size and a depth (metres).
+            "reveal" => ["size", "depth"].iter().all(|k| value.get(k).and_then(|n| n.as_f64()).is_some_and(|n| n > 0.0)) && value.get("height").and_then(|n| n.as_f64()).is_some_and(|n| n >= 0.0),
             // Paint on one face of a wall: a material of the project.
             "paintExterior" | "paintInterior" => value.as_str().is_some_and(|id| self.project.material(id).is_some()),
             // A component's own values for its family's parameters: names with numbers.

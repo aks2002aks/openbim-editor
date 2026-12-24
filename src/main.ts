@@ -3490,7 +3490,7 @@ function renderProps(): void {
     const sel = store.selection;
     const data = store.project.data?.[sel.id] ?? {};
     const item = findElement(store.project, sel) as { role?: string; family?: string } | undefined;
-    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params' | 'paintExterior' | 'paintInterior' | 'pathSweep', value: unknown) => {
+    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params' | 'paintExterior' | 'paintInterior' | 'pathSweep' | 'reveal', value: unknown) => {
       try {
         store.setData(key, value);
       } catch (err) {
@@ -3576,6 +3576,18 @@ function renderProps(): void {
       );
     }
     if (sel.kind === 'wall' && !(item as { curtain?: unknown }).curtain) {
+      // A reveal: a groove cut along the exterior face.
+      const reveal = data.reveal;
+      extra.push(
+        checkField('Reveal (a groove) along its face', !!reveal, (v) => set('reveal', v ? { height: 1, size: 0.05, depth: 0.02 } : null)),
+        ...(reveal
+          ? [
+              mmField('Reveal: its lower edge above the base', reveal.height, 0, (v) => set('reveal', { ...reveal, height: v })),
+              mmField('Reveal: how high it is', reveal.size, 5, (v) => set('reveal', { ...reveal, size: v })),
+              mmField('Reveal: how deep it is cut', reveal.depth, 5, (v) => set('reveal', { ...reveal, depth: v })),
+            ]
+          : []),
+      );
       // Paint on one face only, the rest of the wall staying as it is.
       const paints: [string, string][] = [['', 'None'], ...store.project.materials.map((m) => [m.id, m.name] as [string, string])];
       extra.push(

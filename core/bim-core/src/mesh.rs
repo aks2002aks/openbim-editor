@@ -499,12 +499,32 @@ pub fn scene(project: &Project) -> Scene {
             None if pointed => vec![((-1.0, 0.0), None), ((0.0, 1.0), None)],
             None => vec![((-1.0, 1.0), None)],
         };
+        // A reveal: a groove along the exterior face at a height. The outer part of the wall, as deep as the
+        // groove, is its own band, left out between the groove's two edges.
+        let reveal = p.data.get(&wall.id).and_then(|d| d.get("reveal")).and_then(|r| {
+            let get = |k: &str| r.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let (height, size, depth) = (get("height"), get("size"), get("depth").min(wall.thickness * 0.6));
+            (size > 0.001 && depth > 0.001 && wall.thickness > 0.01).then_some((height, height + size, 2.0 * depth / wall.thickness))
+        });
+        let mut grooved = 0;
+        if let Some((_, _, deep)) = reveal {
+            // Every band that lies within the groove's depth is notched; the one it ends in is split there.
+            let edge = -1.0 + deep;
+            let at = bands.iter().position(|(band, _)| band.1 > edge + 1e-9).unwrap_or(0);
+            if bands[at].0 .0 < edge - 1e-9 {
+                let outer = ((bands[at].0 .0, edge), bands[at].1);
+                bands[at].0 .0 = edge;
+                bands.insert(at, outer);
+            }
+            grooved = bands.iter().filter(|(band, _)| band.1 <= edge + 1e-9).count();
+        }
         // Paint on one face only: a skin a few millimetres deep on that side, in the paint's material.
         let paint = |key: &str| p.data.get(&wall.id).and_then(|d| d.get(key)).and_then(|v| v.as_str()).and_then(|id| p.material(id));
         let skin = (2.0 * 0.004 / wall.thickness.max(0.01)).min(0.2);
         if let Some(m) = paint("paintExterior") {
             bands[0].0 .0 = -1.0 + skin;
             bands.insert(0, ((-1.0, -1.0 + skin), Some(m)));
+            grooved += usize::from(reveal.is_some());
         }
         if let Some(m) = paint("paintInterior") {
             let last = bands.len() - 1;
@@ -515,20 +535,30 @@ pub fn scene(project: &Project) -> Scene {
         for (n, (band, material)) in bands.iter().enumerate() {
             let start = b.mark();
             let mut cursor = -lead;
+            // A band within a reveal's depth is built below the groove and above it, not across it.
+            let notch = reveal.filter(|_| n < grooved);
+            let rise = |b: &mut Builder, tops: &[(f64, f64, f64, f64)], base: f64| match notch {
+                None => b.rising(&frame, tops, base, half, taper, *band),
+                Some((low, high, _)) => {
+                    let under: Vec<(f64, f64, f64, f64)> = tops.iter().map(|&(x0, x1, t0, t1)| (x0, x1, t0.min(low), t1.min(low))).collect();
+                    b.rising(&frame, &under, base, half, taper, *band);
+                    b.rising(&frame, tops, base.max(high), half, taper, *band);
+                }
+            };
             for &(x0, x1, sill, top, opening) in &cuts {
                 if x0 < cursor || x1 <= x0 {
                     continue; // overlaps the one before it
                 }
-                b.rising(&frame, &p.wall_tops(wall, cursor, x0), 0.0, half, taper, *band);
-                b.rising(&frame, &[(x0, x1, sill, sill)], 0.0, half, taper, *band);
-                b.rising(&frame, &p.wall_tops(wall, x0, x1), top, half, taper, *band);
+                rise(&mut b, &p.wall_tops(wall, cursor, x0), 0.0);
+                rise(&mut b, &[(x0, x1, sill, sill)], 0.0);
+                rise(&mut b, &p.wall_tops(wall, x0, x1), top);
                 // An opening of a type with nothing in it is left empty.
                 if let Some(o) = opening.filter(|o| n == 0 && p.opening_type(&o.kind, o.type_id.as_deref()).is_none_or(|t| t.style != "void")) {
                     fills.push((o, x0, x1, top));
                 }
                 cursor = x1;
             }
-            b.rising(&frame, &p.wall_tops(wall, cursor, length + tail), 0.0, half, taper, *band);
+            rise(&mut b, &p.wall_tops(wall, cursor, length + tail), 0.0);
             match material {
                 // A layer, in its own material.
                 Some(m) => {
@@ -1355,6 +1385,20 @@ mod tests {
         assert!((span(&of("r")[0], 1).1 - (1.0 + 1.0 + 1.5)).abs() < 0.02, "{:?}", span(&of("r")[0], 1));
         // A channel is three plates, a tube four.
         assert_eq!((of("c")[0].len() / 108, of("t")[0].len() / 108), (3, 4));
+    }
+
+    #[test]
+    fn a_reveal_is_a_groove_in_the_exterior_face() {
+        let wall = |more: &str| build(&format!(r#"{{{LEVEL},"walls":[{{"id":"w","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.2,"height":3}}]{more}}}"#));
+        let volume = |s: &Scene| {
+            s.positions.chunks_exact(9).map(|t| f64::from(t[0] * (t[4] * t[8] - t[5] * t[7]) - t[1] * (t[3] * t[8] - t[5] * t[6]) + t[2] * (t[3] * t[7] - t[4] * t[6])) / 6.0).sum::<f64>().abs()
+        };
+        let (plain, grooved) = (wall(""), wall(r#","data":{"w":{"reveal":{"height":1.0,"size":0.05,"depth":0.02}}}"#));
+        // The wall less a groove 50 high and 20 deep along its length (4 m, and half a thickness past each free end).
+        assert!((volume(&plain) - volume(&grooved) - 4.2 * 0.05 * 0.02).abs() < 1e-5, "{} {}", volume(&plain), volume(&grooved));
+        // Nothing of the outer 20 mm is left between the groove's edges: no corner there is on the exterior face.
+        let mid = grooved.positions.chunks_exact(3).filter(|v| v[1] > 1.001 && v[1] < 1.049).count();
+        assert_eq!(mid, 0);
     }
 
     #[test]
