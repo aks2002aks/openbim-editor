@@ -788,6 +788,69 @@ pub fn scene(project: &Project) -> Scene {
         b.item(start, Kind::Member, &m.id, &m.level_id, if matches!(m.role.as_str(), "beam" | "strip" | "brace") { "structure" } else { "service" }, true);
     }
 
+    // Steel connections: an end plate across a beam's end or a fin plate beside its web, with their bolts,
+    // and a base plate under a column with its four anchors.
+    for (id, end, kind, width, height, thick, bolts) in p.connections() {
+        let start = b.mark();
+        if let Some(c) = p.columns.iter().find(|c| c.id == id) {
+            let Some(level) = p.level(&c.level_id) else { continue };
+            let f = Frame::new(Point::new(c.x, c.y), level.elevation, c.rotation.to_radians());
+            b.boxed(&f, -width / 2.0, width / 2.0, -thick, 0.0, -height / 2.0, height / 2.0);
+            for (sx, sz) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                let (x, z) = (sx * (width / 2.0 - 0.05), sz * (height / 2.0 - 0.05));
+                b.boxed(&f, x - 0.015, x + 0.015, -thick, 0.06, z - 0.015, z + 0.015);
+            }
+            b.item(start, Kind::Column, &c.id, &c.level_id, "mullion", false);
+            continue;
+        }
+        let Some(m) = p.members.iter().find(|m| m.id == id) else { continue };
+        let Some(level) = p.level(&m.level_id) else { continue };
+        let (a, z) = (Point::new(m.ax, m.ay), Point::new(m.bx, m.by));
+        let length = a.distance(z);
+        if length < 0.01 {
+            continue;
+        }
+        let mut f = Frame::along(a, z, level.elevation + m.offset);
+        f.slope = m.rise / length;
+        // Along the member, `into` is the way from this end toward its middle.
+        let (x, into) = if end == "start" { (0.0, 1.0) } else { (length, -1.0) };
+        if kind == "fin" {
+            let (x0, x1) = if into > 0.0 { (x, x + width) } else { (x - width, x) };
+            let side = m.width / 2.0;
+            b.boxed(&f, x0, x1, -height / 2.0, height / 2.0, side, side + thick);
+            for i in 0..bolts {
+                let y = -height / 2.0 + height * (f64::from(i) + 0.5) / f64::from(bolts);
+                let bx = (x0 + x1) / 2.0;
+                b.boxed(&f, bx - 0.012, bx + 0.012, y - 0.012, y + 0.012, side - 0.01, side + thick + 0.02);
+            }
+        } else {
+            let (x0, x1) = if into > 0.0 { (x - thick, x) } else { (x, x + thick) };
+            b.boxed(&f, x0, x1, -height / 2.0, height / 2.0, -width / 2.0, width / 2.0);
+            let rows = bolts / 2;
+            for i in 0..rows {
+                let y = -height / 2.0 + height * (f64::from(i) + 0.5) / f64::from(rows);
+                for side in [-1.0, 1.0] {
+                    let z = side * (width / 2.0 - 0.03);
+                    b.boxed(&f, x0 - 0.02, x1 + 0.02, y - 0.012, y + 0.012, z - 0.012, z + 0.012);
+                }
+            }
+        }
+        b.item(start, Kind::Member, &m.id, &m.level_id, "mullion", false);
+    }
+    // Precast walls: a joint between each panel and the next, standing just proud of both faces.
+    for wall in &p.walls {
+        let panels = p.precast_panels(wall);
+        let Some(level) = p.level(&wall.level_id).filter(|_| panels.len() > 1 && wall.bulge.is_none() && wall.curtain.is_none()) else { continue };
+        let (cax, cay, cbx, cby) = wall_centre(wall);
+        let f = Frame::along(Point::new(cax, cay), Point::new(cbx, cby), level.elevation + wall.base_offset.unwrap_or(0.0));
+        let start = b.mark();
+        let half = wall.thickness / 2.0 + 0.004;
+        for (_, to) in &panels[..panels.len() - 1] {
+            b.boxed(&f, to - 0.008, to + 0.008, 0.0, wall.height, -half, half);
+        }
+        b.item(start, Kind::Wall, &wall.id, &wall.level_id, "mullion", false);
+    }
+
     for f in p.fittings() {
         // A block a little larger than the runs it joins.
         let Some(level) = p.level(&f.level_id) else { continue };
@@ -953,6 +1016,23 @@ mod tests {
         let mut unattached = p.clone();
         unattached.walls[0].attach = None;
         assert_eq!(unattached.wall_tops(&unattached.walls[0], 0.0, 4.0), vec![(0.0, 4.0, 3.5, 3.5)]);
+    }
+
+    #[test]
+    fn steel_connections_and_precast_joints_are_built() {
+        let project = |data: &str| {
+            build(&format!(
+                r#"{{{LEVEL},"walls":[{{"id":"w","levelId":"l","ax":0,"ay":8,"bx":7,"by":8,"thickness":0.2,"height":3}}],
+                "columns":[{{"id":"c","levelId":"l","x":0,"y":0,"width":0.3,"depth":0.3,"height":3}}],
+                "members":[{{"id":"m","levelId":"l","role":"beam","ax":0,"ay":0,"bx":5,"by":0,"width":0.2,"depth":0.4,"offset":2.8}}],"data":{{{data}}}}}"#
+            ))
+        };
+        let plain = project("");
+        let with = project(r#""m":{"connectionA":"endplate","connectionB":"fin"},"c":{"baseplate":true},"w":{"precast":3}"#);
+        // A beam's two connections are one item each, the base plate another, the wall's joints another.
+        let extra: Vec<&Item> = with.items.iter().filter(|i| i.role == "mullion").collect();
+        assert_eq!(with.items.len(), plain.items.len() + extra.len());
+        assert_eq!(extra.iter().map(|i| (i.id.as_str(), i.count / 36)).collect::<Vec<_>>(), [("m", 7), ("m", 4), ("c", 5), ("w", 2)]);
     }
 
     #[test]

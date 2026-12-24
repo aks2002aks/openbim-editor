@@ -408,6 +408,11 @@ export interface Dimension {
   kind?: 'linear-h' | 'linear-v' | 'radial' | 'diameter' | 'angular' | 'spot' | 'coord';
   /** Angular: the angle from the first arm to the second, in degrees. */
   sweep?: number;
+  /** The wall ends its points are tied to, where it was drawn on them. */
+  aRef?: { id: string; end: string };
+  bRef?: { id: string; end: string };
+  /** A length it holds: the walls its points are tied to are moved to keep it. */
+  locked?: number;
 }
 
 /** A line of text in plan. `size` is the letter height in metres. */
@@ -482,7 +487,7 @@ export interface Project {
   sheets: Sheet[];
   systems?: System[];
   /** Engineering data by element id: 'system', 'load', 'watts' and 'rebar'. */
-  data?: Record<string, { system?: string; load?: number; watts?: number; rebar?: { bars: number; diameter: number; links: number } }>;
+  data?: Record<string, { system?: string; load?: number; watts?: number; rebar?: { bars: number; diameter: number; links: number }; connectionA?: string; connectionB?: string; baseplate?: boolean; precast?: number }>;
   /** The project's own component families, beside the built-in ones. */
   families?: FamilyDef[];
   /** Design options, and the option each element is in, by element id. */
@@ -655,7 +660,9 @@ export class Store {
 
   /** The project changed: snapshot, autosave, tell the views. */
   private changed(back: (() => void) | null = () => this.editor.undo()): void {
-    // Rooms placed from their walls follow them: found again as part of whatever just changed.
+    // Locked dimensions hold their walls, and rooms placed from their walls follow them: both are part of
+    // whatever just changed. A drag is put right when it is let go, so that it does not fight the pointer.
+    if (!this.dragging) this.editor.solveConstraints();
     this.editor.refreshRooms();
     this.refresh();
     // What someone else has checked out stays as it was. A drag is judged when it is let go.
@@ -1057,7 +1064,7 @@ export class Store {
   }
 
   /** Set a piece of engineering data on everything selected; null clears it. Throws if it does not fit. */
-  setData(key: 'system' | 'load' | 'watts' | 'rebar', value: unknown): void {
+  setData(key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast', value: unknown): void {
     if (!this.selection) return;
     this.editor.setData(this.picked, key, JSON.stringify(value));
     this.changed();
@@ -1440,6 +1447,12 @@ export class Store {
   dragEnd(): boolean {
     const moved = this.editor.dragEnd();
     this.dragging = false;
+    // Locked dimensions take hold again now that the drag is over.
+    if (moved && this.editor.solveConstraints()) {
+      this.editor.refreshRooms();
+      this.refresh();
+      this.notify();
+    }
     // A drag that moved what someone else holds, itself or a wall joined to it, is put back whole.
     if (moved && this.guard(() => this.editor.undo())) {
       this.notify();

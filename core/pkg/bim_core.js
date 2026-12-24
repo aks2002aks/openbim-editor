@@ -2108,6 +2108,14 @@ export class Editor {
         }
     }
     /**
+     * Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
+     * @returns {number}
+     */
+    solveConstraints() {
+        const ret = wasm.editor_solveConstraints(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
      * Returns the id of the new second half, or nothing if the cut is too near an end.
      * @param {string} id
      * @param {number} distance
@@ -2490,6 +2498,34 @@ export function readDxf(text) {
         }
         var v2 = getArrayF64FromWasm0(r0, r1).slice();
         wasm.__wbindgen_export3(r0, r1 * 8, 8);
+        return v2;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
+ * A scan's points, at most `most` of them: how many the file held, what was taken off their places (three
+ * numbers), then six numbers a point: its place with z up, and its colour from 0 to 1 or -1 three times.
+ * @param {string} text
+ * @param {number} most
+ * @returns {Float32Array}
+ */
+export function readPoints(text, most) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(text, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.readPoints(retptr, ptr0, len0, most);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        if (r3) {
+            throw takeObject(r2);
+        }
+        var v2 = getArrayF32FromWasm0(r0, r1).slice();
+        wasm.__wbindgen_export3(r0, r1 * 4, 4);
         return v2;
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);

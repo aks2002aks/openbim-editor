@@ -231,6 +231,8 @@
             <button class="tool" id="clear-rvt" title="Remove the reference model" disabled><svg viewBox="0 0 24 24"><path d="M4 20V4h10l6 6v10zM14 4v6h6M9.5 13l5 5M14.5 13l-5 5" /></svg><span>Remove link</span></button>
             <button class="tool" id="open-dxf" title="Open a DXF drawing as line work under the plan"><svg viewBox="0 0 24 24"><path d="M4 20V4h10l6 6v10zM14 4v6h6M8 17l3-4 2 2 3-4" /></svg><span>Link DXF</span></button>
             <input id="dxf-file" type="file" accept=".dxf" hidden />
+            <button class="tool" id="open-cloud" title="Open a scan (a text file of points: .xyz, .pts, .txt, .csv, or a text .ply) as a point cloud to model against"><svg viewBox="0 0 24 24"><path d="M5 17h.01M8 12h.01M12 15h.01M11 8h.01M15 11h.01M16 6h.01M18 15h.01M7 7h.01M19 9h.01M13 19h.01" stroke-width="2.4" stroke-linecap="round" /></svg><span>Point cloud</span></button>
+            <input id="cloud-file" type="file" accept=".xyz,.pts,.txt,.csv,.ply,.asc" hidden />
             <button class="tool" id="open-image" title="Open a picture or a page of a PDF (a scan or a drawing) under the plan"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6" /><circle cx="8" cy="9" r="1.5" /></svg><span>Link image / PDF</span></button>
             <input id="image-file" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,application/pdf,.pdf" hidden />
             <div class="inline"><label>Image width (mm) <input id="image-width" type="number" min="100" step="500" value="20000" /></label>
@@ -329,6 +331,7 @@
           <div class="tools">
             <button class="tool" id="open-energy" title="Energy analysis: a heat-loss estimate from the model's areas and materials"><svg viewBox="0 0 24 24"><path d="M13 2L5 14h6l-1 8 8-12h-6z" /></svg><span>Energy</span></button>
             <button class="tool" id="open-script" title="Script: run JavaScript against the model with the editor's own commands"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13 5l-2 14" /></svg><span>Script</span></button>
+            <button class="tool" id="open-graph" title="Graph: wire nodes together to work out points and build elements from them"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="6" height="5" rx="1" /><rect x="3" y="15" width="6" height="5" rx="1" /><rect x="15" y="9" width="6" height="6" rx="1" /><path d="M9 6.5c4 0 2 5.500 6 5.500M9 17.500c4 0 2-5.500 6-5.500" /></svg><span>Graph</span></button>
             <button class="tool" id="open-clash" title="Interference check: find elements of one group that run into another, such as ducts through beams"><svg viewBox="0 0 24 24"><path d="M3 9h12v6H3zM11 4h6v16h-6z" /><path d="M11 9h4v6h-4z" fill="currentColor" stroke="none" opacity=".35" /></svg><span>Interference check</span></button>
             <button class="tool" id="purge" title="Purge unused: remove the materials and types nothing in the project uses"><svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 11l4 5M14 11l-4 5" /></svg><span>Purge unused</span></button>
             <button class="tool" id="open-warnings" title="Review warnings: things in the model that are probably mistakes"><svg viewBox="0 0 24 24"><path d="M12 3l10 18H2zM12 10v5M12 18h.01" /></svg><span>Warnings</span></button>

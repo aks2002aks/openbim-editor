@@ -348,6 +348,9 @@ pub struct Dimension {
     /// Angular: the angle from the first arm to the second, in degrees, clockwise on the plan when positive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sweep: Option<f64>,
+    /// A length this dimension holds: the walls its points are tied to are moved to keep it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locked: Option<f64>,
 }
 
 impl Dimension {
@@ -1428,6 +1431,41 @@ impl Project {
             });
         }
         out
+    }
+
+    /// The steel connections of the model: each as (the element's id, "start", "end" or "base", its kind, the
+    /// plate's width, height and thickness in metres, and its number of bolts).
+    pub fn connections(&self) -> Vec<(String, &'static str, String, f64, f64, f64, u32)> {
+        let mut out = vec![];
+        let word = |id: &str, key: &str| self.data.get(id).and_then(|d| d.get(key)).and_then(|v| v.as_str()).map(str::to_string);
+        for m in self.members.iter().filter(|m| matches!(m.role.as_str(), "beam" | "brace")) {
+            for (key, end) in [("connectionA", "start"), ("connectionB", "end")] {
+                let Some(kind) = word(&m.id, key) else { continue };
+                let rows = ((m.depth / 0.12).floor() as u32).max(2);
+                if kind == "fin" {
+                    // A plate beside the web, one line of bolts through it.
+                    out.push((m.id.clone(), end, kind, 0.15, m.depth * 0.7, 0.012, rows));
+                } else {
+                    // A plate across the end, two lines of bolts.
+                    out.push((m.id.clone(), end, kind, m.width + 0.1, m.depth + 0.1, 0.02, rows * 2));
+                }
+            }
+        }
+        for c in &self.columns {
+            if self.data.get(&c.id).and_then(|d| d.get("baseplate")).and_then(|v| v.as_bool()) == Some(true) {
+                out.push((c.id.clone(), "base", "baseplate".into(), c.width + 0.2, c.depth + 0.2, 0.03, 4));
+            }
+        }
+        out
+    }
+
+    /// The panels a wall is cast in, if it is precast: each as (from, to) along the wall from its start.
+    pub fn precast_panels(&self, wall: &Wall) -> Vec<(f64, f64)> {
+        let Some(width) = self.data.get(&wall.id).and_then(|d| d.get("precast")).and_then(|v| v.as_f64()).filter(|w| *w >= 0.3) else { return vec![] };
+        let length = wall.length();
+        // Panels of equal width, none wider than asked.
+        let count = (length / width - 1e-9).ceil().max(1.0) as usize;
+        (0..count).map(|i| (length * i as f64 / count as f64, length * (i + 1) as f64 / count as f64)).collect()
     }
 
     /// How each end of a straight wall is mitred with the one other wall that ends there at an angle: for its

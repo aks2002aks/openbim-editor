@@ -39,6 +39,8 @@ import {
 import { openWorksharing, openEnergy, openScriptConsole, openViewProperties, openStructure, openSystems, openFamilies, openViewTemplates, openSelectionFilter, openShortcuts, openWarnings, openNotes, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
 import { LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
 import { importIfc, readIfc } from './ifc-link';
+import { openGraph, runGraph } from './graph';
+import { readCloud } from './points-link';
 import { fillLegend, PLAN_TYPES, ViewSettings } from './visibility';
 import { readDxf } from './dxf';
 import { readPdfPage } from './pdf-link';
@@ -459,6 +461,7 @@ const workshare = {
 $('open-share').addEventListener('click', () => openWorksharing(workshare, status, store, checkOuts));
 watchLink();
 $('open-script').addEventListener('click', () => openScriptConsole(store, status));
+$('open-graph').addEventListener('click', () => openGraph(store, status));
 $('open-options').addEventListener('click', () => openDesignOptions(store, view, status));
 $('open-parameters').addEventListener('click', () => openParameters(store, status));
 $('open-issues').addEventListener('click', () => openIssues(store, status));
@@ -496,6 +499,32 @@ planType.addEventListener('change', () => {
   view.changed();
   status(`${name}: ${hidden.length ? 'showing the categories this drawing is about. Visibility/Graphics adjusts them.' : 'every category is shown.'}`);
 });
+
+const cloudInput = $<HTMLInputElement>('cloud-file');
+$('open-cloud').addEventListener('click', () => cloudInput.click());
+cloudInput.addEventListener('change', async () => {
+  const file = cloudInput.files?.[0];
+  cloudInput.value = '';
+  if (!file) return;
+  try {
+    status(`Reading ${file.name}…`);
+    status(openCloud(new Uint8Array(await file.arrayBuffer()), file.name));
+  } catch (err) {
+    status(`Could not open ${file.name}. ${(err as Error).message}`, true);
+  }
+});
+
+/** Read a scan and show it as the reference: its points in 3D, and a slice of them under the plan. */
+function openCloud(bytes: Uint8Array, fileName: string): string {
+  const cloud = readCloud(bytes);
+  const shown = cloud.points.length / 6;
+  plan.setUnderlay(view3d.setReferenceCloud(cloud.points));
+  $<HTMLButtonElement>('clear-rvt').disabled = false;
+  plan.fit();
+  view3d.fit();
+  const moved = cloud.origin.some((v) => Math.abs(v) > 0.001) ? ` Its lowest corner was moved to the project's zero (from ${cloud.origin.map((v) => v.toFixed(2)).join(', ')}).` : '';
+  return `${fileName} is shown as a point cloud: ${shown.toLocaleString()} points${shown < cloud.inFile ? ` of its ${cloud.inFile.toLocaleString()}, thinned evenly` : ''}.${moved} A slice a metre up shows under the plan. It is not saved with the project.`;
+}
 
 const dxfInput = $<HTMLInputElement>('dxf-file');
 $('open-dxf').addEventListener('click', () => dxfInput.click());
@@ -2501,7 +2530,18 @@ function dimensionProps(d: Dimension): HTMLElement[] {
       ? [selectField('Measures', [['linear-h', 'Across the plan'], ['linear-v', 'Down the plan']], d.kind, (v) => edit((x) => (x.kind = v as Dimension['kind'])))]
       : []),
     mmField('Offset', d.offset, -20000, (v) => edit((x) => (x.offset = v))),
-    note(`Measures ${lengthWithUnit(measured)} between its two points. It does not follow the walls: drag its ends to remeasure. A negative offset puts the line on the other side.`),
+    ...(d.aRef || d.bRef
+      ? [
+          // A constraint: the length is held, and typing one moves the walls to it.
+          checkField('Lock this length', d.locked !== undefined, (v) => edit((x) => (v ? (x.locked = measured) : delete x.locked))),
+          ...(d.locked !== undefined ? [mmField('Held at', d.locked, 10, (v) => edit((x) => (x.locked = v)))] : []),
+          note(
+            d.locked !== undefined
+              ? 'Locked: the wall at its second point is moved to keep this length, whole if the length runs across it. Type a new length to move the walls to it.'
+              : `Measures ${lengthWithUnit(measured)} between the wall ends it is tied to, and follows them. Lock it to hold that length.`,
+          ),
+        ]
+      : [note(`Measures ${lengthWithUnit(measured)} between its two points. It is not tied to walls: draw it from one wall end to another to make it follow them and to lock it. A negative offset puts the line on the other side.`)]),
     deleteButton('Delete dimension'),
   ];
 }
@@ -2711,7 +2751,7 @@ function renderProps(): void {
     const sel = store.selection;
     const data = store.project.data?.[sel.id] ?? {};
     const item = findElement(store.project, sel) as { role?: string; family?: string } | undefined;
-    const set = (key: 'system' | 'load' | 'watts' | 'rebar', value: unknown) => {
+    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast', value: unknown) => {
       try {
         store.setData(key, value);
       } catch (err) {
@@ -2760,6 +2800,21 @@ function renderProps(): void {
               numField('Mesh spacing (mm)', mesh.links, 50, 500, (v) => set('rebar', { ...mesh, links: v })),
             ]
           : []),
+      );
+    }
+    // Steel connections, and walls cast in panels: built in 3D and listed in their own schedules.
+    if (sel.kind === 'member' && ['beam', 'brace'].includes(item?.role ?? '')) {
+      const kinds: [string, string][] = [['', 'None'], ['endplate', 'End plate, bolted'], ['fin', 'Fin plate, bolted']];
+      extra.push(
+        selectField('Connection at start', kinds, data.connectionA ?? '', (v) => set('connectionA', v || null)),
+        selectField('Connection at end', kinds, data.connectionB ?? '', (v) => set('connectionB', v || null)),
+      );
+    }
+    if (sel.kind === 'column') extra.push(checkField('Base plate with anchors', !!data.baseplate, (v) => set('baseplate', v ? true : null)));
+    if (sel.kind === 'wall') {
+      extra.push(
+        checkField('Precast, in panels', data.precast !== undefined, (v) => set('precast', v ? 3 : null)),
+        ...(data.precast !== undefined ? [mmField('Panel width at most', data.precast, 300, (v) => set('precast', Math.min(v, 12)))] : []),
       );
     }
     if (sel.kind === 'member' && item?.role === 'brace') extra.push(mmField('Rise from foot to head', (item as Member).rise, -50000, (v) => store.change(sel, (m) => ((m as Member).rise = v))));
@@ -3216,5 +3271,5 @@ view3d.fit();
 
 // For debugging from the browser console in development.
 if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
-  Object.assign(window, { bim: { workshare, checkOuts, store, plan, view3d, view, openRvt, openIfc, importIfcFile, openDxf, openPdf, toIfc, parseProject } });
+  Object.assign(window, { bim: { workshare, checkOuts, store, plan, view3d, view, openRvt, openIfc, importIfcFile, openCloud, runGraph, openDxf, openPdf, toIfc, parseProject } });
 }

@@ -170,3 +170,9 @@ export function componentParts(family: string, width: number, depth: number, hei
   }
   return parts;
 }
+
+/** Read a scan's points: at most `most` of them, six numbers each (x, y, z with z up, then red, green, blue or -1s). */
+export function readPointCloud(text: string, most: number): { points: Float32Array; inFile: number; origin: [number, number, number] } {
+  const out = wasm.readPoints(text, most);
+  return { points: out.subarray(4), inFile: out[0], origin: [out[1], out[2], out[3]] };
+}

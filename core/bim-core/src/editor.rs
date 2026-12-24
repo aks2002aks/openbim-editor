@@ -429,6 +429,65 @@ impl Editor {
         Ok(id)
     }
 
+    /// Keep every locked dimension at its length. A locked dimension whose points are tied to wall ends holds
+    /// the distance between them: when it is off, the wall at its second point is moved to put it right (the
+    /// first, if only that one is tied). A wall moved across its own line is moved whole; along it, its end is
+    /// stretched. Wall ends that met the moved ones go with them. Returns how many dimensions were put right.
+    /// It is part of whatever change came before it: it makes no undo step of its own.
+    pub fn solve_constraints(&mut self) -> usize {
+        let mut put_right = 0;
+        // A change to satisfy one can put another off: go round until all hold, or it is clear they cannot.
+        for _ in 0..8 {
+            let mut moved = false;
+            for i in 0..self.project.dimensions.len() {
+                let d = self.project.dimension_now(&self.project.dimensions[i]);
+                let Some(want) = d.locked.filter(|l| *l > 0.001) else { continue };
+                if matches!(d.kind.as_deref(), Some("radial" | "diameter" | "angular" | "spot" | "coord")) {
+                    continue;
+                }
+                // Which point is moved, and which way away from the other is "longer".
+                let (tied, from, to) = match (&d.b_ref, &d.a_ref) {
+                    (Some(r), _) => (r.clone(), Point::new(d.ax, d.ay), Point::new(d.bx, d.by)),
+                    (None, Some(r)) => (r.clone(), Point::new(d.bx, d.by), Point::new(d.ax, d.ay)),
+                    (None, None) => continue,
+                };
+                let (dx, dy) = match d.kind.as_deref() {
+                    Some("linear-h") => (to.x - from.x, 0.0),
+                    Some("linear-v") => (0.0, to.y - from.y),
+                    _ => (to.x - from.x, to.y - from.y),
+                };
+                let now = dx.hypot(dy);
+                if now < 1e-6 || (now - want).abs() < 1e-6 {
+                    continue;
+                }
+                let (sx, sy) = (dx / now * (want - now), dy / now * (want - now));
+                let Some(wall) = self.project.wall(&tied.id).cloned() else { continue };
+                let (wa, wb) = (wall.a(), wall.b());
+                let length = wa.distance(wb).max(1e-9);
+                let along = ((wb.x - wa.x) * sx + (wb.y - wa.y) * sy) / length;
+                // Across the wall's line the whole wall goes; along it, only the end.
+                let whole = along.abs() < 0.5 * sx.hypot(sy);
+                let ends: Vec<Point> = if whole { vec![wa, wb] } else { vec![if tied.end == "a" { wa } else { wb }] };
+                for w in self.project.walls.iter_mut().filter(|w| w.level_id == wall.level_id) {
+                    if ends.iter().any(|e| e.distance(w.a()) < 0.001) {
+                        w.ax += sx;
+                        w.ay += sy;
+                    }
+                    if ends.iter().any(|e| e.distance(w.b()) < 0.001) {
+                        w.bx += sx;
+                        w.by += sy;
+                    }
+                }
+                moved = true;
+                put_right += 1;
+            }
+            if !moved {
+                break;
+            }
+        }
+        put_right
+    }
+
     /// Find again the boundary of every room that was placed from its walls: after walls move, such a room
     /// follows them. A room whose walls no longer close keeps the boundary it had. Returns how many changed.
     /// It is part of whatever change came before it: it makes no undo step of its own.
@@ -472,7 +531,7 @@ impl Editor {
     pub fn add_dimension(&mut self, level: &str, a: Point, b: Point) -> String {
         let id = self.new_id("dimension");
         self.checkpoint();
-        self.project.dimensions.push(Dimension { id: id.clone(), level_id: level.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, offset: 0.6, kind: None, sweep: None, a_ref: self.project.wall_end_at(level, a), b_ref: self.project.wall_end_at(level, b) });
+        self.project.dimensions.push(Dimension { id: id.clone(), level_id: level.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, offset: 0.6, kind: None, sweep: None, locked: None, a_ref: self.project.wall_end_at(level, a), b_ref: self.project.wall_end_at(level, b) });
         id
     }
 
@@ -495,7 +554,7 @@ impl Editor {
         };
         let id = self.new_id("dimension");
         self.checkpoint();
-        self.project.dimensions.push(Dimension { id: id.clone(), level_id: level.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, offset, kind: Some(kind.into()), sweep,
+        self.project.dimensions.push(Dimension { id: id.clone(), level_id: level.into(), ax: a.x, ay: a.y, bx: b.x, by: b.y, offset, kind: Some(kind.into()), sweep, locked: None,
             // A linear dimension drawn from wall end to wall end follows those walls.
             a_ref: kind.starts_with("linear").then(|| self.project.wall_end_at(level, a)).flatten(),
             b_ref: kind.starts_with("linear").then(|| self.project.wall_end_at(level, b)).flatten(),
@@ -609,12 +668,19 @@ impl Editor {
             "system" => value.as_str().is_some_and(|id| self.project.systems.iter().any(|s| s.id == id)),
             "load" | "watts" => value.as_f64().is_some_and(|n| n >= 0.0),
             "rebar" => ["bars", "diameter", "links"].iter().all(|k| value.get(k).and_then(|n| n.as_f64()).is_some_and(|n| n > 0.0)),
+            // A steel connection at a beam's or brace's start or end, a base plate under a column, a wall cast in panels of a width.
+            "connectionA" | "connectionB" => value.as_str().is_some_and(|k| ["endplate", "fin"].contains(&k)),
+            "baseplate" => value.as_bool() == Some(true),
+            "precast" => value.as_f64().is_some_and(|w| (0.3..=12.0).contains(&w)),
             _ => return Err("That is not a kind of engineering data.".into()),
         };
         if !value.is_null() && !fits {
             return Err(match key {
                 "system" => "That system is no longer in the project.".into(),
                 "rebar" => "Reinforcement needs a number of bars, a bar diameter and a link spacing, all above zero.".into(),
+                "connectionA" | "connectionB" => "A connection is an end plate or a fin plate.".into(),
+                "baseplate" => "A base plate is there or it is not.".into(),
+                "precast" => "A precast panel is between 0.3 and 12 metres wide.".into(),
                 _ => "A load cannot be below zero.".to_string(),
             });
         }
@@ -2404,5 +2470,44 @@ mod tests {
         e.set_workset(&[b.clone()], Some("fit-out"));
         e.set_workset(&[b], None);
         assert!(e.project.workset_of.is_empty());
+    }
+
+    #[test]
+    fn a_locked_dimension_holds_the_walls_it_is_tied_to() {
+        let mut e = Editor::new("s");
+        let level = e.project.levels[0].id.clone();
+        let p = Point::new;
+        let ids: Vec<String> = [(p(0.0, 0.0), p(6.0, 0.0)), (p(6.0, 0.0), p(6.0, 4.0)), (p(6.0, 4.0), p(0.0, 4.0)), (p(0.0, 4.0), p(0.0, 0.0))]
+            .into_iter()
+            .map(|(a, b)| e.add_wall(&level, a, b, None))
+            .collect();
+        // The room's width, from the west wall's end to the east wall's start, across the plan.
+        let end = |id: &str, end: &str| Some(crate::model::EndRef { id: id.to_string(), end: end.to_string() });
+        e.project.dimensions.push(Dimension {
+            id: "d".into(), level_id: level.clone(), ax: 0.0, ay: 0.0, bx: 6.0, by: 0.0, offset: 1.0,
+            kind: Some("linear-h".into()), a_ref: end(&ids[3], "b"), b_ref: end(&ids[1], "a"), sweep: None, locked: None,
+        });
+        assert_eq!(e.solve_constraints(), 0, "not locked: nothing is held");
+        // Locked at 8 metres: the east wall goes out whole, and the walls that met it stretch to it.
+        e.project.dimensions[0].locked = Some(8.0);
+        assert_eq!(e.solve_constraints(), 1);
+        let w = |e: &Editor, i: usize| e.project.walls[i].clone();
+        assert_eq!((w(&e, 1).ax, w(&e, 1).bx, w(&e, 0).bx, w(&e, 2).ax), (8.0, 8.0, 8.0, 8.0));
+        assert_eq!(e.solve_constraints(), 0, "it holds");
+        // The west wall is moved a metre in: the east wall follows, and the room is still 8 wide.
+        for wall in e.project.walls.iter_mut() {
+            for x in [&mut wall.ax, &mut wall.bx] {
+                if *x == 0.0 {
+                    *x = 1.0;
+                }
+            }
+        }
+        assert_eq!(e.solve_constraints(), 1);
+        assert_eq!((w(&e, 3).ax, w(&e, 1).ax, w(&e, 1).bx), (1.0, 9.0, 9.0));
+        // The east wall pushed out is put back.
+        e.project.walls[1].ax = 12.0;
+        e.project.walls[1].bx = 12.0;
+        e.solve_constraints();
+        assert_eq!((w(&e, 1).ax, w(&e, 1).bx), (9.0, 9.0));
     }
 }

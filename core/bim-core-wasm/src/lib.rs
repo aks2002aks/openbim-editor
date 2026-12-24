@@ -280,6 +280,11 @@ impl Editor {
     pub fn room_boundary_at(&self, level: &str, x: f64, y: f64) -> Vec<f64> {
         self.inner.project.room_boundary_at(level, Point::new(x, y)).unwrap_or_default().iter().flat_map(|p| [p.x, p.y]).collect()
     }
+    /// Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
+    #[wasm_bindgen(js_name = solveConstraints)]
+    pub fn solve_constraints(&mut self) -> usize {
+        self.inner.solve_constraints()
+    }
     /// Find again the boundary of every room placed from its walls. Returns how many changed.
     #[wasm_bindgen(js_name = refreshRooms)]
     pub fn refresh_rooms(&mut self) -> usize {
@@ -662,6 +667,18 @@ impl Scene {
     pub fn items(&self) -> String {
         self.items.clone()
     }
+}
+
+/// A scan's points, at most `most` of them: how many the file held, what was taken off their places (three
+/// numbers), then six numbers a point: its place with z up, and its colour from 0 to 1 or -1 three times.
+#[wasm_bindgen(js_name = readPoints)]
+pub fn read_points(text: &str, most: usize) -> Result<Vec<f32>, JsError> {
+    let (cloud, origin) = bim_core::points::read_points(text, most).map_err(|e| JsError::new(&e))?;
+    let mut out = Vec::with_capacity(4 + cloud.points.len());
+    out.push(cloud.in_file as f32);
+    out.extend(origin.map(|v| v as f32));
+    out.extend(cloud.points);
+    Ok(out)
 }
 
 /// The line work of a text DXF drawing, for an underlay: the number of drawing entities read, then four

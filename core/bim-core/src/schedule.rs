@@ -6,7 +6,7 @@ use serde::Serialize;
 
 /// The schedules on offer, in the order the editor lists them.
 pub const SCHEDULES: &[&str] = &[
-    "Walls", "Doors", "Windows", "Rooms", "Columns", "Floors, roofs and ceilings", "Stairs", "Components", "Beams, ducts and pipes", "Fittings", "Materials", "Project parameters",
+    "Walls", "Doors", "Windows", "Rooms", "Columns", "Floors, roofs and ceilings", "Stairs", "Components", "Beams, ducts and pipes", "Fittings", "Fabrication parts", "Steel connections", "Precast panels", "Materials", "Project parameters",
 ];
 
 /// A word with its first letter raised.
@@ -237,6 +237,86 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                 ]);
             }
         }
+        "Fabrication parts" => {
+            // Each run of duct, pipe, tray or conduit as it would be made: full stock lengths, one piece cut to finish, and the joints between.
+            columns = vec!["Run", "Kind", "Level", "Section", "Length (mm)", "Stock length (mm)", "Full lengths", "Cut piece (mm)", "Joints"];
+            summed = vec![4, 6, 8];
+            for m in p.members.iter().filter(|m| matches!(m.role.as_str(), "duct" | "pipe" | "tray" | "conduit")) {
+                let length = ((m.bx - m.ax).hypot(m.by - m.ay).powi(2) + m.rise * m.rise).sqrt();
+                let stock = match m.role.as_str() {
+                    "duct" => 1.5,
+                    "pipe" => 6.0,
+                    _ => 3.0,
+                };
+                let full = (length / stock + 1e-9).floor();
+                let cut = length - full * stock;
+                let pieces = full + if cut > 0.001 { 1.0 } else { 0.0 };
+                ids.push(m.id.clone());
+                rows.push(vec![
+                    numbered(&capitalise_word(&m.role), p.members.iter().filter(|o| o.role == m.role && o.level_id == m.level_id), |o| o.id == m.id).into(),
+                    capitalise_word(&m.role).into(),
+                    level(&m.level_id).into(),
+                    if matches!(m.role.as_str(), "pipe" | "conduit") { format!("⌀ {}", mm(m.width)) } else { format!("{} × {}", mm(m.width), mm(m.depth)) }.into(),
+                    mm(length).into(),
+                    mm(stock).into(),
+                    full.into(),
+                    if cut > 0.001 { mm(cut) } else { 0.0 }.into(),
+                    (pieces - 1.0).max(0.0).into(),
+                ]);
+            }
+        }
+        "Steel connections" => {
+            columns = vec!["Element", "Level", "At", "Kind", "Plate width (mm)", "Plate height (mm)", "Plate thickness (mm)", "Bolts"];
+            summed = vec![7];
+            for (id, end, kind, width, height, thick, bolts) in p.connections() {
+                let (label, level_id) = match p.members.iter().find(|m| m.id == id) {
+                    Some(m) => (numbered(&capitalise_word(&m.role), p.members.iter().filter(|o| o.role == m.role && o.level_id == m.level_id), |o| o.id == m.id), m.level_id.clone()),
+                    None => match p.columns.iter().find(|c| c.id == id) {
+                        Some(c) => (numbered("Column", p.columns.iter().filter(|o| o.level_id == c.level_id), |o| o.id == c.id), c.level_id.clone()),
+                        None => continue,
+                    },
+                };
+                ids.push(id.clone());
+                rows.push(vec![
+                    label.into(),
+                    level(&level_id).into(),
+                    capitalise_word(end).into(),
+                    match kind.as_str() {
+                        "fin" => "Fin plate",
+                        "baseplate" => "Base plate",
+                        _ => "End plate",
+                    }
+                    .into(),
+                    mm(width).into(),
+                    mm(height).into(),
+                    mm(thick).into(),
+                    f64::from(bolts).into(),
+                ]);
+            }
+        }
+        "Precast panels" => {
+            // A piece list: every panel of every wall cast in panels, with its size and what it weighs as concrete.
+            columns = vec!["Panel", "Wall", "Level", "Width (mm)", "Height (mm)", "Thickness (mm)", "Weight (kg)"];
+            summed = vec![6];
+            let mut number = 0;
+            for w in &p.walls {
+                // Its openings come off the panel they are in, by where their middle is.
+                for (from, to) in p.precast_panels(w) {
+                    number += 1;
+                    let holes: f64 = p.openings.iter().filter(|o| o.wall_id == w.id && o.offset >= from && o.offset < to).map(|o| o.width * o.height.min(w.height - o.sill)).sum();
+                    ids.push(w.id.clone());
+                    rows.push(vec![
+                        format!("P{number}").into(),
+                        wall_label(p, w).into(),
+                        level(&w.level_id).into(),
+                        mm(to - from).into(),
+                        mm(w.height).into(),
+                        mm(w.thickness).into(),
+                        (((to - from) * w.height - holes).max(0.0) * w.thickness * 2400.0).round().into(),
+                    ]);
+                }
+            }
+        }
         "Fittings" => {
             // Where runs of ducts, pipes and cable meet.
             columns = vec!["Kind", "Of", "Level", "Size (mm)", "Height (mm)"];
@@ -446,5 +526,32 @@ mod tests {
         assert!(csv.starts_with("Material,Category,Volume (m³),Mass (kg),Cost\r\n"));
         assert!(csv.contains("\"Plaster, \"\"fine\"\"\",Plaster,0.303,394,0\r\n"));
         assert!(csv.ends_with("\r\n"));
+    }
+
+    #[test]
+    fn fabrication_connection_and_precast_lists() {
+        let p = crate::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"w","levelId":"l","ax":0,"ay":8,"bx":7,"by":8,"thickness":0.2,"height":3}],
+            "columns":[{"id":"c","levelId":"l","x":0,"y":0,"width":0.3,"depth":0.3,"height":3}],
+            "members":[{"id":"m","levelId":"l","role":"beam","ax":0,"ay":0,"bx":5,"by":0,"width":0.2,"depth":0.4,"offset":2.8},
+            {"id":"d","levelId":"l","role":"duct","ax":0,"ay":1,"bx":5,"by":1,"width":0.4,"depth":0.3,"offset":2.5},
+            {"id":"q","levelId":"l","role":"pipe","ax":0,"ay":2,"bx":6,"by":2,"width":0.1,"depth":0.1,"offset":2.5}],
+            "data":{"m":{"connectionA":"endplate","connectionB":"fin"},"c":{"baseplate":true},"w":{"precast":3}}}"#,
+        )
+        .unwrap();
+        let text = |c: &Cell| match c {
+            Cell::Text(s) => s.clone(),
+            Cell::Number(n) => n.to_string(),
+        };
+        // A 5 m duct in 1.5 m lengths: three full, a half-metre cut piece, three joints. A 6 m pipe is one length.
+        let parts = build_schedule(&p, "Fabrication parts");
+        assert_eq!(parts.rows.iter().map(|r| r[4..].iter().map(text).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>(), ["5000 1500 3 500 3", "6000 6000 1 0 0"]);
+        let steel = build_schedule(&p, "Steel connections");
+        assert_eq!(steel.rows.iter().map(|r| format!("{} {} {}", text(&r[2]), text(&r[3]), text(&r[7]))).collect::<Vec<_>>(), ["Start End plate 6", "End Fin plate 3", "Base Base plate 4"]);
+        // 7 metres in panels of at most 3: three of 2333 mm, each 2.333 x 3 x 0.2 of concrete.
+        let panels = build_schedule(&p, "Precast panels");
+        assert_eq!(panels.rows.len(), 3);
+        assert_eq!((text(&panels.rows[0][0]), text(&panels.rows[0][3]), text(&panels.rows[0][6])), ("P1".to_string(), "2333".to_string(), "3360".to_string()));
     }
 }

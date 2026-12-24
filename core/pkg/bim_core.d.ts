@@ -247,6 +247,10 @@ export class Editor {
      */
     snap(level: string, x: number, y: number, free: boolean, from_x: number | null | undefined, from_y: number | null | undefined, reach: number): Float64Array;
     /**
+     * Keep every locked dimension at its length by moving the walls it is tied to. Returns how many were put right.
+     */
+    solveConstraints(): number;
+    /**
      * Returns the id of the new second half, or nothing if the cut is too near an end.
      */
     splitWall(id: string, distance: number): string | undefined;
@@ -321,6 +325,12 @@ export function parseProject(json: string): string;
  * numbers a segment (x1, y1, x2, y2) in metres with y down the screen.
  */
 export function readDxf(text: string): Float64Array;
+
+/**
+ * A scan's points, at most `most` of them: how many the file held, what was taken off their places (three
+ * numbers), then six numbers a point: its place with z up, and its colour from 0 to 1 or -1 three times.
+ */
+export function readPoints(text: string, most: number): Float32Array;
 
 /**
  * A regular polygon as `[x, y, …]`: `sides` corners on a circle about the centre through the corner given.
@@ -459,6 +469,7 @@ export interface InitOutput {
     readonly editor_setValue: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_setWorkset: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_snap: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => void;
+    readonly editor_solveConstraints: (a: number) => number;
     readonly editor_splitWall: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly editor_splitWallAt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_transform: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
@@ -470,6 +481,7 @@ export interface InitOutput {
     readonly newProject: (a: number, b: number, c: number) => void;
     readonly parseProject: (a: number, b: number, c: number) => void;
     readonly readDxf: (a: number, b: number, c: number) => void;
+    readonly readPoints: (a: number, b: number, c: number, d: number) => void;
     readonly regularPolygon: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly roofTriangles: (a: number, b: number, c: number, d: number) => void;
     readonly scene_items: (a: number, b: number) => void;

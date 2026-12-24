@@ -102,6 +102,7 @@ export const editor_setPinned: (a: number, b: number, c: number, d: number, e: n
 export const editor_setValue: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
 export const editor_setWorkset: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_snap: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => void;
+export const editor_solveConstraints: (a: number) => number;
 export const editor_splitWall: (a: number, b: number, c: number, d: number, e: number) => void;
 export const editor_splitWallAt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_transform: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
@@ -113,6 +114,7 @@ export const library: (a: number) => void;
 export const newProject: (a: number, b: number, c: number) => void;
 export const parseProject: (a: number, b: number, c: number) => void;
 export const readDxf: (a: number, b: number, c: number) => void;
+export const readPoints: (a: number, b: number, c: number, d: number) => void;
 export const regularPolygon: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const roofTriangles: (a: number, b: number, c: number, d: number) => void;
 export const scene_items: (a: number, b: number) => void;

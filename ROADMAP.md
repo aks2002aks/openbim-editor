@@ -45,7 +45,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Type selector for new elements | partial | walls, floors and components, in Properties while the tool is active |
 | Clipboard: copy, cut, paste, paste to another level | done | Ctrl/Cmd+C, X, V; pasting on another level lands in the same place |
 | User Interface toggles (Properties, Project Browser, status bar) | done | View tab |
-| Parametric constraints (locks, equal spacing, aligned-to) | todo | |
+| Parametric constraints (locks, equal spacing, aligned-to) | partial | a linear dimension drawn between wall ends can be locked: it holds that length by moving the wall at its second point (whole, if the length runs across it), and typing a new length moves the walls to it; no equal-spacing or aligned-to constraints, and only walls are driven |
 | Bidirectional associativity across views | partial | plan, 3D, schedules, sheets and properties share one model; dimensions follow the wall ends they are drawn on |
 | Phasing | partial | named phases, created and demolished per element, a phase to view by (existing greyed, demolition red, future hidden); schedules follow the phase shown; exports include every phase |
 | Design options | partial | named options; elements assigned in Properties; the views show the main model plus one option; accept an option as the design; no option sets |
@@ -104,8 +104,8 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 
 | Feature | Status | Notes |
 |---|---|---|
-| Steel connections, plates, bolts, welds, cuts | todo | |
-| Precast segmentation and shop drawings | todo | |
+| Steel connections, plates, bolts, welds, cuts | partial | an end plate or a fin plate with its bolts at either end of a beam or brace, and a base plate with anchors under a column, built in 3D and listed in a Steel connections schedule; sizes follow the member; no welds, cuts or copes, and not in the IFC export |
+| Precast segmentation and shop drawings | partial | a wall can be cast in panels no wider than a width given: joints show in 3D and a Precast panels schedule lists each panel's size and weight; no shop drawings, lifting inserts or panel-by-panel editing |
 
 ## Systems tab (MEP)
 
@@ -115,7 +115,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Pipes | partial | straight round runs with a slope, with fittings where runs meet; plumbing fixtures are components; no valves or pressure loss |
 | Cable trays, conduits, electrical equipment, devices, lighting | partial | straight cable trays and conduits with fittings where they meet; panelboard, socket, switch and light families; circuits through Systems |
 | Systems, circuits, panel schedules, sizing and analysis | partial | named systems with elements assigned in Properties; where runs form a network the design flow is shared among the terminals and each run is sized for what it feeds; circuit load, current, breaker and cable; a Fittings schedule; no pressure loss |
-| Fabrication parts (LOD 400) | todo | |
+| Fabrication parts (LOD 400) | partial | a Fabrication parts schedule cuts each duct, pipe, tray and conduit run into stock lengths with its cut piece and joints; fittings are in their own schedule; the parts are a list, not separate elements |
 
 ## Insert tab
 
@@ -128,7 +128,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Link or import IFC | partial | an `.ifc` shown as a read-only reference (read in Rust by the `ifc-lite` crates), or imported as an editable project: straight walls with a wall type for each kind, flat slabs, hip and gable roofs, doors, windows, columns, straight stairs and beams are measured from their shapes, with levels from where the walls stand and each element's IFC name kept as a parameter; curved walls, turning stairs and everything else are counted and left out; materials and layers are not carried over |
 | Link or import CAD (DWG, DXF, DGN), SKP, 3DM, OBJ, STEP | partial | text DXF line work (lines, polylines, circles, arcs) as a plan underlay; no blocks, text or hatches; DWG and DGN are proprietary formats |
 | Import PDF and images as underlays | done | a picture (PNG, JPEG, SVG) or a page of a PDF under the plan at a set width; PDF pages are drawn by the Rust `hayro` crate in its own WebAssembly module, fetched when first used; not saved with the project |
-| Point clouds | todo | |
+| Point clouds | partial | a scan as a text file of points (.xyz, .pts, .txt, .csv or text .ply, read in Rust) is shown in 3D in its own colours or by height, with a slice a metre up under the plan; thinned evenly above 1.5 million points; no binary formats (.e57, .las, .rcp), no snapping to points, not saved with the project |
 | Load family, load as group | partial | load and save family files (.family.json); no groups |
 
 ## Annotate tab
@@ -203,7 +203,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Material take-off | done | Materials schedule: volume, mass and cost of every material in walls, slabs and roofs (layer by layer), columns, beams, braces and footings |
 | Project parameters, shared parameters, project units | partial | project parameters (text, number, yes/no) by category, edited in Properties and listed in a schedule; no shared parameter files |
 | Purge, transfer project standards, warnings review | done | Purge unused materials and types; transfer materials, types and families from another project file; a warnings review |
-| Visual programming (Dynamo-style) | todo | |
+| Visual programming (Dynamo-style) | partial | a Graph editor on the Manage tab: nodes for numbers, ranges, points, grids and circles, wired by clicking, that build walls, columns and floors with the editor's own commands; kept in the browser; twelve node kinds, no custom nodes, and each element built is its own undo step |
 | Scripting API and plug-ins | partial | a script console running JavaScript against the editor's own commands; scripts saved under a name in the browser; no plug-in packaging |
 | Issue tracking, mobile and offline field sync | partial | issues with status and note, tied to elements and saved in the project; no mobile or field sync |
 

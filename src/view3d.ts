@@ -627,6 +627,37 @@ export class View3D {
     return this.setReferenceObject(gltf.scene);
   }
 
+  /**
+   * Show a point cloud as the reference: six numbers a point, its place in the file's axes (z up) and its
+   * colour from 0 to 1, or -1 where it has none (it is then coloured by its height). Returns a slice of it
+   * for the plan: the points between `from` and `to` metres above its lowest, each as a short stroke.
+   */
+  setReferenceCloud(points: Float32Array, from = 1.0, to = 1.3): Float32Array {
+    this.clearReference();
+    const count = Math.floor(points.length / 6);
+    const positions = new Float32Array(count * 3);
+    const colours = new Float32Array(count * 3);
+    let top = 0;
+    for (let i = 0; i < count; i++) top = Math.max(top, points[i * 6 + 2]);
+    const slice: number[] = [];
+    const tint = new THREE.Color();
+    for (let i = 0; i < count; i++) {
+      const [x, y, z] = [points[i * 6], points[i * 6 + 1], points[i * 6 + 2]];
+      // The plan's y runs away from the eye, and the scene's up is y.
+      positions.set([x, z, -y], i * 3);
+      if (points[i * 6 + 3] >= 0) colours.set([points[i * 6 + 3], points[i * 6 + 4], points[i * 6 + 5]], i * 3);
+      else colours.set(tint.setHSL(0.62 - 0.5 * (z / Math.max(top, 1e-6)), 0.75, 0.5).toArray(), i * 3);
+      if (z >= from && z <= to && slice.length < 4 * 60000) slice.push(x - 0.012, -y, x + 0.012, -y);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+    const cloud = new THREE.Points(geometry, new THREE.PointsMaterial({ size: 2.5, sizeAttenuation: false, vertexColors: true }));
+    this.reference = cloud;
+    this.scene.add(cloud);
+    return new Float32Array(slice);
+  }
+
   /** Show an object as the reference model. Returns its visible edges in plan, as setReference does. */
   setReferenceObject(root: THREE.Object3D): Float32Array {
     this.clearReference();

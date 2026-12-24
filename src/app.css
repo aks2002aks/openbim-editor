@@ -249,3 +249,24 @@ h2 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 8px; font-siz
 .mark-text { position: absolute; z-index: 3; width: 180px; padding: 2px 5px; border: 1px solid var(--accent); border-radius: 3px; background: var(--panel); font-size: 12px; }
 #schedule-table td.editable { cursor: text; box-shadow: inset 0 -1px 0 var(--accent); }
 #schedule-table td.editable input { width: 100%; min-width: 60px; padding: 0 3px; border: 1px solid var(--accent); border-radius: 2px; font: inherit; text-align: inherit; }
+
+/* The graph editor: nodes on a board, wired output to input. */
+.dialog.graph { width: min(1000px, 97vw); }
+.dialog.graph[open] { grid-template-rows: auto 1fr auto auto; }
+.graph-body { display: grid; grid-template-columns: 150px 1fr; min-height: 420px; }
+.graph-palette { display: grid; align-content: start; gap: 3px; padding: 8px; border-right: 1px solid var(--line); background: var(--chrome); }
+.graph-palette button { padding: 3px 6px; text-align: left; border: 1px solid var(--line); border-radius: 3px; background: var(--panel); font-size: 12px; }
+.graph-palette button:hover { border-color: var(--accent); }
+.graph-board { position: relative; overflow: auto; min-height: 420px; background: var(--plan-bg); background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 20px 20px; }
+.graph-board svg { position: absolute; left: 0; top: 0; width: 2000px; height: 1400px; pointer-events: none; }
+.graph-board path { fill: none; stroke: var(--accent); stroke-width: 2; }
+.graph-node { position: absolute; min-width: 150px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); box-shadow: 0 1px 4px rgb(0 0 0 / 0.12); font-size: 12px; }
+.graph-node header { display: flex; justify-content: space-between; gap: 8px; padding: 3px 8px; border-bottom: 1px solid var(--line); border-radius: 5px 5px 0 0; background: var(--chrome); font-weight: 600; cursor: grab; user-select: none; }
+.graph-node header button { border: 0; background: none; color: var(--muted); }
+.graph-node label { display: flex; align-items: center; gap: 6px; padding: 2px 8px 2px 0; }
+.graph-node input { width: 62px; margin-left: auto; padding: 0 3px; border: 1px solid var(--line); border-radius: 3px; }
+.graph-node .port { display: inline-block; width: 11px; height: 11px; margin-left: -6px; border: 2px solid var(--accent-ink); border-radius: 50%; background: var(--panel); cursor: pointer; }
+.graph-node .port.p { border-radius: 2px; }
+.graph-node .port.wired, .graph-node .port.picked { background: var(--accent); }
+.graph-node .port.out { position: absolute; right: -6px; top: 6px; margin: 0; }
+.graph-output { margin: 0; padding: 6px 12px; min-height: 22px; max-height: 80px; overflow: auto; border-top: 1px solid var(--line); font: 12px ui-monospace, Menlo, monospace; white-space: pre-wrap; }
