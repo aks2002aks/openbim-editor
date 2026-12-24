@@ -11,7 +11,7 @@ import { Selection, Store } from './model';
 import { sceneCategory, ViewSettings } from './visibility';
 
 /** The 3D view's camera: perspective, or a flat view from above or from one side. */
-export type ViewName = '3d' | 'top' | 'south' | 'north' | 'east' | 'west' | `section:${string}`;
+export type ViewName = '3d' | 'walk' | 'top' | 'south' | 'north' | 'east' | 'west' | `section:${string}`;
 export type VisualStyle = 'shaded' | 'edges' | 'hidden' | 'wireframe';
 
 /** Where each flat view looks from (plan north is -z), and which way is up in it. */
@@ -198,6 +198,8 @@ export class View3D {
           ? this.voidMaterial
           : faded || status === 'existing'
           ? this.fadedMaterial
+          : this.view.overrides.has(item.id) && !this.exporting
+            ? this.shade({ color: parseInt(this.view.overrides.get(item.id)!.slice(1), 16), transparency: 0 })
           : item.color !== undefined
             ? this.shade({ color: item.color, transparency: item.transparency ?? 0 })
             : roles[item.role];
@@ -289,13 +291,44 @@ export class View3D {
   /** Switch between the 3D view and the flat views from above and from each side. */
   setView(name: ViewName): void {
     this.viewName = name;
-    const flat = name !== '3d';
+    const flat = name !== '3d' && name !== 'walk';
     this.active = flat ? this.ortho : this.camera;
     this.controls.object = this.active as THREE.PerspectiveCamera;
     this.controls.enableRotate = !flat;
     // A flat view cannot orbit, so its left drag pans.
     this.controls.mouseButtons.LEFT = flat ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+    this.controls.enableZoom = name !== 'walk';
+    this.controls.enablePan = name !== 'walk';
+    if (name === 'walk') return this.startWalk();
     this.fit();
+  }
+
+  /** Stand at the edge of the model at eye height, looking in. Dragging looks around; walk() moves. */
+  private startWalk(): void {
+    const box = this.modelBounds() ?? new THREE.Box3(new THREE.Vector3(-5, 0, -5), new THREE.Vector3(5, 3, 5));
+    const centre = box.getCenter(new THREE.Vector3());
+    const level = this.store.activeLevel.elevation;
+    this.cut();
+    this.camera.position.set(centre.x, level + 1.6, box.max.z + 3);
+    // The point orbited is just in front of the eye, so that a drag turns the head.
+    this.controls.target.set(centre.x, level + 1.6, box.max.z + 2.9);
+    this.controls.update();
+    this.dirty = true;
+  }
+
+  /** In a walkthrough, step `forward` metres ahead and `right` metres to the side, and turn by `turn` radians. */
+  walk(forward: number, right: number, turn = 0): void {
+    if (this.viewName !== 'walk') return;
+    const ahead = new THREE.Vector3().subVectors(this.controls.target, this.camera.position).setY(0).normalize();
+    const side = new THREE.Vector3(-ahead.z, 0, ahead.x);
+    const step = ahead.clone().multiplyScalar(forward).addScaledVector(side, right);
+    this.camera.position.add(step);
+    this.controls.target.add(step);
+    if (turn) {
+      const look = new THREE.Vector3().subVectors(this.controls.target, this.camera.position).applyAxisAngle(new THREE.Vector3(0, 1, 0), -turn);
+      this.controls.target.copy(this.camera.position).add(look);
+    }
+    this.controls.update();
   }
 
   /** The section line this view is of, if it is a section view and the line still exists. */
@@ -432,6 +465,7 @@ export class View3D {
     if (box.isEmpty()) return;
     const sphere = box.getBoundingSphere(new THREE.Sphere());
     this.cut();
+    if (this.viewName === 'walk') return;
     if (this.viewName !== '3d') {
       const { from, up } = this.sectionView() ?? VIEW_FROM[this.viewName] ?? VIEW_FROM.top;
       this.orthoHalf = Math.max(sphere.radius, 2) * 1.15;

@@ -38,8 +38,12 @@ const SNAP_PX = 10;
 /** The pointer's slack, in pixels, when picking thin things. */
 const PICK_PX = 6;
 
+/** While set, every line and fill colour is this one: an element with a colour override is being drawn. */
+let tint: string | null = null;
 const css = (name: string): string =>
-  getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  tint && name !== '--plan-bg' && name !== '--panel' && name !== '--line' && name !== '--text' && name !== '--accent'
+    ? tint
+    : getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 /** An element held by the pointer. The core moves it; this is what the screen needs to know. */
 interface Drag {
@@ -119,6 +123,24 @@ export class PlanView {
     this.cancel();
     this.canvas.style.cursor = tool === 'select' ? 'default' : 'crosshair';
     this.onToolChange();
+  }
+
+  /** A picture under the plan: its top left corner in the model and its width in metres. */
+  private image: { picture: HTMLImageElement; x: number; y: number; width: number } | null = null;
+
+  /** Show a picture under the plan, `width` metres wide and centred on the view; null removes it. */
+  setImage(picture: HTMLImageElement | null, width = 20): void {
+    this.image = picture ? { picture, width, x: this.cx - width / 2, y: this.cy - (width * picture.height) / picture.width / 2 } : null;
+    this.draw();
+  }
+
+  /** Make the linked picture `width` metres wide, keeping its middle where it is. */
+  setImageWidth(width: number): void {
+    if (!this.image) return;
+    const { picture, x, y, width: old } = this.image;
+    const ratio = picture.height / picture.width;
+    this.image = { picture, width, x: x + (old - width) / 2, y: y + ((old - width) * ratio) / 2 };
+    this.draw();
   }
 
   /** Show (or with null, remove) a reference model's edges under the plan, and zoom to them. */
@@ -595,6 +617,14 @@ export class PlanView {
     ctx.fillRect(0, 0, w, h);
     if (!this.paper) this.grid(w, h); // paper has no background grid
 
+    if (this.image) {
+      // A linked picture, under everything, at the size it was given.
+      const { picture, x, y, width } = this.image;
+      const [sx, sy] = this.toScreen(x, y);
+      ctx.globalAlpha = 0.55;
+      ctx.drawImage(picture, sx, sy, width * this.scale, (width * picture.height * this.scale) / picture.width);
+      ctx.globalAlpha = 1;
+    }
     if (this.underlay) {
       const u = this.underlay;
       ctx.beginPath();
@@ -621,7 +651,12 @@ export class PlanView {
       const status = id ? statuses[id] : undefined;
       if (status === 'hidden') continue;
       ctx.filter = status === 'existing' ? 'opacity(0.4) grayscale(1)' : status === 'demolished' ? 'opacity(0.75) sepia(1) saturate(8) hue-rotate(-50deg)' : 'none';
-      this.paint(item, !!id && selected.has(id));
+      tint = (id && !this.paper && this.view.overrides.get(id)) || null;
+      try {
+        this.paint(item, !!id && selected.has(id));
+      } finally {
+        tint = null;
+      }
     }
     ctx.filter = 'none';
 

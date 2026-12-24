@@ -962,3 +962,73 @@ export function openIssues(store: Store, say: Say): void {
   }
   render();
 }
+
+/** A saved set of view settings. */
+interface ViewTemplate {
+  name: string;
+  planHidden: string[];
+  view3dHidden: string[];
+  colourFill: string;
+  overrides: [string, string][];
+}
+const TEMPLATES_KEY = 'web-bim-editor.view-templates';
+const readTemplates = (): ViewTemplate[] => {
+  try {
+    return JSON.parse(localStorage.getItem(TEMPLATES_KEY) ?? '[]');
+  } catch {
+    return [];
+  }
+};
+
+/** View templates: save what the views show under a name, and apply it again later. */
+export function openViewTemplates(view: ViewSettings, say: Say): void {
+  const { body, foot } = dialog('View templates', false);
+  body.classList.add('stack');
+  const write = (list: ViewTemplate[]) => {
+    try {
+      localStorage.setItem(TEMPLATES_KEY, JSON.stringify(list));
+    } catch {
+      say('The template could not be saved in this browser.', true);
+    }
+    render();
+  };
+  function render(): void {
+    const list = readTemplates();
+    const table = el('table');
+    table.createTHead().append(el('tr', {}, ...['Name', 'Turns off', ''].map((h) => el('th', { textContent: h, class: 'text' }))));
+    const rows = table.createTBody();
+    list.forEach((t, i) => {
+      const apply = el('button', { textContent: 'Apply' });
+      apply.addEventListener('click', () => {
+        view.planHidden = new Set(t.planHidden);
+        view.view3dHidden = new Set(t.view3dHidden);
+        view.colourFill = t.colourFill as ViewSettings['colourFill'];
+        view.overrides = new Map(t.overrides);
+        view.changed();
+        foot.textContent = `Applied ${t.name}.`;
+        say(`View template ${t.name} applied to the plan and the 3D view.`);
+      });
+      const del = el('button', { textContent: '✕', title: 'Delete this template' });
+      del.addEventListener('click', () => write(list.filter((_, k) => k !== i)));
+      const off = t.planHidden.length + t.view3dHidden.length;
+      rows.append(
+        el('tr', {}, el('td', { class: 'text', textContent: t.name }), el('td', { class: 'text', textContent: `${off} categor${off === 1 ? 'y' : 'ies'}${t.colourFill ? ', colour fill' : ''}${t.overrides.length ? `, ${t.overrides.length} overrides` : ''}` }), el('td', { class: 'row' }, apply, del)),
+      );
+    });
+    const name = el('input', { placeholder: 'Name for the current settings' });
+    name.setAttribute('aria-label', 'Template name');
+    const save = el('button', { textContent: 'Save current as template' });
+    save.addEventListener('click', () => {
+      const wanted = name.value.trim();
+      if (!wanted) return void (foot.textContent = 'Give the template a name first.');
+      const template: ViewTemplate = { name: wanted, planHidden: [...view.planHidden], view3dHidden: [...view.view3dHidden], colourFill: view.colourFill, overrides: [...view.overrides] };
+      write([...list.filter((t) => t.name !== wanted), template]);
+    });
+    body.replaceChildren(
+      el('p', { class: 'note', textContent: 'A template remembers which categories are on, the colour fill and the colour overrides. Templates are kept in this browser, not in the project file.' }),
+      el('div', { class: 'table' }, list.length ? table : el('div', { class: 'empty', textContent: 'No templates saved yet.' })),
+      el('div', { class: 'row' }, name, save),
+    );
+  }
+  render();
+}

@@ -40,6 +40,9 @@ export class ViewSettings {
   view3dHidden = new Set<string>();
   /** Elements hidden with Hide in view, until Unhide all. Not remembered between sessions. */
   hiddenIds = new Set<string>();
+  /** Colours given to single elements in the views, by element id, as '#rrggbb'. Kept for the session. */
+  overrides = new Map<string, string>();
+
   /** The design option the views show, or '' for the first. */
   option = '';
 

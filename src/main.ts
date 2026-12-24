@@ -35,7 +35,7 @@ import {
   wallLength,
   wallType,
 } from './model';
-import { openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
+import { openViewTemplates, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
 import { FAMILIES, LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
 import { readIfc } from './ifc-link';
 import { fillLegend, PLAN_TYPES, ViewSettings } from './visibility';
@@ -684,9 +684,51 @@ $('schedule-csv').addEventListener('click', () => {
 
 // ---- 3D view controls -----------------------------------------------------
 
-$<HTMLSelectElement>('view3d-view').addEventListener('change', (e) =>
-  view3d.setView((e.target as HTMLSelectElement).value as ViewName),
-);
+$<HTMLSelectElement>('view3d-view').addEventListener('change', (e) => {
+  const name = (e.target as HTMLSelectElement).value as ViewName;
+  view3d.setView(name);
+  if (name === 'walk') {
+    $<HTMLCanvasElement>('view3d').focus();
+    status('Walkthrough at eye height: arrow keys or W A S D walk, Q and E turn, drag looks around.');
+  }
+});
+$<HTMLCanvasElement>('view3d').tabIndex = 0;
+$<HTMLCanvasElement>('view3d').addEventListener('keydown', (e) => {
+  if (view3d.viewName !== 'walk') return;
+  const step = e.shiftKey ? 1 : 0.4;
+  const moves: Record<string, [number, number, number]> = {
+    ArrowUp: [step, 0, 0], w: [step, 0, 0], ArrowDown: [-step, 0, 0], s: [-step, 0, 0],
+    a: [0, -step, 0], d: [0, step, 0], ArrowLeft: [0, 0, -0.12], q: [0, 0, -0.12], ArrowRight: [0, 0, 0.12], e: [0, 0, 0.12],
+  };
+  const move = moves[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+  if (!move) return;
+  // These keys are tool shortcuts elsewhere: here they only walk.
+  e.preventDefault();
+  e.stopPropagation();
+  view3d.walk(...move);
+});
+$('open-templates').addEventListener('click', () => openViewTemplates(view, status));
+
+const imageInput = $<HTMLInputElement>('image-file');
+const imageWidth = $<HTMLInputElement>('image-width');
+$('open-image').addEventListener('click', () => imageInput.click());
+imageInput.addEventListener('change', () => {
+  const file = imageInput.files?.[0];
+  imageInput.value = '';
+  if (!file) return;
+  const picture = new Image();
+  picture.onload = () => {
+    plan.setImage(picture, Math.max(0.1, Number(imageWidth.value) / 1000));
+    $<HTMLButtonElement>('clear-rvt').disabled = false;
+    status(`${file.name} is under the plan, ${imageWidth.value} mm wide. Change "Image width" to scale it to a known distance. It is not saved with the project.`);
+  };
+  picture.onerror = () => status(`Could not open ${file.name}: it is not a picture this browser can show. PDF pages are not read; save the page as PNG first.`, true);
+  picture.src = URL.createObjectURL(file);
+});
+imageWidth.addEventListener('change', () => {
+  const metres = Number(imageWidth.value) / 1000;
+  if (metres >= 0.1) plan.setImageWidth(metres);
+});
 $<HTMLSelectElement>('view3d-style').addEventListener('change', (e) =>
   view3d.setStyle((e.target as HTMLSelectElement).value as VisualStyle),
 );
@@ -1126,6 +1168,7 @@ rvtInput.addEventListener('change', async () => {
 });
 
 $('clear-rvt').addEventListener('click', () => {
+  plan.setImage(null);
   view3d.clearReference();
   plan.setUnderlay(null);
   $<HTMLButtonElement>('clear-rvt').disabled = true;
@@ -1954,6 +1997,34 @@ function renderProps(): void {
       );
     }
   }
+  // A colour of its own in the views.
+  if (store.selection) {
+    const ids = store.allSelected.map((s) => s.id);
+    const row = document.createElement('label');
+    row.className = 'field';
+    const colour = document.createElement('input');
+    colour.type = 'color';
+    colour.value = view.overrides.get(ids[0]) ?? '#888888';
+    colour.addEventListener('change', () => {
+      for (const id of ids) view.overrides.set(id, colour.value);
+      view.changed();
+      renderProps();
+    });
+    const clear = document.createElement('button');
+    clear.textContent = 'Clear';
+    clear.title = 'Back to its material colour';
+    clear.disabled = !ids.some((id) => view.overrides.has(id));
+    clear.addEventListener('click', () => {
+      for (const id of ids) view.overrides.delete(id);
+      view.changed();
+      renderProps();
+    });
+    const holder = document.createElement('span');
+    holder.className = 'row';
+    holder.append(colour, clear);
+    row.append('Colour in views', holder);
+    rows.splice(rows.length - 1, 0, row);
+  }
   // Anything can be pinned where it is.
   if (store.selection) {
     const pinned = store.allSelected.every((s) => store.project.pinned?.includes(s.id));
@@ -2257,7 +2328,7 @@ function sectionProps(x: Section): HTMLElement[] {
 function renderViewList(): void {
   const select = $<HTMLSelectElement>('view3d-view');
   const fixed: [string, string][] = [
-    ['3d', '3D'], ['top', 'Top'], ['south', 'South elevation'], ['north', 'North elevation'], ['east', 'East elevation'], ['west', 'West elevation'],
+    ['3d', '3D'], ['walk', 'Walkthrough'], ['top', 'Top'], ['south', 'South elevation'], ['north', 'North elevation'], ['east', 'East elevation'], ['west', 'West elevation'],
   ];
   const sections = store.project.sections.map((s) => [`section:${s.id}`, s.name] as [string, string]);
   const wanted = [...fixed, ...sections];
