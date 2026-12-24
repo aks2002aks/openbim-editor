@@ -281,3 +281,9 @@ h2 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 8px; font-siz
 /* A schedule gathered by a column: a heading over each group, its subtotals under it. */
 .table tr.group td { font-weight: 600; background: var(--panel-2, #eef1f6); border-top: 1px solid var(--line, #d5dae3); }
 .table tr.subtotal td { font-style: italic; border-bottom: 1px solid var(--line, #d5dae3); }
+
+/* A second plan window, floating beside the first. */
+.floating-plan { position: fixed; right: 24px; top: 170px; width: 420px; height: 340px; min-width: 240px; min-height: 180px; resize: both; overflow: hidden; z-index: 40; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 28px rgba(20, 30, 60, 0.22); }
+.floating-plan header { display: flex; align-items: center; gap: 6px; padding: 4px 6px; background: var(--chrome); border-bottom: 1px solid var(--line); cursor: move; font-size: 12px; }
+.floating-plan header strong { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.floating-plan img { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: #fff; }

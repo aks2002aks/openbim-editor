@@ -38,7 +38,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Grids | done | auto-numbered or lettered; plan only |
 | Properties palette | done | per element type |
 | Project browser with search | done | views, schedules, elements by category |
-| Tabbed and tiled views, resizable panels | partial | one plan window and one 3D window; no free tiling |
+| Tabbed and tiled views, resizable panels | done | the plan and the 3D view as tabs or side by side, and a second plan window that floats beside them, moved and sized freely, showing another level or kind of plan and following the model (it is for looking; drawing is done in the main plan) |
 | Quick-access bar, ribbon tabs | done | Architecture, Annotate, Insert, View, Modify |
 | Keyboard shortcuts | done | tool keys, undo/redo, delete, duplicate; the key for each tool can be chosen |
 | Type system (families and types) | done | editable wall, floor, door and window types; your own component families with a family editor: boxes, named parameters, and formulas that set a box's place or size from the parameters and the component's width, depth and height; each placed component can have its own parameter values; families are built from boxes only |
@@ -154,7 +154,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Visual styles | done | shaded, realistic (soft sun shadows, a lit sky, and materials' own roughness, metal and surface pictures), shaded with edges, hidden line, wireframe; and a ray-traced still of the view from the Render button |
 | Section | done | a line in plan gives a cut, flat view of the model, each cut element filled in a shade of its own material; it can be placed on a sheet and annotated with text, dimensions and spot elevations |
 | Callout, drafting view, legend | done | callouts framed on a plan and shown enlarged on a sheet; a legend view of materials, line types and colour fill; drafting views kept under a name, showing only the lines, regions, text and dimensions drawn in them, which show in no other view, and placed on sheets |
-| Reflected ceiling plan, structural plan, area plan | partial | plan kinds (floor, reflected ceiling, structural, services, area) as category presets; a plan can be kept as a named view in the project, listed under Floor Plans, with its level, kind, detail, cut height and what it shows; one plan window shows them in turn |
+| Reflected ceiling plan, structural plan, area plan | done | plan kinds (floor, reflected ceiling, structural, services, area) as category presets; a plan can be kept as a named view in the project, listed under Floor Plans, with its level, kind, detail, cut height and what it shows; a second plan window shows another kind or level beside the first |
 | Camera and walkthrough | done | a walkthrough view at eye height, walked with the keyboard; saved cameras (per browser), a path that glides through them in turn, and that walk saved as a video |
 | Schedules / quantities | done | columns per category with a column chooser, totals, CSV export; sort and filter; rows gathered by any column with a count and subtotals; columns of your own worked out by a formula over the others, kept in the project; a row selects its element; rows follow the phase and design option shown; sizes, names and marks can be typed over in the cells (values that come from a type or are measured are not typed over) |
 | Sheet list, note block | done | sheet list; general notes as a note block on sheets |

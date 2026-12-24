@@ -620,6 +620,89 @@ store.subscribe(() => {
   draftingKnown = new Set(draftingIds().map((s) => s.id));
   if (made.length) store.setViewOf(made, view.draftingView);
 });
+// A second plan window: another level, or another kind of plan, in a panel that floats beside the first and
+// keeps up with the model. It is for looking, not drawing: work is done in the main plan.
+{
+  let panel: HTMLElement | null = null;
+  $('second-plan').addEventListener('click', () => {
+    if (panel) return void panel.remove();
+    const box = document.createElement('section');
+    panel = box;
+    box.className = 'floating-plan';
+    const head = document.createElement('header');
+    const level = document.createElement('select');
+    level.setAttribute('aria-label', 'Level shown in the second window');
+    const kind = document.createElement('select');
+    kind.setAttribute('aria-label', 'Kind of plan shown in the second window');
+    kind.append(...PLAN_TYPES.filter(([id]) => id !== 'drafting').map(([id, text]) => new Option(text, id)));
+    const close = document.createElement('button');
+    close.textContent = '✕';
+    close.title = 'Close the second plan window';
+    const title = document.createElement('strong');
+    title.textContent = 'Second plan';
+    head.append(title, level, kind, close);
+    const picture = document.createElement('img');
+    picture.alt = 'Second plan';
+    box.append(head, picture);
+    document.body.append(box);
+    let queued = 0;
+    const paint = () => {
+      const levels = store.project.levels;
+      const chosen = levels.some((l) => l.id === level.value) ? level.value : (levels.find((l) => l.id !== store.activeLevelId) ?? levels[0]).id;
+      level.replaceChildren(...levels.map((l) => new Option(l.name, l.id)));
+      level.value = chosen;
+      // Drawn as its own kind of plan, whatever the main window shows.
+      const was = { hidden: view.planHidden, drafting: view.draftingView };
+      view.planHidden = new Set(PLAN_TYPES.find(([id]) => id === kind.value)?.[2] ?? []);
+      view.draftingView = '';
+      try {
+        const w = Math.max(200, picture.clientWidth || box.clientWidth - 16);
+        const h = Math.max(150, box.clientHeight - head.offsetHeight - 16);
+        const { url, scale } = plan.renderSheet(w * 2, h * 2, 6, { levelId: chosen });
+        picture.src = url;
+        title.textContent = `Second plan, 1:${scale}`;
+      } finally {
+        view.planHidden = was.hidden;
+        view.draftingView = was.drafting;
+      }
+    };
+    const later = () => {
+      // Not while the box is closed; and once for a burst of changes.
+      if (!box.isConnected || queued) return;
+      queued = window.setTimeout(() => {
+        queued = 0;
+        if (box.isConnected) paint();
+      }, 150);
+    };
+    store.subscribe(later);
+    view.subscribe(later);
+    new ResizeObserver(later).observe(box);
+    level.addEventListener('change', paint);
+    kind.addEventListener('change', paint);
+    close.addEventListener('click', () => {
+      box.remove();
+      panel = null;
+    });
+    // Dragged by its heading.
+    head.addEventListener('pointerdown', (e) => {
+      if (e.target !== head && e.target !== title) return;
+      const [dx, dy] = [e.clientX - box.offsetLeft, e.clientY - box.offsetTop];
+      const move = (m: PointerEvent) => {
+        box.style.left = `${Math.max(0, m.clientX - dx)}px`;
+        box.style.top = `${Math.max(0, m.clientY - dy)}px`;
+        box.style.right = 'auto';
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    });
+    paint();
+    status('A second plan window: choose its level and kind in its heading, drag it by the heading and size it by its corner. It follows the model; drawing is done in the main plan.');
+  });
+}
 // Areas with their own boundary show in Area plans only, from the start.
 view.planHidden.add('areaplan');
 planType.addEventListener('change', () => {
