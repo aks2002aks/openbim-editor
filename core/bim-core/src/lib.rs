@@ -12,6 +12,7 @@ pub mod library;
 pub mod mesh;
 pub mod model;
 pub mod parse;
+pub mod plan;
 pub mod query;
 pub mod schedule;
 

@@ -1,29 +1,12 @@
-/** The 2D plan view: draws the active level and handles the drawing and select tools. */
+/**
+ * The 2D plan view. The Rust core says what is on the level, what is under
+ * the pointer and where things snap; this module paints, and runs the tools:
+ * which click of which tool means what.
+ */
 
-import { FAMILIES, Pattern } from './library';
-import {
-  centred,
-  clampOffset,
-  Component,
-  elementMaterial,
-  Dimension,
-  Railing,
-  Ramp,
-  OPENING_WIDTH,
-  Part,
-  OpeningKind,
-  Point,
-  Project,
-  pointInPolygon,
-  polygonArea,
-  Selection,
-  SlabKind,
-  Stair,
-  stairSteps,
-  Store,
-  Wall,
-  wallLength,
-} from './model';
+import type { Host, PlanItem } from './core';
+import { FAMILIES } from './library';
+import { OPENING_WIDTH, OpeningKind, Part, Point, Selection, SlabKind, Store } from './model';
 
 /** Tools that draw from one point to another. */
 type LineTool = 'wall' | 'stair' | 'grid' | 'dimension' | 'railing' | 'ramp';
@@ -38,51 +21,23 @@ export type Tool =
 const isLine = (tool: Tool): tool is LineTool =>
   tool === 'wall' || tool === 'stair' || tool === 'grid' || tool === 'dimension' || tool === 'railing' || tool === 'ramp';
 const isWallTool = (tool: Tool): tool is WallTool => tool === 'split' || tool === 'trim' || tool === 'align';
-/** Where each kind of two-point element is kept. */
-const LINE_LISTS = {
-  wall: 'walls',
-  stair: 'stairs',
-  grid: 'grids',
-  dimension: 'dimensions',
-  railing: 'railings',
-  ramp: 'ramps',
-} as const;
 const isOpening = (tool: Tool): tool is OpeningKind => tool === 'door' || tool === 'window';
 const isArea = (tool: Tool): tool is AreaTool =>
   tool === 'floor' || tool === 'roof' || tool === 'ceiling' || tool === 'room';
 
-const GRID = 0.1; // metres
+/** How near, in pixels, the pointer must be to a wall end or a handle to catch it. */
 const SNAP_PX = 10;
+/** The pointer's slack, in pixels, when picking thin things. */
+const PICK_PX = 6;
 
-type Ends = { id: string; ax: number; ay: number; bx: number; by: number };
+const css = (name: string): string =>
+  getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 /** An element held by the pointer. The core moves it; this is what the screen needs to know. */
 interface Drag {
   /** Where the pointer went down on screen: a press only becomes a drag once it has moved a little. */
   screen: Point;
   moved: boolean;
-}
-
-const css = (name: string): string =>
-  getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-
-/** The two ends of a dimension's own line: its points moved `offset` to one side. */
-function dimensionLine(d: Dimension): [Point, Point] {
-  const len = Math.hypot(d.bx - d.ax, d.by - d.ay) || 1;
-  const nx = ((d.by - d.ay) / len) * d.offset;
-  const ny = (-(d.bx - d.ax) / len) * d.offset;
-  return [
-    { x: d.ax + nx, y: d.ay + ny },
-    { x: d.bx + nx, y: d.by + ny },
-  ];
-}
-
-/** Distance from a point to a segment. */
-function toSegment(p: Point, ax: number, ay: number, bx: number, by: number): number {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / (dx * dx + dy * dy || 1)));
-  return Math.hypot(p.x - (ax + t * dx), p.y - (ay + t * dy));
 }
 
 export class PlanView {
@@ -98,7 +53,7 @@ export class PlanView {
   private typed = '';
   private pan: Point | null = null;
   /** Where a door or window would go under the cursor. */
-  private ghost: { wall: Wall; offset: number } | null = null;
+  private ghost: Host | null = null;
   /** Corners placed so far of the boundary being drawn. */
   private poly: Point[] = [];
   /** Edges of a reference model, four numbers a segment (x1, y1, x2, y2), or null. */
@@ -156,35 +111,19 @@ export class PlanView {
     this.draw();
   }
 
-  /** The plan extent of everything on the active level, or null when it is empty. */
+  /** The plan extent of the active level and the reference model, or null when both are empty. */
   private bounds(): { minX: number; minY: number; maxX: number; maxY: number } | null {
-    const { project, activeLevelId } = this.store;
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    const add = (x: number, y: number) => {
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-    };
-    for (const s of [...project.slabs, ...project.rooms]) {
-      if (s.levelId === activeLevelId) for (const q of s.points) add(q.x, q.y);
-    }
-    for (const c of [...project.columns, ...project.components, ...project.texts, ...project.tags]) {
-      if (c.levelId === activeLevelId) add(c.x, c.y);
-    }
-    const lines = [project.walls, project.stairs, project.railings, project.ramps, project.dimensions].flat();
-    for (const l of lines) {
-      if (l.levelId !== activeLevelId) continue;
-      add(l.ax, l.ay);
-      add(l.bx, l.by);
-    }
-    for (const g of project.grids) {
-      add(g.ax, g.ay);
-      add(g.bx, g.by);
-    }
+    const b = this.store.bounds() ?? { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
     const u = this.underlay;
-    if (u) for (let i = 0; i < u.length; i += 2) add(u[i], u[i + 1]);
-    return minX === Infinity ? null : { minX, minY, maxX, maxY };
+    if (u) {
+      for (let i = 0; i < u.length; i += 2) {
+        b.minX = Math.min(b.minX, u[i]);
+        b.maxX = Math.max(b.maxX, u[i]);
+        b.minY = Math.min(b.minY, u[i + 1]);
+        b.maxY = Math.max(b.maxY, u[i + 1]);
+      }
+    }
+    return b.minX === Infinity ? null : b;
   }
 
   /** Zoom to everything on the active level, or back to the origin when it is empty. */
@@ -278,10 +217,7 @@ export class PlanView {
   }
 
   private toScreen(x: number, y: number): [number, number] {
-    return [
-      (x - this.cx) * this.scale + this.viewW / 2,
-      (y - this.cy) * this.scale + this.viewH / 2,
-    ];
+    return [(x - this.cx) * this.scale + this.viewW / 2, (y - this.cy) * this.scale + this.viewH / 2];
   }
 
   /** An event's position in the plan, in metres. */
@@ -293,41 +229,9 @@ export class PlanView {
     };
   }
 
-  /** The level's walls as they are drawn: each on the centre of its body, wherever its location line is. */
-  private drawnWalls(): Wall[] {
-    return this.levelWalls().map(centred);
-  }
-
-  private levelWalls(): Wall[] {
-    return this.store.project.walls.filter((w) => w.levelId === this.store.activeLevelId);
-  }
-
-  private onLevel<T extends { levelId: string }>(list: T[]): T[] {
-    return list.filter((x) => x.levelId === this.store.activeLevelId);
-  }
-
-  /** Snap to a wall end if one is near, else to the grid; lock to 45° steps from `from` unless `free`. */
-  private snap(p: Point, free: boolean, from: Point | null = this.start, skip?: Set<string>): Point {
-    const reach = SNAP_PX / this.scale;
-    for (const w of this.levelWalls()) {
-      if (skip?.has(w.id)) continue; // a wall being dragged must not snap to itself
-      for (const [x, y] of [
-        [w.ax, w.ay],
-        [w.bx, w.by],
-      ]) {
-        if (Math.hypot(p.x - x, p.y - y) < reach) return { x, y };
-      }
-    }
-    const round = (v: number) => Math.round(v / GRID) * GRID;
-    if (from && !free) {
-      const dx = p.x - from.x;
-      const dy = p.y - from.y;
-      const step = Math.PI / 4;
-      const angle = Math.round(Math.atan2(dy, dx) / step) * step;
-      const len = round(Math.hypot(dx, dy));
-      return { x: from.x + Math.cos(angle) * len, y: from.y + Math.sin(angle) * len };
-    }
-    return { x: round(p.x), y: round(p.y) };
+  /** Snap as the core says: to a wall end if one is near, else the grid, locked to 45° from `from` unless `free`. */
+  private snap(p: Point, free: boolean, from: Point | null = this.start): Point {
+    return this.store.snap(p, free, from, SNAP_PX / this.scale);
   }
 
   /** Where the line being drawn ends: the cursor, or the typed length along its direction. */
@@ -350,16 +254,19 @@ export class PlanView {
     return this.snap(p, free, this.poly[this.poly.length - 1] ?? null);
   }
 
+  private hit(p: Point, cycle: boolean): Selection {
+    return this.store.hit(p, PICK_PX / this.scale, this.scale, cycle);
+  }
+
   // ---- input ------------------------------------------------------------
 
-  /** Finish the line being drawn at `end`. Walls chain; stairs and grid lines do not. */
+  /** Finish the line being drawn at `end`. Walls and railings chain; the others do not. */
   private place(end: Point): void {
     const s = this.start!;
     const tool = this.tool;
     this.typed = '';
     if (Math.hypot(end.x - s.x, end.y - s.y) < 0.01) return;
-    this.start = tool === 'wall' ? end : null;
-    if (tool === 'railing') this.start = end; // railings chain too
+    this.start = tool === 'wall' || tool === 'railing' ? end : null;
     if (tool === 'wall') this.store.addWall(s.x, s.y, end.x, end.y);
     else if (tool === 'railing') this.store.addRailing(s.x, s.y, end.x, end.y);
     else if (tool === 'ramp') this.store.addRamp(s.x, s.y, end.x, end.y);
@@ -376,6 +283,15 @@ export class PlanView {
     if (points.length < 3 || !isArea(tool)) return;
     if (tool === 'room') this.store.addRoom(points);
     else this.store.addSlab(tool, points);
+  }
+
+  /** Keep receiving this pointer's moves outside the canvas, where the browser allows it. */
+  private capture(e: PointerEvent): void {
+    try {
+      this.canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // The pointer is already gone; moves over the canvas still arrive.
+    }
   }
 
   private down(e: PointerEvent): void {
@@ -396,8 +312,8 @@ export class PlanView {
       if (!this.start) this.start = p;
       else this.place(this.endPoint());
     } else if (isOpening(tool)) {
-      this.ghost = this.host(world, tool);
-      if (this.ghost) this.store.addOpening(this.ghost.wall, tool, this.ghost.offset);
+      this.ghost = this.store.host(world, tool, Math.max(0.4, 24 / this.scale));
+      if (this.ghost) this.store.addOpening(this.ghost.wallId, tool, this.ghost.offset);
     } else if (tool === 'column') {
       const p = this.snap(world, true, null);
       this.store.addColumn(p.x, p.y);
@@ -453,10 +369,16 @@ export class PlanView {
       this.marquee.to = world;
       this.draw();
     }
-    if (this.drag) this.dragTo(world, e);
+    if (this.drag) {
+      // A press becomes a drag once the pointer has moved a little.
+      if (this.drag.moved || Math.hypot(e.clientX - this.drag.screen.x, e.clientY - this.drag.screen.y) >= 4) {
+        this.drag.moved = true;
+        this.store.dragTo(world, e.altKey, SNAP_PX / this.scale);
+      }
+    }
     if (tool === 'select') return this.onCursor(world.x, world.y);
     if (isOpening(tool)) {
-      this.ghost = this.host(world, tool);
+      this.ghost = this.store.host(world, tool, Math.max(0.4, 24 / this.scale));
       this.cursor = world;
     } else if (isLine(tool)) this.cursor = this.snap(world, e.altKey);
     else if (tool === 'column' || tool === 'component') this.cursor = this.snap(world, true, null);
@@ -478,41 +400,8 @@ export class PlanView {
     this.draw();
   }
 
-  // ---- dragging ---------------------------------------------------------
-
-  /** Keep receiving this pointer's moves outside the canvas, where the browser allows it. */
-  private capture(e: PointerEvent): void {
-    try {
-      this.canvas.setPointerCapture(e.pointerId);
-    } catch {
-      // The pointer is already gone; moves over the canvas still arrive.
-    }
-  }
-
-  /** The points an element can be stretched by: a line's ends or a boundary's corners. */
-  private handles(sel: Selection, project = this.store.project): { part: Part; at: Point }[] {
-    if (!sel) return [];
-    if (sel.kind === 'slab' || sel.kind === 'room') {
-      const list: { id: string; points: Point[] }[] = sel.kind === 'slab' ? project.slabs : project.rooms;
-      return (list.find((x) => x.id === sel.id)?.points ?? []).map((at, part) => ({ part, at }));
-    }
-    const line = this.line(sel, project);
-    if (!line) return [];
-    return [
-      { part: 'a', at: { x: line.ax, y: line.ay } },
-      { part: 'b', at: { x: line.bx, y: line.by } },
-    ];
-  }
-
-  /** A wall, stair or grid line by selection. */
-  private line(sel: NonNullable<Selection>, project: Project): Ends | null {
-    const key = (LINE_LISTS as Record<string, (typeof LINE_LISTS)[keyof typeof LINE_LISTS] | undefined>)[sel.kind];
-    return key ? ((project[key] as Ends[]).find((x) => x.id === sel.id) ?? null) : null;
-  }
-
-  /** A press with the select tool: pick what is under it and get ready to drag it. */
+  /** A press with the select tool: pick what is under it and take hold of it. */
   private press(world: Point, e: PointerEvent): void {
-    const reach = SNAP_PX / this.scale;
     if (e.shiftKey) {
       // Shift adds what is under the pointer to the selection, or takes it out.
       const picked = this.hit(world, false);
@@ -522,20 +411,14 @@ export class PlanView {
     const current = this.store.selection;
     const several = this.store.others.length > 0;
     // A handle of what is already selected wins over whatever else is under the pointer.
-    const handle = several
-      ? undefined
-      : this.handles(current).find((h) => Math.hypot(h.at.x - world.x, h.at.y - world.y) < reach);
+    let part: Part | null = current && !several ? this.store.handleAt(current, world, SNAP_PX / this.scale) : null;
     let sel = current;
-    let part: Part = 'body';
     this.cycle = null;
-    if (handle && current) part = handle.part;
-    else {
-      const area =
-        current && (current.kind === 'slab' || current.kind === 'room')
-          ? this.handles(current).map((h) => h.at)
-          : null;
+    if (part === null) {
+      part = 'body';
+      const onArea = !!current && (current.kind === 'slab' || current.kind === 'room') && this.store.contains(current, world);
       const first = this.hit(world, false);
-      if (area && pointInPolygon(world, area) && (!first || first.kind === 'slab' || first.kind === 'room')) {
+      if (onArea && (!first || first.kind === 'slab' || first.kind === 'room')) {
         this.cycle = world; // stay on it for a drag; a plain click moves on to the next area
       } else {
         sel = first;
@@ -553,81 +436,6 @@ export class PlanView {
     this.capture(e);
   }
 
-  /** Move what is being dragged so that the pointer, at `world`, still holds it. */
-  private dragTo(world: Point, e: PointerEvent): void {
-    const drag = this.drag!;
-    if (!drag.moved && Math.hypot(e.clientX - drag.screen.x, e.clientY - drag.screen.y) < 4) return;
-    drag.moved = true;
-    this.store.dragTo(world, e.altKey, SNAP_PX / this.scale);
-  }
-
-  /** Every element that can be picked on the active level, grid lines included. */
-  private everything(): NonNullable<Selection>[] {
-    const p = this.store.project;
-    const here = <T extends { id: string; levelId: string }>(kind: NonNullable<Selection>['kind'], list: T[]) =>
-      this.onLevel(list).map((x) => ({ kind, id: x.id }));
-    const walls = new Set(this.levelWalls().map((w) => w.id));
-    return [
-      ...here('wall', p.walls),
-      ...p.openings.filter((o) => walls.has(o.wallId)).map((o) => ({ kind: 'opening' as const, id: o.id })),
-      ...here('slab', p.slabs),
-      ...here('column', p.columns),
-      ...here('component', p.components),
-      ...here('stair', p.stairs),
-      ...here('room', p.rooms),
-      ...here('railing', p.railings),
-      ...here('ramp', p.ramps),
-      ...here('dimension', p.dimensions),
-      ...here('text', p.texts),
-      ...here('tag', p.tags),
-      ...p.grids.map((g) => ({ kind: 'grid' as const, id: g.id })),
-    ];
-  }
-
-  // ---- wall tools: split, trim, align -----------------------------------
-
-  /** The wall under a point, if any. */
-  private wallAt(p: Point): Wall | null {
-    let best: Wall | null = null;
-    let bestDist = Infinity;
-    for (const w of this.drawnWalls()) {
-      const d = toSegment(p, w.ax, w.ay, w.bx, w.by);
-      if (d < Math.max(w.thickness / 2, 8 / this.scale) && d < bestDist) {
-        best = w;
-        bestDist = d;
-      }
-    }
-    return best;
-  }
-
-  private wallTool(tool: WallTool, world: Point): void {
-    const wall = this.wallAt(world);
-    if (!wall) return this.onMessage('Click on a wall.', true);
-    if (tool === 'split') {
-      const length = wallLength(wall) || 1;
-      const along = ((world.x - wall.ax) * (wall.bx - wall.ax) + (world.y - wall.ay) * (wall.by - wall.ay)) / length;
-      if (this.store.splitWall(wall.id, Math.round(along / 0.05) * 0.05)) this.onMessage('Wall split in two.');
-      else this.onMessage('That is too close to the end of the wall to split it.', true);
-      return;
-    }
-    if (!this.first) {
-      this.first = { wallId: wall.id, at: world };
-      return this.onMessage(tool === 'trim' ? 'Now click the wall it should meet.' : 'Now click the wall to bring into line with it.');
-    }
-    const first = this.first;
-    this.first = null;
-    if (first.wallId === wall.id) return;
-    try {
-      if (tool === 'align') this.store.alignWalls(first.wallId, wall.id);
-      else this.store.trimWalls(first.wallId, first.at, wall.id, world);
-      this.onMessage(tool === 'align' ? 'Wall aligned.' : 'Walls trimmed to a corner.');
-    } catch (err) {
-      // The core says why: the walls are not parallel, or never meet.
-      this.onMessage((err as Error).message, true);
-      this.draw();
-    }
-  }
-
   private up(): void {
     this.pan = null;
     const drag = this.drag;
@@ -636,131 +444,47 @@ export class PlanView {
     this.marquee = null;
     if (box) {
       // Everything whose middle is inside the box, if it was dragged out to any size.
-      const minX = Math.min(box.from.x, box.to.x), maxX = Math.max(box.from.x, box.to.x);
-      const minY = Math.min(box.from.y, box.to.y), maxY = Math.max(box.from.y, box.to.y);
-      if ((maxX - minX) * this.scale > 4 || (maxY - minY) * this.scale > 4) {
-        const inside = this.everything().filter((sel) => {
-          const at = this.store.anchor(sel);
-          return at && at.x >= minX && at.x <= maxX && at.y >= minY && at.y <= maxY;
-        });
+      const min = { x: Math.min(box.from.x, box.to.x), y: Math.min(box.from.y, box.to.y) };
+      const max = { x: Math.max(box.from.x, box.to.x), y: Math.max(box.from.y, box.to.y) };
+      if ((max.x - min.x) * this.scale > 4 || (max.y - min.y) * this.scale > 4) {
+        const inside = this.store.inside(min, max);
         this.store.selectMany(inside);
         if (inside.length > 1) this.onMessage(`${inside.length} elements selected. Drag one to move them all.`);
       }
       this.draw();
     }
     if (drag) this.store.dragEnd();
-    else if (this.cycle) this.store.select(this.hit(this.cycle));
+    if (!drag?.moved && this.cycle) this.store.select(this.hit(this.cycle, true));
     this.cycle = null;
   }
 
-  /** The wall a door or window dropped at `p` would sit in, and where along it. */
-  private host(p: Point, kind: OpeningKind): { wall: Wall; offset: number } | null {
-    let best: { wall: Wall; offset: number } | null = null;
-    let bestDist = Math.max(0.4, 24 / this.scale);
-    for (const wall of this.drawnWalls()) {
-      const length = wallLength(wall);
-      if (length < 0.05) continue;
-      const ux = (wall.bx - wall.ax) / length;
-      const uy = (wall.by - wall.ay) / length;
-      const t = Math.max(0, Math.min(length, (p.x - wall.ax) * ux + (p.y - wall.ay) * uy));
-      const dist = Math.hypot(p.x - (wall.ax + ux * t), p.y - (wall.ay + uy * t));
-      if (dist < bestDist) {
-        bestDist = dist;
-        const snapped = Math.round(t / 0.05) * 0.05;
-        best = { wall, offset: clampOffset(wall, snapped, OPENING_WIDTH[kind]) };
-      }
+  /** Split, trim and align: tools that work on walls already drawn. */
+  private wallTool(tool: WallTool, world: Point): void {
+    const wallId = this.store.wallAt(world, 8 / this.scale);
+    if (!wallId) return this.onMessage('Click on a wall.', true);
+    if (tool === 'split') {
+      if (this.store.splitWallAt(wallId, world)) this.onMessage('Wall split in two.');
+      else this.onMessage('That is too close to the end of the wall to split it.', true);
+      return;
     }
-    return best;
+    if (!this.first) {
+      this.first = { wallId, at: world };
+      return this.onMessage(tool === 'trim' ? 'Now click the wall it should meet.' : 'Now click the wall to bring into line with it.');
+    }
+    const first = this.first;
+    this.first = null;
+    if (first.wallId === wallId) return;
+    try {
+      if (tool === 'align') this.store.alignWalls(first.wallId, wallId);
+      else this.store.trimWalls(first.wallId, first.at, wallId, world);
+      this.onMessage(tool === 'align' ? 'Wall aligned.' : 'Walls trimmed to a corner.');
+    } catch (err) {
+      // The core says why: the walls are not parallel, or never meet.
+      this.onMessage((err as Error).message, true);
+    }
   }
 
-  /** What a click at `p` selects: small things first, then lines, then areas. */
-  private hit(p: Point, cycle = true): Selection {
-    const { project } = this.store;
-    const near = 6 / this.scale;
-    const walls = new Map(this.drawnWalls().map((w) => [w.id, w]));
-
-    // Annotations sit on top of the model, so they are picked first.
-    for (const tag of this.onLevel(project.tags)) {
-      const label = this.store.label(tag.target);
-      if (!label) continue;
-      const { w, h } = this.tagSize(label);
-      if (Math.abs(p.x - tag.x) <= w / 2 / this.scale && Math.abs(p.y - tag.y) <= h / 2 / this.scale) {
-        return { kind: 'tag', id: tag.id };
-      }
-    }
-    for (const t of this.onLevel(project.texts)) {
-      const width = Math.max(t.text.length * t.size * 0.6, t.size);
-      if (p.x >= t.x - near && p.x <= t.x + width + near && p.y <= t.y + near && p.y >= t.y - t.size - near) {
-        return { kind: 'text', id: t.id };
-      }
-    }
-    for (const d of this.onLevel(project.dimensions)) {
-      const [a, b] = dimensionLine(d);
-      if (toSegment(p, a.x, a.y, b.x, b.y) <= near * 1.5) return { kind: 'dimension', id: d.id };
-    }
-
-    for (const o of project.openings) {
-      const wall = walls.get(o.wallId);
-      if (!wall) continue;
-      const length = wallLength(wall) || 1;
-      const ux = (wall.bx - wall.ax) / length;
-      const uy = (wall.by - wall.ay) / length;
-      const along = (p.x - wall.ax) * ux + (p.y - wall.ay) * uy;
-      const across = Math.abs(-(p.x - wall.ax) * uy + (p.y - wall.ay) * ux);
-      if (Math.abs(along - o.offset) <= o.width / 2 && across <= Math.max(wall.thickness / 2, near)) {
-        return { kind: 'opening', id: o.id };
-      }
-    }
-    for (const c of this.onLevel(project.components)) {
-      // The point in the component's own frame, undoing its rotation.
-      const turn = (-c.rotation * Math.PI) / 180;
-      const lx = (p.x - c.x) * Math.cos(turn) - (p.y - c.y) * Math.sin(turn);
-      const ly = (p.x - c.x) * Math.sin(turn) + (p.y - c.y) * Math.cos(turn);
-      if (Math.abs(lx) <= Math.max(c.width / 2, near) && Math.abs(ly) <= Math.max(c.depth / 2, near)) {
-        return { kind: 'component', id: c.id };
-      }
-    }
-    for (const c of this.onLevel(project.columns)) {
-      if (Math.abs(p.x - c.x) <= Math.max(c.width / 2, near) && Math.abs(p.y - c.y) <= Math.max(c.depth / 2, near)) {
-        return { kind: 'column', id: c.id };
-      }
-    }
-    let best: Selection = null;
-    let bestDist = Infinity;
-    for (const w of walls.values()) {
-      const d = toSegment(p, w.ax, w.ay, w.bx, w.by);
-      if (d < Math.max(w.thickness / 2, near) && d < bestDist) {
-        best = { kind: 'wall', id: w.id };
-        bestDist = d;
-      }
-    }
-    if (best) return best;
-    for (const t of this.onLevel(project.stairs)) {
-      if (toSegment(p, t.ax, t.ay, t.bx, t.by) <= Math.max(t.width / 2, near)) return { kind: 'stair', id: t.id };
-    }
-    for (const r of this.onLevel(project.railings)) {
-      if (toSegment(p, r.ax, r.ay, r.bx, r.by) <= near) return { kind: 'railing', id: r.id };
-    }
-    for (const r of this.onLevel(project.ramps)) {
-      if (toSegment(p, r.ax, r.ay, r.bx, r.by) <= Math.max(r.width / 2, near)) return { kind: 'ramp', id: r.id };
-    }
-    for (const g of project.grids) {
-      if (toSegment(p, g.ax, g.ay, g.bx, g.by) <= near) return { kind: 'grid', id: g.id };
-    }
-    // Areas overlap (a room over a floor under a ceiling): each click picks the next one.
-    const under: NonNullable<Selection>[] = [
-      ...this.onLevel(project.rooms)
-        .filter((r) => pointInPolygon(p, r.points))
-        .map((r) => ({ kind: 'room' as const, id: r.id })),
-      ...this.onLevel(project.slabs)
-        .filter((s) => pointInPolygon(p, s.points))
-        .map((s) => ({ kind: 'slab' as const, id: s.id })),
-    ];
-    const current = cycle ? under.findIndex((s) => s.id === this.store.selection?.id) : -1;
-    return under[(current + 1) % under.length] ?? null;
-  }
-
-  // ---- drawing ----------------------------------------------------------
+  // ---- painting ---------------------------------------------------------
 
   draw(): void {
     const ctx = this.ctx;
@@ -793,51 +517,10 @@ export class PlanView {
       ctx.stroke();
     }
 
-    const { project } = this.store;
-    const level = this.store.activeLevel;
     // Nothing is shown as selected on a sheet.
     const selected = new Set(this.paper ? [] : this.store.allSelected.map((x) => x.id));
     if (this.first) selected.add(this.first.wallId);
-    const slabs = this.onLevel(project.slabs);
-    const rooms = this.onLevel(project.rooms);
-    for (const s of slabs) if (s.kind === 'floor') this.area(s.points, 'floor', selected.has(s.id), true);
-    for (const r of rooms) this.area(r.points, 'room', selected.has(r.id), true);
-
-    const below = project.levels
-      .filter((l) => l.elevation < level.elevation)
-      .sort((a, b) => b.elevation - a.elevation)[0];
-    if (below) {
-      for (const wall of project.walls) {
-        if (wall.levelId === below.id) this.wall(centred(wall), css('--wall-below'), false);
-      }
-    }
-    const walls = new Map(this.drawnWalls().map((x) => [x.id, x]));
-    for (const wall of walls.values()) {
-      this.wall(wall, css(selected.has(wall.id) ? '--accent' : '--wall'), true);
-    }
-    for (const o of project.openings) {
-      const wall = walls.get(o.wallId);
-      if (wall) this.opening(wall, o.kind, o.offset, o.width, selected.has(o.id), false);
-    }
-    for (const t of this.onLevel(project.stairs)) this.stair(t, level.height, selected.has(t.id));
-    for (const r of this.onLevel(project.ramps)) this.ramp(r, selected.has(r.id));
-    for (const r of this.onLevel(project.railings)) this.railing(r, selected.has(r.id));
-    for (const c of this.onLevel(project.components)) this.component(c, selected.has(c.id));
-    for (const c of this.onLevel(project.columns)) this.column(c.x, c.y, c.width, c.depth, selected.has(c.id));
-    for (const s of slabs) if (s.kind !== 'floor') this.area(s.points, s.kind, selected.has(s.id), true);
-    for (const r of rooms) this.roomLabel(r.name, r.points);
-    for (const g of project.grids) this.gridLine(g.ax, g.ay, g.bx, g.by, g.label, selected.has(g.id));
-    for (const d of this.onLevel(project.dimensions)) this.dimension(d, selected.has(d.id));
-    for (const t of this.onLevel(project.texts)) {
-      ctx.font = `${Math.max(6, t.size * this.scale)}px system-ui, sans-serif`;
-      ctx.fillStyle = css(selected.has(t.id) ? '--accent' : '--annotation');
-      ctx.fillText(t.text, ...this.toScreen(t.x, t.y));
-    }
-    for (const tag of this.onLevel(project.tags)) {
-      const label = this.store.label(tag.target);
-      const anchor = this.store.anchor(tag.target);
-      if (label && anchor) this.tag(label, tag.x, tag.y, anchor, selected.has(tag.id));
-    }
+    for (const item of this.store.plan()) this.paint(item, 'id' in item && selected.has(item.id));
 
     if (this.paper) return;
     if (this.marquee) {
@@ -858,13 +541,51 @@ export class PlanView {
       ctx.fillStyle = css('--plan-bg');
       ctx.strokeStyle = css('--accent');
       ctx.lineWidth = 1.5;
-      for (const { at } of this.handles(this.store.selection)) {
+      for (const at of this.store.handles(this.store.selection)) {
         const [x, y] = this.toScreen(at.x, at.y);
         ctx.fillRect(x - 4, y - 4, 8, 8);
         ctx.strokeRect(x - 4, y - 4, 8, 8);
       }
     }
     this.preview();
+  }
+
+  /** Paint one thing from the core's list. */
+  private paint(item: PlanItem, lit: boolean): void {
+    const { ctx } = this;
+    switch (item.t) {
+      case 'area':
+        return this.area(item.points, item.kind, lit, true);
+      case 'wallBelow':
+        return this.wall(item, css('--wall-below'), null);
+      case 'wall':
+        return this.wall(item, css(lit ? '--accent' : '--wall'), item.pattern);
+      case 'opening':
+        return this.opening(item, lit, false);
+      case 'stair':
+        return this.stair(item, lit);
+      case 'ramp':
+        return this.ramp(item, lit);
+      case 'railing':
+        return this.railing(item, lit);
+      case 'component':
+        return this.component(item, lit);
+      case 'column':
+        return this.column(item.x, item.y, item.width, item.depth, lit);
+      case 'roomLabel':
+        return this.roomLabel(item.name, item.area, item.x, item.y);
+      case 'grid':
+        return this.gridLine(item, lit);
+      case 'dimension':
+        return this.dimension(item, lit);
+      case 'text':
+        ctx.font = `${Math.max(6, item.size * this.scale)}px system-ui, sans-serif`;
+        ctx.fillStyle = css(lit ? '--accent' : '--annotation');
+        ctx.fillText(item.text, ...this.toScreen(item.x, item.y));
+        return;
+      case 'tag':
+        return this.tag(item, lit);
+    }
   }
 
   private grid(w: number, h: number): void {
@@ -891,7 +612,7 @@ export class PlanView {
   }
 
   /** A cut pattern as a canvas fill, in a colour. Null for patterns drawn solid or empty. */
-  private pattern(kind: Pattern, colour: string): CanvasPattern | null {
+  private pattern(kind: string, colour: string): CanvasPattern | null {
     const key = `${kind}:${colour}`;
     if (this.patterns.has(key)) return this.patterns.get(key)!;
     let made: CanvasPattern | null = null;
@@ -938,13 +659,16 @@ export class PlanView {
     return made;
   }
 
-  /** A wall in plan. With `hatched`, a wall wide enough on screen shows its material's cut pattern. */
-  private wall(wall: Wall, colour: string, hatched: boolean): void {
+  /** A wall in plan. With a `pattern`, a wall wide enough on screen shows its material's cut pattern. */
+  private wall(
+    wall: { ax: number; ay: number; bx: number; by: number; thickness: number },
+    colour: string,
+    pattern: string | null,
+  ): void {
     const { ctx } = this;
     const [ax, ay] = this.toScreen(wall.ax, wall.ay);
     const [bx, by] = this.toScreen(wall.bx, wall.by);
     const width = Math.max(2, wall.thickness * this.scale);
-    const cut = hatched ? (elementMaterial(this.store.project, 'wall', wall)?.cutPattern ?? 'solid') : 'solid';
     const stroke = (style: string | CanvasPattern, w: number) => {
       ctx.strokeStyle = style;
       ctx.lineWidth = w;
@@ -955,10 +679,10 @@ export class PlanView {
       ctx.stroke();
     };
     stroke(colour, width);
-    if (cut === 'solid' || width < 7) return;
+    if (!pattern || pattern === 'solid' || width < 7) return;
     // An outline, cleared inside, then the pattern over the clearing.
     stroke(css('--plan-bg'), width - 2.5);
-    const fill = this.pattern(cut, colour);
+    const fill = this.pattern(pattern, colour);
     if (fill) stroke(fill, width - 2.5);
   }
 
@@ -984,18 +708,16 @@ export class PlanView {
     ctx.setLineDash([]);
   }
 
-  /** A room's name and area at the middle of its boundary. */
-  private roomLabel(name: string, points: Point[]): void {
+  /** A room's name and area at its middle. */
+  private roomLabel(name: string, area: number, mx: number, my: number): void {
     const { ctx } = this;
-    const cx = points.reduce((sum, p) => sum + p.x, 0) / points.length;
-    const cy = points.reduce((sum, p) => sum + p.y, 0) / points.length;
-    const [x, y] = this.toScreen(cx, cy);
+    const [x, y] = this.toScreen(mx, my);
     ctx.textAlign = 'center';
     ctx.fillStyle = css('--text');
     ctx.font = '600 12px system-ui, sans-serif';
     ctx.fillText(name, x, y - 2);
     ctx.font = '11px system-ui, sans-serif';
-    ctx.fillText(`${polygonArea(points).toFixed(1)} m²`, x, y + 12);
+    ctx.fillText(`${area.toFixed(1)} m²`, x, y + 12);
     ctx.textAlign = 'left';
   }
 
@@ -1009,7 +731,7 @@ export class PlanView {
   }
 
   /** A component: its outline in plan, its back edge drawn heavy to show which way it faces. */
-  private component(c: Component, lit: boolean): void {
+  private component(c: { x: number; y: number; rotation: number; width: number; depth: number; label: string }, lit: boolean): void {
     const { ctx } = this;
     const [x, y] = this.toScreen(c.x, c.y);
     const w = c.width * this.scale;
@@ -1028,24 +750,23 @@ export class PlanView {
     ctx.moveTo(-w / 2, -d / 2 + 1.5);
     ctx.lineTo(w / 2, -d / 2 + 1.5);
     ctx.stroke();
-    if (w > 46 && c.id) {
+    if (w > 46 && c.label) {
       ctx.fillStyle = css(lit ? '--accent' : '--muted');
       ctx.font = '10px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(FAMILIES.find((f) => f.id === c.family)?.name.split(',')[0] ?? '', 0, 4);
+      ctx.fillText(c.label, 0, 4);
       ctx.textAlign = 'left';
     }
     ctx.restore();
   }
 
   /** A stair: its outline, a line per tread, and an arrow pointing up the flight. */
-  private stair(stair: Stair, rise: number, lit: boolean): void {
+  private stair(s: { ax: number; ay: number; bx: number; by: number; width: number; treads: number }, lit: boolean): void {
     const { ctx } = this;
-    const [ax, ay] = this.toScreen(stair.ax, stair.ay);
-    const [bx, by] = this.toScreen(stair.bx, stair.by);
+    const [ax, ay] = this.toScreen(s.ax, s.ay);
+    const [bx, by] = this.toScreen(s.bx, s.by);
     const length = Math.hypot(bx - ax, by - ay);
-    const half = (stair.width * this.scale) / 2;
-    const { count } = stairSteps(stair, rise);
+    const half = (s.width * this.scale) / 2;
     ctx.save();
     ctx.translate(ax, ay);
     ctx.rotate(Math.atan2(by - ay, bx - ax));
@@ -1056,8 +777,8 @@ export class PlanView {
     ctx.lineCap = 'butt';
     ctx.beginPath();
     ctx.rect(0, -half, length, half * 2);
-    for (let i = 1; i < count; i++) {
-      const x = (length * i) / count;
+    for (let i = 1; i < s.treads; i++) {
+      const x = (length * i) / s.treads;
       ctx.moveTo(x, -half);
       ctx.lineTo(x, half);
     }
@@ -1072,7 +793,7 @@ export class PlanView {
   }
 
   /** A railing: two thin lines close together. */
-  private railing(r: Railing, lit: boolean): void {
+  private railing(r: { ax: number; ay: number; bx: number; by: number }, lit: boolean): void {
     const { ctx } = this;
     const [ax, ay] = this.toScreen(r.ax, r.ay);
     const [bx, by] = this.toScreen(r.bx, r.by);
@@ -1091,7 +812,7 @@ export class PlanView {
   }
 
   /** A ramp: its outline with an arrow pointing up the slope. */
-  private ramp(r: Ramp, lit: boolean): void {
+  private ramp(r: { ax: number; ay: number; bx: number; by: number; width: number }, lit: boolean): void {
     const { ctx } = this;
     const [ax, ay] = this.toScreen(r.ax, r.ay);
     const [bx, by] = this.toScreen(r.bx, r.by);
@@ -1120,10 +841,10 @@ export class PlanView {
   }
 
   /** A grid line: dash-dot, with its label in a bubble at the end. */
-  private gridLine(ax: number, ay: number, bx: number, by: number, label: string, lit: boolean): void {
+  private gridLine(g: { ax: number; ay: number; bx: number; by: number; label: string }, lit: boolean): void {
     const { ctx } = this;
-    const [x1, y1] = this.toScreen(ax, ay);
-    const [x2, y2] = this.toScreen(bx, by);
+    const [x1, y1] = this.toScreen(g.ax, g.ay);
+    const [x2, y2] = this.toScreen(g.bx, g.by);
     const colour = css(lit ? '--accent' : '--gridline');
     ctx.strokeStyle = colour;
     ctx.lineWidth = lit ? 1.75 : 1;
@@ -1147,19 +868,21 @@ export class PlanView {
     ctx.font = '600 11px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, bubbleX, bubbleY + 0.5);
+    ctx.fillText(g.label, bubbleX, bubbleY + 0.5);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
   }
 
   /** A dimension: witness lines out from the two points, a ticked line between them, the length above it. */
-  private dimension(d: Dimension, lit: boolean): void {
+  private dimension(
+    d: { ax: number; ay: number; bx: number; by: number; px: number; py: number; qx: number; qy: number; millimetres: number },
+    lit: boolean,
+  ): void {
     const { ctx } = this;
-    const [p, q] = dimensionLine(d);
     const [ax, ay] = this.toScreen(d.ax, d.ay);
     const [bx, by] = this.toScreen(d.bx, d.by);
-    const [px, py] = this.toScreen(p.x, p.y);
-    const [qx, qy] = this.toScreen(q.x, q.y);
+    const [px, py] = this.toScreen(d.px, d.py);
+    const [qx, qy] = this.toScreen(d.qx, d.qy);
     const colour = css(lit ? '--accent' : '--annotation');
     ctx.strokeStyle = colour;
     ctx.fillStyle = colour;
@@ -1191,23 +914,18 @@ export class PlanView {
     ctx.rotate(angle);
     ctx.font = '11px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(String(Math.round(Math.hypot(d.bx - d.ax, d.by - d.ay) * 1000)), 0, -4);
+    ctx.fillText(String(d.millimetres), 0, -4);
     ctx.restore();
     ctx.textAlign = 'left';
   }
 
-  /** A tag's box on screen, in pixels. */
-  private tagSize(label: string): { w: number; h: number } {
-    this.ctx.font = '11px system-ui, sans-serif';
-    return { w: this.ctx.measureText(label).width + 12, h: 18 };
-  }
-
-  /** A tag: a boxed name with a leader to the element it names. */
-  private tag(label: string, x: number, y: number, anchor: Point, lit: boolean): void {
+  /** A tag: a boxed name with a leader to the element it names. Sized by the rule the core picks it by. */
+  private tag(tag: { x: number; y: number; label: string; tx: number; ty: number }, lit: boolean): void {
     const { ctx } = this;
-    const { w, h } = this.tagSize(label);
-    const [sx, sy] = this.toScreen(x, y);
-    const [tx, ty] = this.toScreen(anchor.x, anchor.y);
+    const w = tag.label.length * 6.2 + 12;
+    const h = 18;
+    const [sx, sy] = this.toScreen(tag.x, tag.y);
+    const [tx, ty] = this.toScreen(tag.tx, tag.ty);
     const colour = css(lit ? '--accent' : '--annotation');
     ctx.strokeStyle = colour;
     ctx.lineWidth = lit ? 1.5 : 1;
@@ -1225,26 +943,27 @@ export class PlanView {
     ctx.fillRect(sx - w / 2, sy - h / 2, w, h);
     ctx.strokeRect(sx - w / 2, sy - h / 2, w, h);
     ctx.fillStyle = colour;
+    ctx.font = '11px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, sx, sy + 0.5);
+    ctx.fillText(tag.label, sx, sy + 0.5);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
   }
 
-  /** A door (leaf and swing) or a window (glass lines) in its wall, drawn in the wall's frame. */
-  private opening(wall: Wall, kind: OpeningKind, offset: number, width: number, lit: boolean, ghost: boolean): void {
+  /** A door (leaf and swing) or a window (glass lines), drawn in its wall's frame. */
+  private opening(
+    o: { kind: OpeningKind; x: number; y: number; angle: number; width: number; thickness: number },
+    lit: boolean,
+    ghost: boolean,
+  ): void {
     const { ctx } = this;
-    const length = wallLength(wall) || 1;
-    const [cx, cy] = this.toScreen(
-      wall.ax + ((wall.bx - wall.ax) / length) * offset,
-      wall.ay + ((wall.by - wall.ay) / length) * offset,
-    );
-    const w = width * this.scale;
-    const t = Math.max(2, wall.thickness * this.scale);
+    const [cx, cy] = this.toScreen(o.x, o.y);
+    const w = o.width * this.scale;
+    const t = Math.max(2, o.thickness * this.scale);
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.rotate(Math.atan2(wall.by - wall.ay, wall.bx - wall.ax));
+    ctx.rotate(o.angle);
     ctx.globalAlpha = ghost ? 0.75 : 1;
     ctx.fillStyle = css('--plan-bg');
     ctx.fillRect(-w / 2, -t / 2 - 1, w, t + 2);
@@ -1257,7 +976,7 @@ export class PlanView {
     ctx.lineTo(-w / 2, t / 2);
     ctx.moveTo(w / 2, -t / 2);
     ctx.lineTo(w / 2, t / 2);
-    if (kind === 'door') {
+    if (o.kind === 'door') {
       // Leaf open at 90° from the hinge, and its swing.
       ctx.moveTo(-w / 2, t / 2);
       ctx.lineTo(-w / 2, t / 2 + w);
@@ -1279,16 +998,14 @@ export class PlanView {
     const tool = this.tool;
     if (tool === 'select') return;
     if (isOpening(tool)) {
-      if (this.ghost) {
-        this.opening(this.ghost.wall, tool, this.ghost.offset, OPENING_WIDTH[tool], true, true);
-      }
+      if (this.ghost) this.opening({ ...this.ghost, kind: tool, width: OPENING_WIDTH[tool] }, true, true);
       return;
     }
     if (tool === 'column') return this.column(this.cursor.x, this.cursor.y, 0.3, 0.3, true);
     if (tool === 'text' || tool === 'tag' || tool === 'paint' || isWallTool(tool)) return;
     if (tool === 'component') {
       const f = FAMILIES.find((x) => x.id === this.store.family) ?? FAMILIES[0];
-      return this.component({ ...f, id: '', levelId: '', family: f.id, x: this.cursor.x, y: this.cursor.y, rotation: 0 }, true);
+      return this.component({ x: this.cursor.x, y: this.cursor.y, rotation: 0, width: f.width, depth: f.depth, label: '' }, true);
     }
     if (isArea(tool) && this.areaShape === 'rect' && this.poly.length === 1) {
       const a = this.poly[0];

@@ -31,8 +31,16 @@ export class Editor {
      */
     anchor(kind_word: string, id: string): Float64Array | undefined;
     array(selection: string, count: number, dx: number, dy: number): void;
+    /**
+     * The extent of a level's elements as `[minX, minY, maxX, maxY]`.
+     */
+    bounds(level: string): Float64Array | undefined;
     canRedo(): boolean;
     canUndo(): boolean;
+    /**
+     * Whether a point is inside a floor, roof, ceiling or room.
+     */
+    contains(kind_word: string, id: string, x: number, y: number): boolean;
     /**
      * Returns how many elements were copied.
      */
@@ -55,7 +63,29 @@ export class Editor {
      */
     duplicate(selection: string, dx: number, dy: number): string;
     flipWall(id: string): void;
+    /**
+     * Which handle of an element is within `reach` of a point: "a", "b" or a corner's index.
+     */
+    handleAt(kind_word: string, id: string, x: number, y: number, reach: number): string | undefined;
+    /**
+     * An element's handles as `[x, y, x, y, …]`: a line's two ends, or a boundary's corners in order.
+     */
+    handles(kind_word: string, id: string): Float64Array;
     has(kind_word: string, id: string): boolean;
+    /**
+     * What a click at (x, y) picks, as JSON `{ kind, id }`. `near` is the
+     * pointer's slack in metres, `scale` the pixels to a metre. With `cycle`,
+     * a click on the `current` area picks the next one under it.
+     */
+    hit(level: string, x: number, y: number, near: number, scale: number, current: string | null | undefined, cycle: boolean): string | undefined;
+    /**
+     * Where a door or window of `width` dropped at (x, y) would sit, as JSON.
+     */
+    host(level: string, x: number, y: number, width: number, reach: number): string | undefined;
+    /**
+     * Everything on a level whose middle is inside a box, as a selection.
+     */
+    inside(level: string, min_x: number, min_y: number, max_x: number, max_y: number): string;
     /**
      * The project as JSON, as the editor saves it.
      */
@@ -93,6 +123,10 @@ export class Editor {
      */
     paste(level: string): string;
     /**
+     * Everything to paint for a level, in order, as JSON.
+     */
+    plan(level: string): string;
+    /**
      * Replace an element with the one in `json`; its id stays.
      */
     put(kind_word: string, id: string, json: string): void;
@@ -118,12 +152,20 @@ export class Editor {
      */
     splitWall(id: string, distance: number): string | undefined;
     /**
+     * Cut a wall in two at the point on it nearest (x, y). Returns the new half's id.
+     */
+    splitWallAt(id: string, x: number, y: number): string | undefined;
+    /**
      * `how` is "rotate", "mirror-x" or "mirror-y".
      */
     transform(selection: string, how: string): void;
     trimWalls(first: string, fx: number, fy: number, second: string, sx: number, sy: number): void;
     typeUses(id: string): number;
     undo(): boolean;
+    /**
+     * The id of the wall under a point.
+     */
+    wallAt(level: string, x: number, y: number, reach: number): string | undefined;
 }
 
 /**
@@ -228,8 +270,10 @@ export interface InitOutput {
     readonly editor_alignWalls: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_anchor: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_array: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+    readonly editor_bounds: (a: number, b: number, c: number, d: number) => void;
     readonly editor_canRedo: (a: number) => number;
     readonly editor_canUndo: (a: number) => number;
+    readonly editor_contains: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
     readonly editor_copy: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_delete: (a: number, b: number, c: number, d: number) => void;
     readonly editor_deleteMaterial: (a: number, b: number, c: number, d: number) => void;
@@ -239,7 +283,12 @@ export interface InitOutput {
     readonly editor_dragTo: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly editor_duplicate: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_flipWall: (a: number, b: number, c: number) => void;
+    readonly editor_handleAt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
+    readonly editor_handles: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_has: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly editor_hit: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => void;
+    readonly editor_host: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly editor_inside: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_json: (a: number, b: number) => void;
     readonly editor_label: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_load: (a: number, b: number, c: number, d: number) => void;
@@ -249,6 +298,7 @@ export interface InitOutput {
     readonly editor_offset: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly editor_paint: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_paste: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_plan: (a: number, b: number, c: number, d: number) => void;
     readonly editor_put: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_putLevel: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_putMaterial: (a: number, b: number, c: number, d: number) => void;
@@ -259,10 +309,12 @@ export interface InitOutput {
     readonly editor_setName: (a: number, b: number, c: number) => void;
     readonly editor_snap: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => void;
     readonly editor_splitWall: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly editor_splitWallAt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_transform: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_trimWalls: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
     readonly editor_typeUses: (a: number, b: number, c: number) => number;
     readonly editor_undo: (a: number) => number;
+    readonly editor_wallAt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly library: (a: number) => void;
     readonly newProject: (a: number, b: number, c: number) => void;
     readonly parseProject: (a: number, b: number, c: number) => void;

@@ -343,6 +343,63 @@ impl Editor {
         Scene { items: serde_json::to_string(&built.items).unwrap_or_default(), positions: built.positions }
     }
 
+    // The plan view's geometry.
+
+    /// Everything to paint for a level, in order, as JSON.
+    pub fn plan(&self, level: &str) -> String {
+        serde_json::to_string(&self.inner.project.plan(level)).unwrap_or_default()
+    }
+    /// What a click at (x, y) picks, as JSON `{ kind, id }`. `near` is the
+    /// pointer's slack in metres, `scale` the pixels to a metre. With `cycle`,
+    /// a click on the `current` area picks the next one under it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn hit(&self, level: &str, x: f64, y: f64, near: f64, scale: f64, current: Option<String>, cycle: bool) -> Option<String> {
+        let picked = self.inner.project.hit(level, Point::new(x, y), near, scale, current.as_deref(), cycle)?;
+        serde_json::to_string(&picked).ok()
+    }
+    /// The id of the wall under a point.
+    #[wasm_bindgen(js_name = wallAt)]
+    pub fn wall_at(&self, level: &str, x: f64, y: f64, reach: f64) -> Option<String> {
+        self.inner.project.wall_at(level, Point::new(x, y), reach).map(|w| w.id.clone())
+    }
+    /// Where a door or window of `width` dropped at (x, y) would sit, as JSON.
+    pub fn host(&self, level: &str, x: f64, y: f64, width: f64, reach: f64) -> Option<String> {
+        serde_json::to_string(&self.inner.project.host(level, Point::new(x, y), width, reach)?).ok()
+    }
+    /// An element's handles as `[x, y, x, y, …]`: a line's two ends, or a boundary's corners in order.
+    pub fn handles(&self, kind_word: &str, id: &str) -> Vec<f64> {
+        sel(kind_word, id).map_or(vec![], |s| self.inner.project.handles(&s).into_iter().flat_map(|(_, p)| [p.x, p.y]).collect())
+    }
+    /// Which handle of an element is within `reach` of a point: "a", "b" or a corner's index.
+    #[wasm_bindgen(js_name = handleAt)]
+    pub fn handle_at(&self, kind_word: &str, id: &str, x: f64, y: f64, reach: f64) -> Option<String> {
+        let part = self.inner.project.handle_at(&sel(kind_word, id).ok()?, Point::new(x, y), reach)?;
+        Some(match part {
+            Part::A => "a".into(),
+            Part::B => "b".into(),
+            Part::Body => "body".into(),
+            Part::Corner(i) => i.to_string(),
+        })
+    }
+    /// Whether a point is inside a floor, roof, ceiling or room.
+    pub fn contains(&self, kind_word: &str, id: &str, x: f64, y: f64) -> bool {
+        sel(kind_word, id).is_ok_and(|s| self.inner.project.contains(&s, Point::new(x, y)))
+    }
+    /// The extent of a level's elements as `[minX, minY, maxX, maxY]`.
+    pub fn bounds(&self, level: &str) -> Option<Vec<f64>> {
+        self.inner.project.bounds(level).map(|(min, max)| vec![min.x, min.y, max.x, max.y])
+    }
+    /// Everything on a level whose middle is inside a box, as a selection.
+    pub fn inside(&self, level: &str, min_x: f64, min_y: f64, max_x: f64, max_y: f64) -> String {
+        let found = self.inner.project.inside(level, Point::new(min_x, min_y), Point::new(max_x, max_y));
+        serde_json::to_string(&found).unwrap_or_default()
+    }
+    /// Cut a wall in two at the point on it nearest (x, y). Returns the new half's id.
+    #[wasm_bindgen(js_name = splitWallAt)]
+    pub fn split_wall_at(&mut self, id: &str, x: f64, y: f64) -> Option<String> {
+        self.inner.split_wall_at(id, Point::new(x, y))
+    }
+
     // Dragging.
 
     /// Take hold of an element at (x, y). `part` is "a", "b", "body" or a

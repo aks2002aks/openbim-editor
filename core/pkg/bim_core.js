@@ -455,6 +455,29 @@ export class Editor {
         }
     }
     /**
+     * The extent of a level's elements as `[minX, minY, maxX, maxY]`.
+     * @param {string} level
+     * @returns {Float64Array | undefined}
+     */
+    bounds(level) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(level, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_bounds(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            let v2;
+            if (r0 !== 0) {
+                v2 = getArrayF64FromWasm0(r0, r1).slice();
+                wasm.__wbindgen_export3(r0, r1 * 8, 8);
+            }
+            return v2;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * @returns {boolean}
      */
     canRedo() {
@@ -466,6 +489,22 @@ export class Editor {
      */
     canUndo() {
         const ret = wasm.editor_canUndo(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * Whether a point is inside a floor, roof, ceiling or room.
+     * @param {string} kind_word
+     * @param {string} id
+     * @param {number} x
+     * @param {number} y
+     * @returns {boolean}
+     */
+    contains(kind_word, id, x, y) {
+        const ptr0 = passStringToWasm0(kind_word, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.editor_contains(this.__wbg_ptr, ptr0, len0, ptr1, len1, x, y);
         return ret !== 0;
     }
     /**
@@ -640,6 +679,58 @@ export class Editor {
         wasm.editor_flipWall(this.__wbg_ptr, ptr0, len0);
     }
     /**
+     * Which handle of an element is within `reach` of a point: "a", "b" or a corner's index.
+     * @param {string} kind_word
+     * @param {string} id
+     * @param {number} x
+     * @param {number} y
+     * @param {number} reach
+     * @returns {string | undefined}
+     */
+    handleAt(kind_word, id, x, y, reach) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(kind_word, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            const ptr1 = passStringToWasm0(id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len1 = WASM_VECTOR_LEN;
+            wasm.editor_handleAt(retptr, this.__wbg_ptr, ptr0, len0, ptr1, len1, x, y, reach);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            let v3;
+            if (r0 !== 0) {
+                v3 = getStringFromWasm0(r0, r1).slice();
+                wasm.__wbindgen_export3(r0, r1 * 1, 1);
+            }
+            return v3;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * An element's handles as `[x, y, x, y, …]`: a line's two ends, or a boundary's corners in order.
+     * @param {string} kind_word
+     * @param {string} id
+     * @returns {Float64Array}
+     */
+    handles(kind_word, id) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(kind_word, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            const ptr1 = passStringToWasm0(id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len1 = WASM_VECTOR_LEN;
+            wasm.editor_handles(retptr, this.__wbg_ptr, ptr0, len0, ptr1, len1);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v3 = getArrayF64FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export3(r0, r1 * 8, 8);
+            return v3;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * @param {string} kind_word
      * @param {string} id
      * @returns {boolean}
@@ -651,6 +742,93 @@ export class Editor {
         const len1 = WASM_VECTOR_LEN;
         const ret = wasm.editor_has(this.__wbg_ptr, ptr0, len0, ptr1, len1);
         return ret !== 0;
+    }
+    /**
+     * What a click at (x, y) picks, as JSON `{ kind, id }`. `near` is the
+     * pointer's slack in metres, `scale` the pixels to a metre. With `cycle`,
+     * a click on the `current` area picks the next one under it.
+     * @param {string} level
+     * @param {number} x
+     * @param {number} y
+     * @param {number} near
+     * @param {number} scale
+     * @param {string | null | undefined} current
+     * @param {boolean} cycle
+     * @returns {string | undefined}
+     */
+    hit(level, x, y, near, scale, current, cycle) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(level, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            var ptr1 = isLikeNone(current) ? 0 : passStringToWasm0(current, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            var len1 = WASM_VECTOR_LEN;
+            wasm.editor_hit(retptr, this.__wbg_ptr, ptr0, len0, x, y, near, scale, ptr1, len1, cycle);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            let v3;
+            if (r0 !== 0) {
+                v3 = getStringFromWasm0(r0, r1).slice();
+                wasm.__wbindgen_export3(r0, r1 * 1, 1);
+            }
+            return v3;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * Where a door or window of `width` dropped at (x, y) would sit, as JSON.
+     * @param {string} level
+     * @param {number} x
+     * @param {number} y
+     * @param {number} width
+     * @param {number} reach
+     * @returns {string | undefined}
+     */
+    host(level, x, y, width, reach) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(level, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_host(retptr, this.__wbg_ptr, ptr0, len0, x, y, width, reach);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            let v2;
+            if (r0 !== 0) {
+                v2 = getStringFromWasm0(r0, r1).slice();
+                wasm.__wbindgen_export3(r0, r1 * 1, 1);
+            }
+            return v2;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * Everything on a level whose middle is inside a box, as a selection.
+     * @param {string} level
+     * @param {number} min_x
+     * @param {number} min_y
+     * @param {number} max_x
+     * @param {number} max_y
+     * @returns {string}
+     */
+    inside(level, min_x, min_y, max_x, max_y) {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(level, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_inside(retptr, this.__wbg_ptr, ptr0, len0, min_x, min_y, max_x, max_y);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            deferred2_0 = r0;
+            deferred2_1 = r1;
+            return getStringFromWasm0(r0, r1);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred2_0, deferred2_1, 1);
+        }
     }
     /**
      * The project as JSON, as the editor saves it.
@@ -856,6 +1034,29 @@ export class Editor {
         }
     }
     /**
+     * Everything to paint for a level, in order, as JSON.
+     * @param {string} level
+     * @returns {string}
+     */
+    plan(level) {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(level, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_plan(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            deferred2_0 = r0;
+            deferred2_1 = r1;
+            return getStringFromWasm0(r0, r1);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export3(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
      * Replace an element with the one in `json`; its id stays.
      * @param {string} kind_word
      * @param {string} id
@@ -1017,6 +1218,31 @@ export class Editor {
         }
     }
     /**
+     * Cut a wall in two at the point on it nearest (x, y). Returns the new half's id.
+     * @param {string} id
+     * @param {number} x
+     * @param {number} y
+     * @returns {string | undefined}
+     */
+    splitWallAt(id, x, y) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_splitWallAt(retptr, this.__wbg_ptr, ptr0, len0, x, y);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            let v2;
+            if (r0 !== 0) {
+                v2 = getStringFromWasm0(r0, r1).slice();
+                wasm.__wbindgen_export3(r0, r1 * 1, 1);
+            }
+            return v2;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * `how` is "rotate", "mirror-x" or "mirror-y".
      * @param {string} selection
      * @param {string} how
@@ -1079,6 +1305,32 @@ export class Editor {
     undo() {
         const ret = wasm.editor_undo(this.__wbg_ptr);
         return ret !== 0;
+    }
+    /**
+     * The id of the wall under a point.
+     * @param {string} level
+     * @param {number} x
+     * @param {number} y
+     * @param {number} reach
+     * @returns {string | undefined}
+     */
+    wallAt(level, x, y, reach) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(level, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_wallAt(retptr, this.__wbg_ptr, ptr0, len0, x, y, reach);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            let v2;
+            if (r0 !== 0) {
+                v2 = getStringFromWasm0(r0, r1).slice();
+                wasm.__wbindgen_export3(r0, r1 * 1, 1);
+            }
+            return v2;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
     }
 }
 if (Symbol.dispose) Editor.prototype[Symbol.dispose] = Editor.prototype.free;

@@ -99,7 +99,8 @@ impl Project {
                 let step = std::f64::consts::FRAC_PI_4;
                 let angle = (dy.atan2(dx) / step).round() * step;
                 let len = round_to(dx.hypot(dy), GRID);
-                Point::new(from.x + angle.cos() * len, from.y + angle.sin() * len)
+                // To the micrometre, so that a level line ends exactly level.
+                Point::new(round_to(from.x + angle.cos() * len, 1e-6), round_to(from.y + angle.sin() * len, 1e-6))
             }
             _ => Point::new(round_to(p.x, GRID), round_to(p.y, GRID)),
         }
@@ -744,6 +745,14 @@ impl Editor {
         self.project.clamp_openings_of(id);
         self.project.clamp_openings_of(&new_id);
         Some(new_id)
+    }
+
+    /// Cut a wall in two at the point on it nearest `at`, to the nearest 50 mm.
+    pub fn split_wall_at(&mut self, id: &str, at: Point) -> Option<String> {
+        let wall = self.project.wall(id)?;
+        let length = if wall.length() > 0.0 { wall.length() } else { 1.0 };
+        let along = ((at.x - wall.ax) * (wall.bx - wall.ax) + (at.y - wall.ay) * (wall.by - wall.ay)) / length;
+        self.split_wall(id, round_to(along, 0.05))
     }
 
     /// Extend or trim two walls to the corner where their lines cross. Each

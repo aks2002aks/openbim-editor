@@ -12,15 +12,19 @@ Sources for the feature set: Autodesk's Revit feature pages and product help (li
 
 The modelling core is Rust (`core/bim-core`), compiled to WebAssembly (`core/pkg`) and called from the TypeScript interface through `src/core.ts`. The core is pure: no I/O, clock or randomness of its own, so it is tested natively with `cargo test` and can later run in a command-line or server build. The interface (ribbon, panels, plan canvas, Three.js view) stays TypeScript.
 
-The move is staged so the editor keeps working throughout:
+All five stages of the move are done:
 
-| Stage | What moves to Rust | Status |
+| Stage | What is in Rust | Status |
 |---|---|---|
 | 1 | Geometry helpers (roof faces, stair steps, component boxes), schedules and CSV, IFC export | done |
-| 2 | Project validation and migration; element naming, anchors and materials | todo |
-| 3 | Editing operations (add, move, split, trim, copy, paste, types) and undo/redo; the TypeScript store becomes a thin proxy | todo |
-| 4 | Mesh generation for the 3D view (walls with openings, slabs, roofs, stairs), returned as vertex buffers | todo |
-| 5 | Plan-view geometry (what to draw, hit testing, snapping); the canvas only paints | todo |
+| 2 | The full project model, validation and migration of saved files, the library, element naming, anchors and materials | done |
+| 3 | Every editing operation, undo/redo, the clipboard and drags; the TypeScript `Store` is a thin proxy | done |
+| 4 | Mesh generation for the 3D view (walls cut around openings, triangulated slabs, roofs, stairs, railings, ramps, components) | done |
+| 5 | Plan-view geometry: the display list, hit testing, hosting doors and windows, handles, bounds and snapping | done |
+
+What stays in TypeScript, by design: the ribbon, panels and dialogs; painting the plan canvas from the core's display list; the Three.js view (camera, lights, picking, visual styles, glTF export, the linked RVT reference model); the selection, the active level and the tools' state machines; and a few read-only lookups on the project snapshot for showing values.
+
+New modelling logic goes in `core/bim-core`, with a native test beside it.
 
 Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` 0.2.118). `core/pkg` is checked in, so the editor runs without Rust installed.
 

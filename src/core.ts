@@ -88,6 +88,33 @@ export interface SceneItem {
   count: number;
 }
 
+/** One thing for the plan view to paint, worked out by the core: in plan metres, in painting order. */
+export type PlanItem =
+  | { t: 'area'; id: string; kind: 'floor' | 'room' | 'roof' | 'ceiling'; points: Point[] }
+  | { t: 'wallBelow'; ax: number; ay: number; bx: number; by: number; thickness: number }
+  | { t: 'wall'; id: string; ax: number; ay: number; bx: number; by: number; thickness: number; pattern: string }
+  | { t: 'opening'; id: string; kind: 'door' | 'window'; x: number; y: number; angle: number; width: number; thickness: number }
+  | { t: 'stair'; id: string; ax: number; ay: number; bx: number; by: number; width: number; treads: number }
+  | { t: 'ramp'; id: string; ax: number; ay: number; bx: number; by: number; width: number }
+  | { t: 'railing'; id: string; ax: number; ay: number; bx: number; by: number }
+  | { t: 'component'; id: string; x: number; y: number; rotation: number; width: number; depth: number; label: string }
+  | { t: 'column'; id: string; x: number; y: number; width: number; depth: number }
+  | { t: 'roomLabel'; name: string; area: number; x: number; y: number }
+  | { t: 'grid'; id: string; ax: number; ay: number; bx: number; by: number; label: string }
+  | { t: 'dimension'; id: string; ax: number; ay: number; bx: number; by: number; px: number; py: number; qx: number; qy: number; millimetres: number }
+  | { t: 'text'; id: string; x: number; y: number; text: string; size: number }
+  | { t: 'tag'; id: string; x: number; y: number; label: string; tx: number; ty: number };
+
+/** Where a door or window would sit in a wall, with what is needed to preview it. */
+export interface Host {
+  wallId: string;
+  offset: number;
+  x: number;
+  y: number;
+  angle: number;
+  thickness: number;
+}
+
 /** The steps of a stair with a run of `length` climbing `rise`. */
 export function stairSteps(length: number, rise: number): { count: number; going: number; riser: number } {
   const [count, going, riser] = wasm.stairSteps(length, rise);

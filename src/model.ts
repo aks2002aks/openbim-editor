@@ -282,37 +282,6 @@ export const wallType = (p: Project, wall: Wall): AssemblyType => assemblyType(p
 export const materialOf = (p: Project, id: string | undefined): Material | undefined =>
   p.materials.find((m) => m.id === id);
 
-/**
- * Where a wall's body runs: its drawn line moved half a thickness when that
- * line is one of its faces. The exterior is to the left of the wall's direction.
- */
-export function wallCentre(wall: Wall): { ax: number; ay: number; bx: number; by: number } {
-  const { ax, ay, bx, by } = wall;
-  if (!wall.location) return { ax, ay, bx, by };
-  const len = Math.hypot(bx - ax, by - ay) || 1;
-  const shift = (wall.location === 1 ? -1 : 1) * (wall.thickness / 2);
-  const nx = ((by - ay) / len) * shift;
-  const ny = (-(bx - ax) / len) * shift;
-  return { ax: ax + nx, ay: ay + ny, bx: bx + nx, by: by + ny };
-}
-/** A wall as drawn: the same wall with its ends on the centre of its body. */
-export const centred = (wall: Wall): Wall => ({ ...wall, ...wallCentre(wall) });
-
-/** The material an element shows: its own if it has one, else its type's outermost layer. */
-export function elementMaterial(
-  p: Project,
-  kind: SelectionKind,
-  item: { materialId?: string; type?: string; kind?: string; family?: string },
-): Material | undefined {
-  if (item.materialId) return materialOf(p, item.materialId);
-  if (kind === 'wall') return materialOf(p, assemblyType(p, 'wall', item.type).layers[0]?.materialId);
-  if (kind === 'slab' && item.kind === 'floor' && item.type) {
-    return materialOf(p, assemblyType(p, 'floor', item.type).layers[0]?.materialId);
-  }
-  if (kind === 'component') return materialOf(p, FAMILIES.find((f) => f.id === item.family)?.materialId);
-  return undefined;
-}
-
 /** The steps of a stair climbing `rise` metres: how many, and each one's going and riser. */
 export function stairSteps(stair: Stair, rise: number): { count: number; going: number; riser: number } {
   return core.stairSteps(Math.hypot(stair.bx - stair.ax, stair.by - stair.ay), rise);
@@ -327,25 +296,6 @@ export function polygonArea(points: Point[]): number {
     twice += a.x * b.y - b.x * a.y;
   }
   return Math.abs(twice) / 2;
-}
-
-export function pointInPolygon(p: Point, points: Point[]): boolean {
-  let inside = false;
-  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-    const a = points[i];
-    const b = points[j];
-    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) {
-      inside = !inside;
-    }
-  }
-  return inside;
-}
-
-/** Keep an opening inside its wall. */
-export function clampOffset(wall: Wall, offset: number, width: number): number {
-  const length = wallLength(wall);
-  if (width >= length) return length / 2;
-  return Math.min(length - width / 2, Math.max(width / 2, offset));
 }
 
 // ---- the store ------------------------------------------------------------
@@ -535,6 +485,74 @@ export class Store {
     }
   }
 
+  // ---- the plan view's geometry: all of it is the core's -------------------
+
+  /** Everything to paint for the active level, in painting order. */
+  plan(): core.PlanItem[] {
+    return JSON.parse(this.editor.plan(this.activeLevelId)) as core.PlanItem[];
+  }
+
+  /**
+   * What a click at `p` picks. `near` is the pointer's slack in metres and
+   * `scale` the pixels to a metre. With `cycle`, a click on the selected area
+   * picks the next one under it.
+   */
+  hit(p: Point, near: number, scale: number, cycle: boolean): Selection {
+    const found = this.editor.hit(this.activeLevelId, p.x, p.y, near, scale, this.selection?.id, cycle);
+    return found ? (JSON.parse(found) as Picked) : null;
+  }
+
+  /** The id of the wall under a point on the active level. */
+  wallAt(p: Point, reach: number): string | null {
+    return this.editor.wallAt(this.activeLevelId, p.x, p.y, reach) ?? null;
+  }
+
+  /** Where a door or window dropped at `p` would sit. */
+  host(p: Point, kind: OpeningKind, reach: number): core.Host | null {
+    const found = this.editor.host(this.activeLevelId, p.x, p.y, OPENING_WIDTH[kind], reach);
+    return found ? (JSON.parse(found) as core.Host) : null;
+  }
+
+  /** The points an element can be stretched by: a line's two ends, or a boundary's corners. */
+  handles(sel: Selection): Point[] {
+    if (!sel) return [];
+    const flat = this.editor.handles(sel.kind, sel.id);
+    const points: Point[] = [];
+    for (let i = 0; i < flat.length; i += 2) points.push({ x: flat[i], y: flat[i + 1] });
+    return points;
+  }
+
+  /** Which handle of an element is within `reach` of a point, if any. */
+  handleAt(sel: Picked, p: Point, reach: number): Part | null {
+    const part = this.editor.handleAt(sel.kind, sel.id, p.x, p.y, reach);
+    return part === undefined ? null : part === 'a' || part === 'b' ? part : Number(part);
+  }
+
+  /** Whether a point is inside a floor, roof, ceiling or room. */
+  contains(sel: Picked, p: Point): boolean {
+    return this.editor.contains(sel.kind, sel.id, p.x, p.y);
+  }
+
+  /** The plan extent of the active level's elements, or null when it is empty. */
+  bounds(): { minX: number; minY: number; maxX: number; maxY: number } | null {
+    const b = this.editor.bounds(this.activeLevelId);
+    return b ? { minX: b[0], minY: b[1], maxX: b[2], maxY: b[3] } : null;
+  }
+
+  /** Everything on the active level whose middle is inside a box. */
+  inside(min: Point, max: Point): Picked[] {
+    return JSON.parse(this.editor.inside(this.activeLevelId, min.x, min.y, max.x, max.y)) as Picked[];
+  }
+
+  /**
+   * Snap a point: to a wall end within `reach` if there is one, else to the
+   * grid. With `from` and not `free`, the line from `from` is locked to 45° steps.
+   */
+  snap(p: Point, free: boolean, from: Point | null, reach: number): Point {
+    const [x, y] = this.editor.snap(this.activeLevelId, p.x, p.y, free, from?.x, from?.y, reach);
+    return { x, y };
+  }
+
   // ---- changing elements --------------------------------------------------
 
   /**
@@ -591,8 +609,8 @@ export class Store {
   }
 
   /** Place a door or window in a wall, centred `offset` metres from its start. */
-  addOpening(wall: Wall, kind: OpeningKind, offset: number): void {
-    this.editor.addOpening(wall.id, kind, offset);
+  addOpening(wallId: string, kind: OpeningKind, offset: number): void {
+    this.editor.addOpening(wallId, kind, offset);
     this.changed();
   }
 
@@ -727,9 +745,9 @@ export class Store {
     this.changed();
   }
 
-  /** Cut a wall in two, `distance` metres from its start. False if that is too near an end. */
-  splitWall(id: string, distance: number): boolean {
-    const made = this.editor.splitWall(id, distance) !== undefined;
+  /** Cut a wall in two at the point on it nearest `at`. False if that is too near an end. */
+  splitWallAt(id: string, at: Point): boolean {
+    const made = this.editor.splitWallAt(id, at.x, at.y) !== undefined;
     if (made) this.changed();
     return made;
   }

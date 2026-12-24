@@ -1,0 +1,471 @@
+//! The plan view's geometry: what to draw on a level and in what order, what
+//! is under the pointer, and where a door would go. The canvas only paints.
+
+use crate::editor::{clamp_offset, Part};
+use crate::geometry::{polygon_area, stair_steps, wall_centre};
+use crate::library::family;
+use crate::model::{Kind, Point, Project, Sel, Wall};
+use serde::Serialize;
+
+/// One thing to paint, with everything worked out: in plan metres, in the order to paint it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "t", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Draw {
+    /// A boundary: `kind` is "floor", "room", "roof" or "ceiling".
+    Area { id: String, kind: String, points: Vec<Point> },
+    /// A wall of the level below, shown faintly for reference.
+    WallBelow { ax: f64, ay: f64, bx: f64, by: f64, thickness: f64 },
+    /// A wall along the centre of its body, with its material's cut pattern.
+    Wall { id: String, ax: f64, ay: f64, bx: f64, by: f64, thickness: f64, pattern: String },
+    /// A door or window: its centre, its wall's direction in radians and thickness.
+    Opening { id: String, kind: String, x: f64, y: f64, angle: f64, width: f64, thickness: f64 },
+    Stair { id: String, ax: f64, ay: f64, bx: f64, by: f64, width: f64, treads: u32 },
+    Ramp { id: String, ax: f64, ay: f64, bx: f64, by: f64, width: f64 },
+    Railing { id: String, ax: f64, ay: f64, bx: f64, by: f64 },
+    Component { id: String, x: f64, y: f64, rotation: f64, width: f64, depth: f64, label: String },
+    Column { id: String, x: f64, y: f64, width: f64, depth: f64 },
+    /// A room's name and area, at its middle.
+    RoomLabel { name: String, area: f64, x: f64, y: f64 },
+    Grid { id: String, ax: f64, ay: f64, bx: f64, by: f64, label: String },
+    /// A dimension: the two points measured, the two ends of its own line, and its length in millimetres.
+    Dimension { id: String, ax: f64, ay: f64, bx: f64, by: f64, px: f64, py: f64, qx: f64, qy: f64, millimetres: f64 },
+    Text { id: String, x: f64, y: f64, text: String, size: f64 },
+    /// A tag: where it is, what it says, and the point its leader goes to.
+    Tag { id: String, x: f64, y: f64, label: String, tx: f64, ty: f64 },
+}
+
+/// Where a door or window would sit in a wall, with what is needed to preview it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Host {
+    pub wall_id: String,
+    pub offset: f64,
+    pub x: f64,
+    pub y: f64,
+    pub angle: f64,
+    pub thickness: f64,
+}
+
+/// Distance from a point to a segment.
+fn to_segment(p: Point, a: Point, b: Point) -> f64 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 { (((p.x - a.x) * dx + (p.y - a.y) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    p.distance(Point::new(a.x + t * dx, a.y + t * dy))
+}
+
+fn in_polygon(p: Point, points: &[Point]) -> bool {
+    let n = points.len();
+    let mut inside = false;
+    let mut j = n.wrapping_sub(1);
+    for i in 0..n {
+        let (a, b) = (points[i], points[j]);
+        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+/// A wall's body: the ends of its centre line.
+fn body(wall: &Wall) -> (Point, Point) {
+    let (ax, ay, bx, by) = wall_centre(wall);
+    (Point::new(ax, ay), Point::new(bx, by))
+}
+
+/// A tag's size on screen, in pixels. The canvas draws it to the same rule.
+pub fn tag_size(label: &str) -> (f64, f64) {
+    (label.chars().count() as f64 * 6.2 + 12.0, 18.0)
+}
+
+impl Project {
+    /// Everything to paint for a level, in the order to paint it.
+    pub fn plan(&self, level_id: &str) -> Vec<Draw> {
+        let Some(level) = self.level(level_id) else { return vec![] };
+        let here = |id: &String| id == level_id;
+        let mut out = vec![];
+        let area = |id: &str, kind: &str, points: &[Point]| Draw::Area { id: id.into(), kind: kind.into(), points: points.to_vec() };
+
+        out.extend(self.slabs.iter().filter(|s| here(&s.level_id) && s.kind == "floor").map(|s| area(&s.id, "floor", &s.points)));
+        out.extend(self.rooms.iter().filter(|r| here(&r.level_id)).map(|r| area(&r.id, "room", &r.points)));
+
+        // The level below shows through, so walls can be stacked.
+        let below = self
+            .levels
+            .iter()
+            .filter(|l| l.elevation < level.elevation)
+            .max_by(|a, b| a.elevation.total_cmp(&b.elevation));
+        if let Some(below) = below {
+            for w in self.walls.iter().filter(|w| w.level_id == below.id) {
+                let (a, b) = body(w);
+                out.push(Draw::WallBelow { ax: a.x, ay: a.y, bx: b.x, by: b.y, thickness: w.thickness });
+            }
+        }
+
+        let walls: Vec<&Wall> = self.walls.iter().filter(|w| here(&w.level_id)).collect();
+        for w in &walls {
+            let (a, b) = body(w);
+            let pattern = self.element_material(&Sel::new(Kind::Wall, &w.id)).map_or("solid", |m| m.cut_pattern.as_str());
+            out.push(Draw::Wall { id: w.id.clone(), ax: a.x, ay: a.y, bx: b.x, by: b.y, thickness: w.thickness, pattern: pattern.into() });
+        }
+        for o in &self.openings {
+            let Some(w) = walls.iter().find(|w| w.id == o.wall_id) else { continue };
+            let (a, b) = body(w);
+            let t = o.offset / if w.length() > 0.0 { w.length() } else { 1.0 };
+            out.push(Draw::Opening {
+                id: o.id.clone(),
+                kind: o.kind.clone(),
+                x: a.x + (b.x - a.x) * t,
+                y: a.y + (b.y - a.y) * t,
+                angle: (b.y - a.y).atan2(b.x - a.x),
+                width: o.width,
+                thickness: w.thickness,
+            });
+        }
+        for s in self.stairs.iter().filter(|s| here(&s.level_id)) {
+            let treads = stair_steps((s.bx - s.ax).hypot(s.by - s.ay), level.height).count;
+            out.push(Draw::Stair { id: s.id.clone(), ax: s.ax, ay: s.ay, bx: s.bx, by: s.by, width: s.width, treads });
+        }
+        for r in self.ramps.iter().filter(|r| here(&r.level_id)) {
+            out.push(Draw::Ramp { id: r.id.clone(), ax: r.ax, ay: r.ay, bx: r.bx, by: r.by, width: r.width });
+        }
+        for r in self.railings.iter().filter(|r| here(&r.level_id)) {
+            out.push(Draw::Railing { id: r.id.clone(), ax: r.ax, ay: r.ay, bx: r.bx, by: r.by });
+        }
+        for c in self.components.iter().filter(|c| here(&c.level_id)) {
+            // The family's short name: "Bed" for "Bed, double".
+            let label = family(&c.family).map_or("", |f| f.name.split(',').next().unwrap_or(""));
+            out.push(Draw::Component { id: c.id.clone(), x: c.x, y: c.y, rotation: c.rotation, width: c.width, depth: c.depth, label: label.into() });
+        }
+        for c in self.columns.iter().filter(|c| here(&c.level_id)) {
+            out.push(Draw::Column { id: c.id.clone(), x: c.x, y: c.y, width: c.width, depth: c.depth });
+        }
+        // Roofs and ceilings are overhead: outlines over everything on the floor.
+        out.extend(self.slabs.iter().filter(|s| here(&s.level_id) && s.kind != "floor").map(|s| area(&s.id, &s.kind, &s.points)));
+        for r in self.rooms.iter().filter(|r| here(&r.level_id)) {
+            if let Some(mid) = self.anchor(&Sel::new(Kind::Room, &r.id)) {
+                out.push(Draw::RoomLabel { name: r.name.clone(), area: polygon_area(&r.points), x: mid.x, y: mid.y });
+            }
+        }
+        for g in &self.grids {
+            out.push(Draw::Grid { id: g.id.clone(), ax: g.ax, ay: g.ay, bx: g.bx, by: g.by, label: g.label.clone() });
+        }
+        for d in self.dimensions.iter().filter(|d| here(&d.level_id)) {
+            let (p, q) = d.line();
+            let millimetres = ((d.bx - d.ax).hypot(d.by - d.ay) * 1000.0).round();
+            out.push(Draw::Dimension { id: d.id.clone(), ax: d.ax, ay: d.ay, bx: d.bx, by: d.by, px: p.x, py: p.y, qx: q.x, qy: q.y, millimetres });
+        }
+        for t in self.texts.iter().filter(|t| here(&t.level_id)) {
+            out.push(Draw::Text { id: t.id.clone(), x: t.x, y: t.y, text: t.text.clone(), size: t.size });
+        }
+        for tag in self.tags.iter().filter(|t| here(&t.level_id)) {
+            if let (Some(label), Some(at)) = (self.label(&tag.target), self.anchor(&tag.target)) {
+                out.push(Draw::Tag { id: tag.id.clone(), x: tag.x, y: tag.y, label, tx: at.x, ty: at.y });
+            }
+        }
+        out
+    }
+
+    /// The wall on a level whose body is nearest `p`, within its own half thickness or `reach`.
+    pub fn wall_at(&self, level: &str, p: Point, reach: f64) -> Option<&Wall> {
+        self.walls
+            .iter()
+            .filter(|w| w.level_id == level)
+            .map(|w| {
+                let (a, b) = body(w);
+                (w, to_segment(p, a, b))
+            })
+            .filter(|(w, d)| *d < (w.thickness / 2.0).max(reach))
+            .min_by(|x, y| x.1.total_cmp(&y.1))
+            .map(|(w, _)| w)
+    }
+
+    /// The wall a door or window of `width` dropped at `p` would sit in, and where along it.
+    pub fn host(&self, level: &str, p: Point, width: f64, reach: f64) -> Option<Host> {
+        let mut best: Option<(Host, f64)> = None;
+        for w in self.walls.iter().filter(|w| w.level_id == level && w.length() >= 0.05) {
+            let (a, b) = body(w);
+            let length = w.length();
+            let (ux, uy) = ((b.x - a.x) / length, (b.y - a.y) / length);
+            let t = ((p.x - a.x) * ux + (p.y - a.y) * uy).clamp(0.0, length);
+            let dist = p.distance(Point::new(a.x + ux * t, a.y + uy * t));
+            if dist < best.as_ref().map_or(reach, |(_, d)| *d) {
+                let offset = clamp_offset(w, (t / 0.05).round() * 0.05, width);
+                let host = Host {
+                    wall_id: w.id.clone(),
+                    offset,
+                    x: a.x + ux * offset,
+                    y: a.y + uy * offset,
+                    angle: uy.atan2(ux),
+                    thickness: w.thickness,
+                };
+                best = Some((host, dist));
+            }
+        }
+        best.map(|(host, _)| host)
+    }
+
+    /// Whether a point is inside a floor, roof, ceiling or room.
+    pub fn contains(&self, sel: &Sel, p: Point) -> bool {
+        match sel.kind {
+            Kind::Slab => self.slabs.iter().find(|s| s.id == sel.id).is_some_and(|s| in_polygon(p, &s.points)),
+            Kind::Room => self.rooms.iter().find(|r| r.id == sel.id).is_some_and(|r| in_polygon(p, &r.points)),
+            _ => false,
+        }
+    }
+
+    /// What a click at `p` on a level picks: annotations first, then small
+    /// things, then lines, then areas. `near` is the pointer's slack in
+    /// metres and `scale` the pixels to a metre (tags are sized on screen).
+    /// Areas overlap, so with `cycle` a click on the `current` one picks the next under it.
+    pub fn hit(&self, level: &str, p: Point, near: f64, scale: f64, current: Option<&str>, cycle: bool) -> Option<Sel> {
+        let here = |id: &String| id == level;
+        for tag in self.tags.iter().filter(|t| here(&t.level_id)) {
+            let Some(label) = self.label(&tag.target) else { continue };
+            let (w, h) = tag_size(&label);
+            if (p.x - tag.x).abs() <= w / 2.0 / scale && (p.y - tag.y).abs() <= h / 2.0 / scale {
+                return Some(Sel::new(Kind::Tag, &tag.id));
+            }
+        }
+        for t in self.texts.iter().filter(|t| here(&t.level_id)) {
+            let width = (t.text.chars().count() as f64 * t.size * 0.6).max(t.size);
+            if p.x >= t.x - near && p.x <= t.x + width + near && p.y <= t.y + near && p.y >= t.y - t.size - near {
+                return Some(Sel::new(Kind::Text, &t.id));
+            }
+        }
+        for d in self.dimensions.iter().filter(|d| here(&d.level_id)) {
+            let (a, b) = d.line();
+            if to_segment(p, a, b) <= near * 1.5 {
+                return Some(Sel::new(Kind::Dimension, &d.id));
+            }
+        }
+        for o in &self.openings {
+            let Some(w) = self.walls.iter().find(|w| w.id == o.wall_id && here(&w.level_id)) else { continue };
+            let (a, b) = body(w);
+            let length = if w.length() > 0.0 { w.length() } else { 1.0 };
+            let (ux, uy) = ((b.x - a.x) / length, (b.y - a.y) / length);
+            let along = (p.x - a.x) * ux + (p.y - a.y) * uy;
+            let across = (-(p.x - a.x) * uy + (p.y - a.y) * ux).abs();
+            if (along - o.offset).abs() <= o.width / 2.0 && across <= (w.thickness / 2.0).max(near) {
+                return Some(Sel::new(Kind::Opening, &o.id));
+            }
+        }
+        for c in self.components.iter().filter(|c| here(&c.level_id)) {
+            // The point in the component's own frame, undoing its rotation.
+            let turn = (-c.rotation).to_radians();
+            let lx = (p.x - c.x) * turn.cos() - (p.y - c.y) * turn.sin();
+            let ly = (p.x - c.x) * turn.sin() + (p.y - c.y) * turn.cos();
+            if lx.abs() <= (c.width / 2.0).max(near) && ly.abs() <= (c.depth / 2.0).max(near) {
+                return Some(Sel::new(Kind::Component, &c.id));
+            }
+        }
+        for c in self.columns.iter().filter(|c| here(&c.level_id)) {
+            if (p.x - c.x).abs() <= (c.width / 2.0).max(near) && (p.y - c.y).abs() <= (c.depth / 2.0).max(near) {
+                return Some(Sel::new(Kind::Column, &c.id));
+            }
+        }
+        if let Some(w) = self.wall_at(level, p, near) {
+            return Some(Sel::new(Kind::Wall, &w.id));
+        }
+        for s in self.stairs.iter().filter(|s| here(&s.level_id)) {
+            if to_segment(p, Point::new(s.ax, s.ay), Point::new(s.bx, s.by)) <= (s.width / 2.0).max(near) {
+                return Some(Sel::new(Kind::Stair, &s.id));
+            }
+        }
+        for r in self.railings.iter().filter(|r| here(&r.level_id)) {
+            if to_segment(p, Point::new(r.ax, r.ay), Point::new(r.bx, r.by)) <= near {
+                return Some(Sel::new(Kind::Railing, &r.id));
+            }
+        }
+        for r in self.ramps.iter().filter(|r| here(&r.level_id)) {
+            if to_segment(p, Point::new(r.ax, r.ay), Point::new(r.bx, r.by)) <= (r.width / 2.0).max(near) {
+                return Some(Sel::new(Kind::Ramp, &r.id));
+            }
+        }
+        for g in &self.grids {
+            if to_segment(p, Point::new(g.ax, g.ay), Point::new(g.bx, g.by)) <= near {
+                return Some(Sel::new(Kind::Grid, &g.id));
+            }
+        }
+        let mut under: Vec<Sel> = self.rooms.iter().filter(|r| here(&r.level_id) && in_polygon(p, &r.points)).map(|r| Sel::new(Kind::Room, &r.id)).collect();
+        under.extend(self.slabs.iter().filter(|s| here(&s.level_id) && in_polygon(p, &s.points)).map(|s| Sel::new(Kind::Slab, &s.id)));
+        if under.is_empty() {
+            return None;
+        }
+        let at = if cycle { current.and_then(|id| under.iter().position(|s| s.id == id)).map_or(0, |i| i + 1) } else { 0 };
+        Some(under.swap_remove(at % under.len()))
+    }
+
+    /// Every element on a level, grid lines included.
+    pub fn everything(&self, level: &str) -> Vec<Sel> {
+        let kinds = [
+            Kind::Wall, Kind::Slab, Kind::Column, Kind::Component, Kind::Stair, Kind::Room, Kind::Railing, Kind::Ramp,
+            Kind::Dimension, Kind::Text, Kind::Tag,
+        ];
+        let mut out: Vec<Sel> = kinds.iter().flat_map(|&k| self.list(k).ids(Some(level)).into_iter().map(move |id| Sel::new(k, id))).collect();
+        out.extend(
+            self.openings
+                .iter()
+                .filter(|o| self.wall(&o.wall_id).is_some_and(|w| w.level_id == level))
+                .map(|o| Sel::new(Kind::Opening, &o.id)),
+        );
+        out.extend(self.grids.iter().map(|g| Sel::new(Kind::Grid, &g.id)));
+        out
+    }
+
+    /// Everything on a level whose middle is inside a box.
+    pub fn inside(&self, level: &str, min: Point, max: Point) -> Vec<Sel> {
+        self.everything(level)
+            .into_iter()
+            .filter(|sel| self.anchor(sel).is_some_and(|a| a.x >= min.x && a.x <= max.x && a.y >= min.y && a.y <= max.y))
+            .collect()
+    }
+
+    /// The plan extent of everything on a level, as (min, max). None when it is empty.
+    pub fn bounds(&self, level: &str) -> Option<(Point, Point)> {
+        let mut points: Vec<Point> = vec![];
+        for sel in self.everything(level) {
+            if self.handles(&sel).is_empty() {
+                points.extend(self.anchor(&sel));
+            } else {
+                points.extend(self.handles(&sel).into_iter().map(|(_, p)| p));
+            }
+        }
+        let first = *points.first()?;
+        Some(points.iter().fold((first, first), |(min, max), p| {
+            (Point::new(min.x.min(p.x), min.y.min(p.y)), Point::new(max.x.max(p.x), max.y.max(p.y)))
+        }))
+    }
+
+    /// Which handle of an element, if any, is within `reach` of a point.
+    pub fn handle_at(&self, sel: &Sel, p: Point, reach: f64) -> Option<Part> {
+        self.handles(sel).into_iter().find(|(_, at)| at.distance(p) < reach).map(|(part, _)| part)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parse::parse_project;
+
+    fn pt(x: f64, y: f64) -> Point {
+        Point::new(x, y)
+    }
+
+    fn house() -> Project {
+        parse_project(
+            r#"{"version":1,"name":"T","levels":[{"id":"g","name":"Ground","elevation":0,"height":3},{"id":"f","name":"First","elevation":3,"height":3}],
+            "walls":[{"id":"n","levelId":"g","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.2,"height":3,"type":"brick230","materialId":"brick"},
+                     {"id":"e","levelId":"g","ax":4,"ay":0,"bx":4,"by":3,"thickness":0.2,"height":3,"location":1},
+                     {"id":"up","levelId":"f","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.2,"height":3}],
+            "openings":[{"id":"d","wallId":"n","kind":"door","offset":1,"width":0.9,"height":2.1,"sill":0}],
+            "slabs":[{"id":"fl","levelId":"g","kind":"floor","points":[{"x":0,"y":0},{"x":4,"y":0},{"x":4,"y":3},{"x":0,"y":3}],"thickness":0.15,"pitch":0},
+                     {"id":"rf","levelId":"g","kind":"roof","points":[{"x":0,"y":0},{"x":4,"y":0},{"x":4,"y":3},{"x":0,"y":3}],"thickness":0.2,"pitch":0}],
+            "rooms":[{"id":"rm","levelId":"g","name":"Living","points":[{"x":0,"y":0},{"x":4,"y":0},{"x":4,"y":3},{"x":0,"y":3}]}],
+            "columns":[{"id":"c","levelId":"g","x":2,"y":1.5,"width":0.3,"depth":0.3,"height":3}],
+            "dimensions":[{"id":"dm","levelId":"g","ax":0,"ay":0,"bx":4,"by":0,"offset":0.6}],
+            "tags":[{"id":"tg","levelId":"g","target":{"kind":"opening","id":"d"},"x":1,"y":-1}],
+            "grids":[{"id":"gr","label":"A","ax":-1,"ay":5,"bx":5,"by":5}]}"#,
+        )
+        .unwrap()
+    }
+
+    fn kinds(list: &[Draw]) -> Vec<&'static str> {
+        list.iter()
+            .map(|d| match d {
+                Draw::Area { .. } => "area",
+                Draw::WallBelow { .. } => "below",
+                Draw::Wall { .. } => "wall",
+                Draw::Opening { .. } => "opening",
+                Draw::Column { .. } => "column",
+                Draw::RoomLabel { .. } => "roomLabel",
+                Draw::Grid { .. } => "grid",
+                Draw::Dimension { .. } => "dimension",
+                Draw::Tag { .. } => "tag",
+                _ => "other",
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_plan_lists_a_level_in_painting_order() {
+        let p = house();
+        let ground = p.plan("g");
+        assert_eq!(
+            kinds(&ground),
+            ["area", "area", "wall", "wall", "opening", "column", "area", "roomLabel", "grid", "dimension", "tag"],
+            "floor and room underneath, the roof's outline over the floor's contents, annotations on top"
+        );
+        // The upper level shows its own wall, the ground floor's walls faintly, and the grid line.
+        assert_eq!(kinds(&p.plan("f")), ["below", "below", "wall", "grid"]);
+        assert!(p.plan("nowhere").is_empty());
+    }
+
+    #[test]
+    fn drawn_items_carry_what_the_canvas_needs() {
+        let ground = house().plan("g");
+        let wall = ground.iter().find(|d| matches!(d, Draw::Wall { id, .. } if id == "n")).unwrap();
+        assert!(matches!(wall, Draw::Wall { pattern, .. } if pattern == "diagonal"), "painted brick is hatched");
+        // The east wall's line is its exterior face, so its body runs half a thickness to the interior.
+        let east = ground.iter().find(|d| matches!(d, Draw::Wall { id, .. } if id == "e")).unwrap();
+        assert!(matches!(east, Draw::Wall { ax, bx, .. } if (*ax - 3.9).abs() < 1e-9 && (*bx - 3.9).abs() < 1e-9));
+        let door = ground.iter().find(|d| matches!(d, Draw::Opening { .. })).unwrap();
+        assert!(matches!(door, Draw::Opening { x, y, angle, thickness, .. } if *x == 1.0 && *y == 0.0 && *angle == 0.0 && *thickness == 0.2));
+        let dim = ground.iter().find(|d| matches!(d, Draw::Dimension { .. })).unwrap();
+        assert!(matches!(dim, Draw::Dimension { py, millimetres, .. } if *py == -0.6 && *millimetres == 4000.0));
+        let tag = ground.iter().find(|d| matches!(d, Draw::Tag { .. })).unwrap();
+        assert!(matches!(tag, Draw::Tag { label, tx, ty, .. } if label == "Door 1" && *tx == 1.0 && *ty == 0.0));
+        let json = serde_json::to_string(&ground[2]).unwrap();
+        assert!(json.starts_with(r#"{"t":"wall","id":"n","ax":0.0"#), "{json}");
+    }
+
+    #[test]
+    fn a_click_picks_the_most_particular_thing_under_it() {
+        let p = house();
+        let hit = |x, y| p.hit("g", pt(x, y), 0.1, 60.0, None, false).map(|s| s.id);
+        assert_eq!(hit(1.0, 0.0).as_deref(), Some("d"), "a door before its wall");
+        assert_eq!(hit(3.0, 0.05).as_deref(), Some("n"));
+        assert_eq!(hit(2.0, 1.5).as_deref(), Some("c"), "a column before the room it stands in");
+        assert_eq!(hit(1.0, -1.0).as_deref(), Some("tg"), "a tag before everything");
+        assert_eq!(hit(2.0, -0.6).as_deref(), Some("dm"), "a dimension is picked on its own line");
+        assert_eq!(hit(1.0, 5.0).as_deref(), Some("gr"));
+        assert_eq!(hit(1.0, 2.0).as_deref(), Some("rm"), "then the areas, room first");
+        assert_eq!(hit(9.0, 9.0), None);
+        assert_eq!(p.hit("f", pt(1.0, 2.0), 0.1, 60.0, None, false), None, "nothing of the ground floor on the first");
+    }
+
+    #[test]
+    fn clicking_an_area_again_moves_on_to_the_one_beneath() {
+        let p = house();
+        let next = |current: &str| p.hit("g", pt(1.0, 2.0), 0.1, 60.0, Some(current), true).map(|s| s.id).unwrap();
+        assert_eq!(next("rm"), "fl");
+        assert_eq!(next("fl"), "rf");
+        assert_eq!(next("rf"), "rm", "and round again");
+        assert_eq!(next("something else"), "rm");
+    }
+
+    #[test]
+    fn a_door_is_hosted_by_the_nearest_wall_and_kept_inside_it() {
+        let p = house();
+        let host = p.host("g", pt(3.99, -0.2), 0.9, 0.4).unwrap();
+        assert_eq!(host.wall_id, "n");
+        assert!((host.offset - 3.55).abs() < 1e-9, "clamped half a door from the end");
+        assert_eq!((host.y, host.angle), (0.0, 0.0));
+        assert!(p.host("g", pt(2.0, 1.5), 0.9, 0.4).is_none(), "too far from any wall");
+    }
+
+    #[test]
+    fn bounds_and_boxes_work_from_the_elements_themselves() {
+        let p = house();
+        let (min, max) = p.bounds("g").unwrap();
+        assert_eq!((min, max), (pt(-1.0, -1.0), pt(5.0, 5.0)), "out to the grid line and the tag");
+        assert!(p.bounds("nowhere").is_some(), "grid lines are on every level");
+        let ids: Vec<String> = p.inside("g", pt(1.5, 1.0), pt(2.5, 2.0)).into_iter().map(|s| s.id).collect();
+        assert_eq!(ids, ["fl", "rf", "c", "rm"], "everything whose middle is in the box");
+        assert!(p.contains(&Sel::new(Kind::Room, "rm"), pt(1.0, 1.0)) && !p.contains(&Sel::new(Kind::Room, "rm"), pt(9.0, 1.0)));
+        assert_eq!(p.handle_at(&Sel::new(Kind::Wall, "n"), pt(3.95, 0.02), 0.1), Some(Part::B));
+        assert_eq!(p.handle_at(&Sel::new(Kind::Slab, "fl"), pt(4.0, 3.0), 0.1), Some(Part::Corner(2)));
+        assert_eq!(p.handle_at(&Sel::new(Kind::Column, "c"), pt(2.0, 1.5), 0.1), None);
+    }
+}
