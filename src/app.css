@@ -10,7 +10,7 @@
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
-body { display: grid; grid-template-rows: auto auto 1fr auto; grid-template-columns: minmax(0, 1fr); background: var(--bg); color: var(--text);
+body { display: grid; grid-template-rows: auto auto auto 1fr auto; grid-template-columns: minmax(0, 1fr); background: var(--bg); color: var(--text);
   font: 12.5px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -27,7 +27,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .quick button { display: grid; place-items: center; width: 28px; height: 26px; border: 1px solid transparent; border-radius: 4px; background: transparent; }
 .quick button:hover:not(:disabled) { background: var(--raised); border-color: var(--line); }
 .sep { width: 1px; height: 18px; background: var(--line); margin: 0 5px; }
-#name { margin-left: auto; width: min(300px, 34vw); text-align: right; background: transparent; border: 1px solid transparent; border-radius: 5px; padding: 3px 8px; font-weight: 600; }
+#name { field-sizing: content; min-width: 60px; max-width: 34vw; text-align: center; background: transparent; border: 1px solid transparent; border-radius: 5px; padding: 3px 8px; font-weight: 600; }
 #name:hover, #name:focus { border-color: var(--line); background: var(--panel); }
 
 /* Ribbon */
@@ -300,3 +300,40 @@ h2 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 8px; font-siz
 .statusbar .cell { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .statusbar .cell:has(select), .statusbar .cell:last-child { flex: none; }
 .tabs { overflow-x: auto; scrollbar-width: none; }
+
+/* The arrangement people coming from desktop BIM programs expect: a title in the middle of the top bar, a File
+   menu before the ribbon's tabs, an options bar under the ribbon, and a view picker in the corner of the 3D view. */
+.titletext { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 2px; white-space: nowrap; overflow: hidden; color: var(--muted); }
+.titletext span { overflow: hidden; text-overflow: ellipsis; }
+.quick.right { border-left: 0; padding-left: 0; }
+.iconlink { display: grid; place-items: center; width: 28px; height: 26px; border-radius: 4px; color: inherit; }
+.iconlink:hover { background: var(--raised); }
+.ribbon { position: relative; }
+.tabs .file-tab { background: var(--accent-ink); color: #fff; font-weight: 600; border-radius: 4px 4px 0 0; padding: 5px 16px; margin-right: 4px; }
+.tabs .file-tab:hover, .tabs .file-tab[aria-expanded="true"] { background: var(--accent); }
+.filemenu { position: absolute; z-index: 30; top: 30px; left: 8px; display: flex; gap: 4px; padding: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 0 6px 6px 6px; box-shadow: 0 12px 32px rgb(27 32 48 / .18); max-width: calc(100vw - 16px); overflow: auto; }
+.filemenu[hidden] { display: none; }
+.filemenu .col { display: grid; align-content: start; gap: 1px; min-width: 190px; padding: 0 6px; }
+.filemenu .col + .col { border-left: 1px solid var(--line); }
+.filemenu strong { padding: 8px 8px 3px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.filemenu .col > strong:first-child { padding-top: 2px; }
+.filemenu button { text-align: left; padding: 5px 8px; border: 1px solid transparent; border-radius: 4px; background: transparent; white-space: nowrap; }
+.filemenu button:hover, .filemenu button:focus-visible { background: var(--accent-soft); border-color: var(--accent); }
+.optionsbar { display: flex; align-items: center; gap: 12px; min-height: 26px; padding: 2px 12px; background: var(--chrome); border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; min-width: 0; }
+.optionsbar strong { color: var(--accent-ink); }
+.optionsbar span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.type .grow { flex: 1; min-width: 0; }
+#edit-type { padding: 3px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--chrome); white-space: nowrap; }
+#edit-type:hover { border-color: var(--accent); background: var(--accent-soft); }
+.tree .branch { cursor: pointer; user-select: none; }
+.tree .branch::before { content: '\2212'; display: inline-grid; place-items: center; width: 11px; height: 11px; margin-right: 6px; border: 1px solid var(--muted); border-radius: 2px; font-size: 10px; line-height: 1; color: var(--muted); vertical-align: 1px; }
+.tree .branch[data-collapsed]::before { content: '+'; }
+.view .canvas { position: relative; }
+.viewpick { position: absolute; top: 10px; right: 10px; z-index: 5; display: grid; grid-template-areas: 'h n .' 'w t e' '. s .'; gap: 2px; padding: 4px; background: rgb(252 252 255 / .82); border: 1px solid var(--line); border-radius: 8px; backdrop-filter: blur(4px); }
+.viewpick button { display: grid; place-items: center; width: 30px; height: 26px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); font-size: 10.5px; font-weight: 600; color: var(--muted); }
+.viewpick button[data-view="top"] { color: var(--text); }
+.viewpick button[data-view="3d"] { border-color: transparent; background: transparent; }
+.viewpick button svg { width: 15px; height: 15px; }
+.viewpick button:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+.viewpick button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+@media (max-width: 560px) { .optionsbar, .titletext span { display: none; } }
