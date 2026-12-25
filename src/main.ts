@@ -1,3 +1,4 @@
+import { applyRvtModel, type RvtModel } from './rvt-import';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import * as THREE from 'three';
@@ -2266,6 +2267,80 @@ ifcInput.addEventListener('change', async () => {
   }
 });
 
+/**
+ * Read a Revit file as an editable project in this editor's own format. The open Revit reader decodes the
+ * file; its walls, curtain walls, doors, windows, levels, wall types and materials are mapped straight from
+ * what it decodes, and the other kinds of element are measured from the shapes it recovers. Resolves with a
+ * line about what was made and what was left out.
+ */
+function importRvtFile(bytes: Uint8Array, fileName: string): Promise<string> {
+  rvtWorker?.terminate();
+  const worker = (rvtWorker = new Worker(new URL('./rvt-worker.ts', import.meta.url), { type: 'module' }));
+  status(`Reading ${fileName}…`);
+  return new Promise<string>((resolve, reject) => {
+    worker.addEventListener('error', (e) => reject(new Error(e.message || 'the Revit reader failed to start')));
+    worker.addEventListener('message', async (ev) => {
+      const msg = ev.data;
+      if (msg.type === 'progress') {
+        const pct = msg.total ? ` ${Math.round((100 * msg.done) / msg.total)}%` : '';
+        status(`Reading ${fileName}: ${msg.stage}${pct}`);
+      } else if (msg.type === 'error') {
+        reject(new Error(msg.message));
+      } else if (msg.type === 'model') {
+        try {
+          const name = fileName.replace(/\.(rvt|rte)$/i, '');
+          // What can be measured from the shapes the reader recovers; a file with none starts from an empty project.
+          let shaped: Awaited<ReturnType<typeof importIfc>> | null = null;
+          try {
+            shaped = await importIfc(new TextEncoder().encode(msg.ifc as string), name);
+          } catch {
+            shaped = null;
+          }
+          const project = parseProject(shaped?.project ?? { version: 1, name, levels: [{ id: 'level-1', name: 'Level 1', elevation: 0, height: 3 }] });
+          const mapped = applyRvtModel(project, msg.model as RvtModel);
+          const read = parseProject(project);
+          if (!read.walls.length && !read.slabs.length && !read.columns.length) throw new Error('The reader recovered no walls, floors or columns from it to make elements from. Link it as a reference instead.');
+          store.load(read);
+          plan.fit();
+          view3d.fit();
+          const count = (n: number, one: string, many = `${one}s`) => (n ? `${n} ${n === 1 ? one : many}` : '');
+          const direct = [count(mapped.walls, 'wall'), count(mapped.curtainWalls, 'curtain wall'), count(mapped.doors, 'door'), count(mapped.windows, 'window'), count(mapped.wallTypes, 'wall type'), count(mapped.materials, 'material')].filter(Boolean).join(', ');
+          const fitted = [count(read.slabs.length, 'floor or roof', 'floors and roofs'), count(read.columns.length, 'column'), count(read.stairs.length, 'stair'), count(read.members.length, 'beam')].filter(Boolean).join(', ');
+          const left = Object.entries(shaped?.left ?? {}).filter(([kind]) => !(kind === 'IFCPLATE' && mapped.curtainWalls) && kind !== 'IFCCURTAINWALL');
+          const missed = left.reduce((sum, [, n]) => sum + n, 0);
+          const release = msg.release ? ` (Revit ${msg.release})` : '';
+          resolve(
+            `${fileName}${release} imported into this editor's format on ${count(read.levels.length, 'level')}. Mapped from the Revit model: ${direct || 'nothing'}.` +
+              (fitted ? ` Measured from its shapes: ${fitted}.` : '') +
+              (missed ? ` ${missed} other element${missed === 1 ? ' was' : 's were'} left out (${left.slice(0, 4).map(([kind, n]) => `${n} ${kind.replace(/^IFC/, '').toLowerCase()}`).join(', ')}): link the file as well to see them.` : '') +
+              ' How much of a Revit file can be read depends on its release.',
+          );
+        } catch (err) {
+          reject(err);
+        }
+      }
+    });
+    worker.postMessage({ bytes, want: 'model' }, [bytes.buffer]);
+  }).finally(() => {
+    worker.terminate();
+    if (rvtWorker === worker) rvtWorker = null;
+  });
+}
+
+const rvtImportInput = $<HTMLInputElement>('rvt-import-file');
+$('import-rvt').addEventListener('click', () => rvtImportInput.click());
+rvtImportInput.addEventListener('change', async () => {
+  const file = rvtImportInput.files?.[0];
+  rvtImportInput.value = '';
+  if (!file) return;
+  if (store.project.walls.length && !confirm(`Import ${file.name} as a new project? The current one will be replaced.`)) return;
+  try {
+    status(await importRvtFile(new Uint8Array(await file.arrayBuffer()), file.name));
+  } catch (err) {
+    status(`Could not import ${file.name}. ${(err as Error).message}`, true);
+  }
+});
+
 const ifcImportInput = $<HTMLInputElement>('ifc-import-file');
 $('import-ifc').addEventListener('click', () => ifcImportInput.click());
 ifcImportInput.addEventListener('change', async () => {
@@ -4221,5 +4296,5 @@ view3d.fit();
 
 // For debugging from the browser console in development.
 if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
-  Object.assign(window, { bim: { workshare, checkOuts, store, plan, view3d, view, openRvt, openIfc, importIfcFile, openCloud, runGraph, readGraph, showPlanView, loadGroupFile, openDxf, openPdf, toIfc, parseProject } });
+  Object.assign(window, { bim: { workshare, checkOuts, store, plan, view3d, view, openRvt, openIfc, importIfcFile, importRvtFile, openCloud, runGraph, readGraph, showPlanView, loadGroupFile, openDxf, openPdf, toIfc, parseProject } });
 }

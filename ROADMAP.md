@@ -121,7 +121,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 
 | Feature | Status | Notes |
 |---|---|---|
-| Link Revit model | blocked | `.rvt` shown as a read-only reference; geometry depends on the file's Revit release; the format is closed, so no more can be read with open tools |
+| Link or import Revit model | partial | `.rvt` shown as a read-only reference, or imported into this editor's own format with the open rvt-rs reader: levels by their Revit names, straight walls on their lines with their Revit types, layers and materials, curtain walls from their panels, doors and windows in their host walls, and Revit names kept, all mapped from what the reader decodes; floors, roofs, stairs, columns and beams are measured from the shapes it recovers; how much is read depends on the file's Revit release (the reader covers 2024 to 2027 best), and it has been tried on one sample file only |
 | Export IFC | done | IFC4; validated by parsing with web-ifc |
 | Export glTF | done | |
 | Export `.rvt` | blocked | no open tool writes a file Revit opens; Autodesk's cloud Revit engine is the one real route |
