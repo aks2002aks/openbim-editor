@@ -465,6 +465,10 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
                 let void = w.add(format!("IFCOPENINGELEMENT('{id}',$,'Opening',$,$,{void_placement},{void_shape},$,.OPENING.)"));
                 let id = w.guid();
                 w.add(format!("IFCRELVOIDSELEMENT('{id}',$,$,$,{wall_ref},{void})"));
+                // An opening without a leaf is a hole and nothing more.
+                if project.opening_type(&o.kind, o.type_id.as_deref()).is_some_and(|t| t.style == "void") {
+                    continue;
+                }
 
                 let is_door = o.kind == "door";
                 let name = text(&format!("{} {}.{}", if is_door { "Door" } else { "Window" }, wall_index + 1, i + 1));

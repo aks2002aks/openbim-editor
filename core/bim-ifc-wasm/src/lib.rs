@@ -57,19 +57,40 @@ pub fn read_ifc(text: &str) -> Result<Shapes, String> {
 
 /// Every element with a shape, each with its IFC type and its triangles' corners in the plan's axes
 /// (the file's x, minus its y, and its z as the height). Openings are not cut: an element is measured whole.
+/// Of the openings themselves, those that hold no door or window are given too.
 pub fn read_elements(text: &str) -> Result<Vec<import::Element>, String> {
     if !text.contains("ISO-10303-21") {
         return Err("It is not an IFC file.".into());
     }
     let mut decoder = EntityDecoder::new(text);
     let router = GeometryRouter::with_units(text, &mut decoder);
+    // What each opening is cut into, for those that no door or window fills.
+    let mut cut: std::collections::BTreeMap<u32, u32> = Default::default();
+    let mut filled = vec![];
+    let mut scanner = EntityScanner::new(text);
+    while let Some((_, type_name, start, end)) = scanner.next_entity() {
+        if !matches!(type_name, "IFCRELVOIDSELEMENT" | "IFCRELFILLSELEMENT") {
+            continue;
+        }
+        let Ok(tie) = decoder.decode_at(start, end) else { continue };
+        let (Some(a), Some(b)) = (tie.get_ref(4), tie.get_ref(5)) else { continue };
+        if type_name == "IFCRELVOIDSELEMENT" {
+            cut.insert(b, a);
+        } else {
+            filled.push(a);
+        }
+    }
+    cut.retain(|opening, _| !filled.contains(opening));
     let mut scanner = EntityScanner::new(text);
     let mut out = vec![];
     while let Some((_, type_name, start, end)) = scanner.next_entity() {
-        if !has_geometry_by_name(type_name) || type_name == "IFCOPENINGELEMENT" {
+        if !has_geometry_by_name(type_name) {
             continue;
         }
         let Ok(element) = decoder.decode_at(start, end) else { continue };
+        if type_name == "IFCOPENINGELEMENT" && !cut.contains_key(&element.id) {
+            continue;
+        }
         let Ok(parts) = router.process_element_parts(&element, &mut decoder) else { continue };
         let mut points = vec![];
         for mesh in parts {
@@ -85,7 +106,7 @@ pub fn read_elements(text: &str) -> Result<Vec<import::Element>, String> {
             let word = |i: usize| element.get_string(i).unwrap_or("").to_string();
             // A space's third attribute is often only its number; what the room is called is its eighth.
             let name = Some(word(7)).filter(|long| type_name == "IFCSPACE" && !long.trim().is_empty()).unwrap_or_else(|| word(2));
-            out.push(import::Element { kind: type_name.to_string(), name, type_name: word(4), points, id: element.id, layers: vec![] });
+            out.push(import::Element { kind: type_name.to_string(), name, type_name: word(4), points, id: element.id, layers: vec![], cut_into: cut.get(&element.id).copied() });
         }
     }
     // What each element is built of, where the file says: its layers, each a material's name and a thickness in metres.
@@ -345,7 +366,7 @@ mod tests {
     fn loose_glass_panels_become_one_curtain_wall() {
         // Two storeys-high rows of three panels in one plane, a mullion between them, and one panel far away.
         let panel = |id: u32, x0: f64, x1: f64, y: f64, z0: f64, z1: f64, kind: &str| import::Element {
-            kind: kind.into(), name: String::new(), type_name: String::new(), id, layers: vec![],
+            kind: kind.into(), name: String::new(), type_name: String::new(), id, cut_into: None, layers: vec![],
             points: (0..8).map(|i| [if i & 1 == 0 { x0 } else { x1 }, if i & 2 == 0 { y } else { y + 0.02 }, if i & 4 == 0 { z0 } else { z1 }]).collect(),
         };
         let mut parts = vec![];
@@ -372,6 +393,23 @@ mod tests {
         let frame = made["project"]["openings"][0]["wallId"].as_str().unwrap();
         let wall = made["project"]["walls"].as_array().unwrap().iter().find(|w| w["id"] == frame).unwrap();
         assert!((wall["ax"].as_f64().unwrap() - 1.0).abs() < 0.01 && (wall["bx"].as_f64().unwrap() - 2.2).abs() < 0.01, "{wall}");
+    }
+
+    #[test]
+    fn a_way_through_a_wall_comes_back_without_a_door_in_it() {
+        let project = bim_core::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"w","levelId":"l","ax":0,"ay":0,"bx":6,"by":0,"thickness":0.2,"height":3}],
+            "openings":[{"id":"d","wallId":"w","kind":"door","type":"door-opening-1000","offset":2,"width":1.4,"height":2.2,"sill":0}]}"#,
+        )
+        .unwrap();
+        let text = bim_core::ifc::to_ifc(&project, "2026-01-01T00:00:00", 1);
+        let back: serde_json::Value = serde_json::from_str(&import_ifc(&text, "t").unwrap()).unwrap();
+        let hole = &back["project"]["openings"][0];
+        assert_eq!((hole["kind"].as_str(), hole["type"].as_str()), (Some("door"), Some("door-opening-1000")), "{hole}");
+        assert!((hole["width"].as_f64().unwrap() - 1.4).abs() < 0.01 && hole["sill"] == 0.0, "{hole}");
+        assert_eq!(back["sources"]["ifc-wall-1"].as_array().unwrap().len(), 1);
+        bim_core::parse::parse_project(&back["project"].to_string()).unwrap();
     }
 
     #[test]

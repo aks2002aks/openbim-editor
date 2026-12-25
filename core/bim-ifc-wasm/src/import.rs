@@ -19,6 +19,8 @@ pub struct Element {
     pub id: u32,
     /// What it is built of, where the file says: each layer's material name and thickness in metres.
     pub layers: Vec<(String, f64)>,
+    /// For a hole cut into something and filled by no door or window: the number of what it is cut into.
+    pub cut_into: Option<u32>,
 }
 
 struct WallFit {
@@ -590,7 +592,10 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
     }
     // The names the file gives its elements, kept as a text parameter on each.
     let mut names: BTreeMap<String, String> = BTreeMap::new();
+    // The numbers in the file of what each element was made from.
+    let mut sources: BTreeMap<String, Vec<u32>> = BTreeMap::new();
     let mut name = |id: &str, e: &Element| {
+        sources.entry(id.to_string()).or_default().push(e.id);
         if !e.name.trim().is_empty() {
             names.insert(id.to_string(), e.name.trim().to_string());
         }
@@ -789,6 +794,33 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
         }));
     }
 
+    // A hole with nothing in it: a way through, or the place where a glazed wall is set into this one.
+    for e in elements.iter().filter(|e| e.kind == "IFCOPENINGELEMENT") {
+        let Some(i) = wall_source.iter().position(|s| Some(s.id) == e.cut_into).filter(|i| walls[*i].bulge.is_none()) else { continue };
+        let w = &walls[i];
+        let len = (w.b.0 - w.a.0).hypot(w.b.1 - w.a.1);
+        let d = ((w.b.0 - w.a.0) / len, (w.b.1 - w.a.1) / len);
+        let along = |x: f64, y: f64| (x - w.a.0) * d.0 + (y - w.a.1) * d.1;
+        let (u0, u1) = range(e.points.iter().map(|p| along(p[0], p[1])));
+        let (z0, z1) = range(e.points.iter().map(|p| p[2]));
+        let (u0, u1, z0, z1) = (u0.max(0.0), u1.min(len), z0.max(w.base), z1.min(w.base + w.height));
+        // Narrower ones are only where walls are trimmed against each other.
+        if u1 - u0 < 0.3 || z1 - z0 < 0.05 {
+            continue;
+        }
+        let glazed = walls.iter().filter(|g| g.glazed.is_some()).any(|g| {
+            let (x, y) = ((g.a.0 + g.b.0) / 2.0, (g.a.1 + g.b.1) / 2.0);
+            let across = (-(x - w.a.0) * d.1 + (y - w.a.1) * d.0).abs();
+            across < 0.4 && (u0..u1).contains(&along(x, y))
+        });
+        let way = !glazed && z0 - w.base < 0.15 && z1 - z0 > 1.8;
+        openings.push(serde_json::json!({
+            "id": format!("ifc-opening-{}", openings.len() + 1), "wallId": format!("ifc-wall-{}", i + 1), "kind": if way { "door" } else { "window" },
+            "type": if way { "door-opening-1000" } else { "window-opening-1000" },
+            "offset": round((u0 + u1) / 2.0), "width": round(u1 - u0), "height": round(z1 - z0), "sill": round(z0 - w.base),
+        }));
+    }
+
     let mut slab_json: Vec<serde_json::Value> = slabs
         .iter()
         .enumerate()
@@ -926,7 +958,7 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
         }));
     }
     for e in elements {
-        if !matches!(e.kind.as_str(), "IFCSPACE" | "IFCWALL" | "IFCWALLSTANDARDCASE" | "IFCSLAB" | "IFCDOOR" | "IFCWINDOW" | "IFCCOLUMN" | "IFCROOF" | "IFCSTAIR" | "IFCSTAIRFLIGHT" | "IFCBEAM" | "IFCRAMP" | "IFCRAMPFLIGHT" | "IFCRAILING" | "IFCFOOTING") {
+        if !matches!(e.kind.as_str(), "IFCSPACE" | "IFCOPENINGELEMENT" | "IFCWALL" | "IFCWALLSTANDARDCASE" | "IFCSLAB" | "IFCDOOR" | "IFCWINDOW" | "IFCCOLUMN" | "IFCROOF" | "IFCSTAIR" | "IFCSTAIRFLIGHT" | "IFCBEAM" | "IFCRAMP" | "IFCRAMPFLIGHT" | "IFCRAILING" | "IFCFOOTING") {
             if !in_glazing.contains(&e.id) {
                 leave(&e.kind);
             }
@@ -950,6 +982,16 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
     let level_json: Vec<serde_json::Value> = (0..levels.len())
         .map(|i| serde_json::json!({ "id": level_id(i), "name": format!("Level {}", i + 1), "elevation": levels[i], "height": level_height(i) }))
         .collect();
+    // A glazed wall was made from every panel and mullion on it.
+    for e in elements.iter().filter(|e| in_glazing.contains(&e.id)) {
+        let (x, y, z) = centre(&e.points);
+        if let Some(i) = walls.iter().position(|w| w.glazed.is_some() && on_wall(w, x, y, z)) {
+            let from = sources.entry(format!("ifc-wall-{}", i + 1)).or_default();
+            if !from.contains(&e.id) {
+                from.push(e.id);
+            }
+        }
+    }
     let mut project = serde_json::json!({
         "version": 1, "name": project_name, "levels": level_json, "walls": wall_json, "openings": openings, "slabs": slab_json,
         "columns": columns, "stairs": stairs, "ramps": ramps, "railings": railings, "footings": footings, "members": members, "shafts": shafts, "rooms": rooms, "types": types,
@@ -961,7 +1003,7 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
     serde_json::json!({
         "project": project,
         "made": { "levels": levels.len(), "walls": walls.len() - glazed_walls, "curtainWalls": glazed_walls, "rooms": rooms.len(), "doors": doors, "windows": windows, "slabs": slabs.len(), "shafts": shafts.len(), "roofs": roofs, "stairs": stairs.len(), "ramps": ramps.len(), "railings": railings.len(), "footings": footings.len(), "beams": members.len(), "columns": columns.len(), "wallTypes": types.len(), "names": names.len() },
-        "left": left,
+        "left": left, "sources": sources,
     })
     .to_string()
 }
