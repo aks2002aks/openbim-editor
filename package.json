@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "build:core": "sh scripts/build-core.sh",
     "test:core": "sh scripts/build-core.sh --offline",
-    "share": "sh scripts/share.sh"
+    "share": "sh scripts/share.sh",
+    "mcp": "cd core && cargo run --quiet --release -p bim-mcp --"
   },
   "dependencies": {
     "rvt-web-viewer": "file:./vendor/rvt-web-viewer",

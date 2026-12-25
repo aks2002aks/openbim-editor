@@ -87,6 +87,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bim-mcp"
+version = "0.1.0"
+dependencies = [
+ "bim-core",
+ "serde_json",
+]
+
+[[package]]
 name = "bim-pdf-wasm"
 version = "0.1.0"
 dependencies = [
