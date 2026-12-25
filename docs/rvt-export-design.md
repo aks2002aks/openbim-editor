@@ -73,6 +73,26 @@ What this does and does not show:
 
 A file built this way to pass the open viewer would be readable by that viewer and by this editor, and by nothing else that is known. That is no more than this editor's own `.bim.json` already gives.
 
+## Tested against Autodesk's own engine
+
+Autodesk Viewer (viewer.autodesk.com) converts an uploaded `.rvt` with Autodesk's own Revit engine, so it is a true check. Five files were uploaded, all made from the Einhoven sample:
+
+| File | What was done to it | Autodesk's verdict |
+|---|---|---|
+| The sample, untouched | nothing | **opens**; shows the curtain wall and the wall with two windows |
+| Same streams, container rewritten | written again by rvt-rs's writer; every stream's bytes unchanged, 8,140 bytes of the container differ | **opens** |
+| One stream re-packed | `Partitions/2` unpacked and packed again with identical content | **"The file is corrupt"** |
+| One stream re-packed, sizes corrected | as above, with the stored-size fields before and after each gzip member updated | **"The file is corrupt"** |
+| Wall raised to 4 m | content changed in 66 places, re-packed | **"The file is corrupt"** |
+
+What this settles:
+
+- **The container is not the obstacle.** A compound file laid out differently from Revit's own is accepted.
+- **Revit checks each stream's stored bytes.** The same content packed again, even with its size fields corrected, is refused. Something in the stream covers the packed bytes. The stream ends with a 269-byte block (a short table, then about 200 bytes that look random), of the same kind as the 353-byte page blocks. It is not MD5, SHA-1, SHA-2, SHA-3, BLAKE2, CRC-32 or Adler-32 of the stream, its members or its unpacked content.
+- So **no stream of an `.rvt` can be changed and still be accepted by Revit** until that block can be computed. This is stage 1 of the design below, and it is now known to be required, not optional.
+
+The open reader accepted all five files, which shows how much more forgiving it is than Revit.
+
 ## Routes that work now
 
 - **Export IFC, open in Revit.** Works today from this editor with no account. Revit opens the IFC and saves a `.rvt`.
