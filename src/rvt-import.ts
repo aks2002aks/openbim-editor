@@ -4,14 +4,15 @@
  * The open Revit reader (rvt-rs) decodes an .rvt into a model of its elements: each with its Revit name and
  * id, its level, where it stands, its size, its host and its type's layers. This file maps that model
  * straight onto our elements: levels by their Revit names, straight walls on their own lines with their
- * types and layers, curtain walls from their panels, and doors and windows in their host walls.
+ * types and layers, curtain walls from their panels, doors and windows in their host walls, floors by their
+ * outlines, rooms with their numbers and names, and placed families as components of their size.
  *
  * Kinds the model does not describe well enough to map by their own numbers (floors, roofs, stairs, columns
  * and the rest) are taken from the shapes the reader recovers, as an IFC file's are; the project handed in
  * here already holds those. What is mapped directly replaces the same element measured from its shape.
  */
 
-import type { Opening, Project, Wall } from './model';
+import type { Component, Opening, Project, Room, Slab, Wall } from './model';
 
 const FOOT = 0.3048;
 
@@ -24,7 +25,8 @@ interface RvtElement {
   storey_index?: number | null;
   location_feet?: [number, number, number];
   rotation_radians?: number | null;
-  extrusion?: { width_feet: number; depth_feet: number; height_feet: number } | null;
+  extrusion?: { width_feet: number; depth_feet: number; height_feet: number; profile_override?: { ArbitraryClosed?: { points: [number, number][] } } | null } | null;
+  property_set?: { properties?: { name: string; value?: { value?: unknown } }[] } | null;
   host_element_index?: number | null;
   material_layer_set_index?: number | null;
   whole?: number;
@@ -49,6 +51,9 @@ export interface RvtMapped {
   windows: number;
   wallTypes: number;
   materials: number;
+  floors: number;
+  rooms: number;
+  components: number;
 }
 
 const round = (v: number) => Math.round(v * 10_000) / 10_000;
@@ -64,7 +69,7 @@ const colour = (packed: number | undefined) => {
  * The project is changed in place and should be read again by the core afterwards, which checks it.
  */
 export function applyRvtModel(project: Project, model: RvtModel): RvtMapped {
-  const made: RvtMapped = { levels: 0, walls: 0, curtainWalls: 0, doors: 0, windows: 0, wallTypes: 0, materials: 0 };
+  const made: RvtMapped = { levels: 0, walls: 0, curtainWalls: 0, doors: 0, windows: 0, wallTypes: 0, materials: 0, floors: 0, rooms: 0, components: 0 };
   const entities = model.entities ?? [];
   if (model.project_name) project.name = model.project_name;
 
@@ -200,6 +205,55 @@ export function applyRvtModel(project: Project, model: RvtModel): RvtMapped {
     }
   });
 
+  // An element's outline in plan: the one Revit keeps for it, or the rectangle of its size, set where it
+  // stands and turned as it is turned. Revit's y runs up the plan; ours runs down it.
+  const outline = (e: RvtElement) => {
+    const [cx, cy] = e.location_feet!;
+    const [w, d] = [e.extrusion!.width_feet / 2, e.extrusion!.depth_feet / 2];
+    const local = e.extrusion!.profile_override?.ArbitraryClosed?.points ?? [[-w, -d], [w, -d], [w, d], [-w, d]];
+    const [cos, sin] = [Math.cos(e.rotation_radians ?? 0), Math.sin(e.rotation_radians ?? 0)];
+    return local.map(([x, y]) => ({ x: round((cx + x * cos - y * sin) * FOOT), y: round(-(cy + x * sin + y * cos) * FOOT) }));
+  };
+  const said = (e: RvtElement, name: string) => {
+    const v = e.property_set?.properties?.find((p) => p.name === name)?.value?.value;
+    return v === undefined || v === null ? '' : String(v);
+  };
+  const slabs: Slab[] = [];
+  const rooms: Room[] = [];
+  const components: Component[] = [];
+  entities.forEach((e, index) => {
+    if (e.kind !== 'BuildingElement' || !e.location_feet || !e.extrusion) return;
+    const levelId = levelAt(e.storey_index);
+    if (e.ifc_type === 'IFCSLAB' && said(e, 'RevitClass') === 'Floor' && e.extrusion.height_feet > 0.01) {
+      // A floor: its outline, and how thick it is. Ours has its top at its level.
+      const slab = { id: `rvt-floor-${e.type_guid ?? index}`, levelId, kind: 'floor', points: outline(e), thickness: round(e.extrusion.height_feet * FOOT), pitch: 0 } as Slab;
+      if (slab.points.length < 3) return;
+      slabs.push(slab);
+      named(slab.id, e);
+      made.floors++;
+    } else if (e.ifc_type === 'IFCSPACE') {
+      // A room: its outline, with the number and name Revit gives it.
+      const points = outline(e);
+      if (points.length < 3) return;
+      const title = [said(e, 'RoomNumber'), said(e, 'RoomName')].filter(Boolean).join(' ') || e.name || 'Room';
+      rooms.push({ id: `rvt-room-${e.type_guid ?? index}`, levelId, name: title, points });
+      made.rooms++;
+    } else if ((e.ifc_type === 'IFCFURNITURE' || e.ifc_type === 'IFCBUILDINGELEMENTPROXY') && said(e, 'RevitClass') === 'FamilyInstance') {
+      // A placed family: a box of its size, of a family made here for its Revit type and named after it.
+      const [width, depth, height] = [e.extrusion.width_feet, e.extrusion.depth_feet, e.extrusion.height_feet].map((v) => round(Math.max(v * FOOT, 0.02)));
+      const title = [said(e, 'FamilyName'), said(e, 'TypeName')].filter(Boolean).join(': ') || e.name || 'Revit family';
+      const family = `rvt-family-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || index}`;
+      const families = (project.families ??= []);
+      if (!families.some((f) => f.id === family)) {
+        families.push({ id: family, name: title, category: e.ifc_type === 'IFCFURNITURE' ? 'Furniture' : 'Generic models', width, depth, height, materialId: project.materials[0].id, parts: [{ x: 0, y: height / 2, z: 0, sx: width, sy: height, sz: depth }] });
+      }
+      const component = { id: `rvt-component-${e.type_guid ?? index}`, levelId, family, x: round(e.location_feet[0] * FOOT), y: round(-e.location_feet[1] * FOOT), rotation: round((-(e.rotation_radians ?? 0) * 180) / Math.PI), width, depth, height } as Component;
+      components.push(component);
+      named(component.id, e);
+      made.components++;
+    }
+  });
+
   // Doors and windows, each in the wall Revit hosts it in: how far along that wall, how wide and high, and its sill.
   const openings: Opening[] = [];
   entities.forEach((e, index) => {
@@ -230,6 +284,9 @@ export function applyRvtModel(project: Project, model: RvtModel): RvtMapped {
   project.openings.push(...openings);
   project.members = kept(project.members);
   project.columns = kept(project.columns);
+  project.slabs = [...kept(project.slabs), ...slabs];
+  project.rooms = [...(project.rooms ?? []), ...rooms];
+  project.components = [...(project.components ?? []), ...components];
   for (const id of gone) delete values[id];
   if (Object.values(values).some((v) => 'rvt-name' in v) && !(project.parameters ?? []).some((p) => p.id === 'rvt-name')) {
     project.parameters = [...(project.parameters ?? []), { id: 'rvt-name', name: 'Revit name', category: 'all', kind: 'text' }];

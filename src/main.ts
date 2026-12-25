@@ -2299,14 +2299,24 @@ function importRvtFile(bytes: Uint8Array, fileName: string): Promise<string> {
           const project = parseProject(shaped?.project ?? { version: 1, name, levels: [{ id: 'level-1', name: 'Level 1', elevation: 0, height: 3 }] });
           const mapped = applyRvtModel(project, msg.model as RvtModel);
           const read = parseProject(project);
-          if (!read.walls.length && !read.slabs.length && !read.columns.length) throw new Error('The reader recovered no walls, floors or columns from it to make elements from. Link it as a reference instead.');
+          if (!read.walls.length && !read.slabs.length && !read.columns.length && !read.components.length && !read.rooms.length) throw new Error('The reader recovered no walls, floors or columns from it to make elements from. Link it as a reference instead.');
           store.load(read);
           plan.fit();
           view3d.fit();
           const count = (n: number, one: string, many = `${one}s`) => (n ? `${n} ${n === 1 ? one : many}` : '');
-          const direct = [count(mapped.walls, 'wall'), count(mapped.curtainWalls, 'curtain wall'), count(mapped.doors, 'door'), count(mapped.windows, 'window'), count(mapped.wallTypes, 'wall type'), count(mapped.materials, 'material')].filter(Boolean).join(', ');
-          const fitted = [count(read.slabs.length, 'floor or roof', 'floors and roofs'), count(read.columns.length, 'column'), count(read.stairs.length, 'stair'), count(read.members.length, 'beam')].filter(Boolean).join(', ');
-          const left = Object.entries(shaped?.left ?? {}).filter(([kind]) => !(kind === 'IFCPLATE' && mapped.curtainWalls) && kind !== 'IFCCURTAINWALL');
+          const direct = [count(mapped.walls, 'wall'), count(mapped.curtainWalls, 'curtain wall'), count(mapped.doors, 'door'), count(mapped.windows, 'window'), count(mapped.floors, 'floor'), count(mapped.rooms, 'room'), count(mapped.components, 'component'), count(mapped.wallTypes, 'wall type'), count(mapped.materials, 'material')].filter(Boolean).join(', ');
+          const fitted = [count(read.slabs.length - mapped.floors, 'floor or roof', 'floors and roofs'), count(read.columns.length, 'column'), count(read.stairs.length, 'stair'), count(read.members.length, 'beam')].filter(Boolean).join(', ');
+          // What the shapes left out, less what was mapped from the model instead: curtain walls with their panels, and placed families.
+          let placed = mapped.components;
+          const left = Object.entries(shaped?.left ?? {})
+            .filter(([kind]) => !(kind === 'IFCPLATE' && mapped.curtainWalls) && kind !== 'IFCCURTAINWALL' && kind !== 'IFCSPACE')
+            .map(([kind, n]): [string, number] => {
+              if (kind !== 'IFCFURNITURE' && kind !== 'IFCBUILDINGELEMENTPROXY') return [kind, n];
+              const taken = Math.min(n, placed);
+              placed -= taken;
+              return [kind, n - taken];
+            })
+            .filter(([, n]) => n > 0);
           const missed = left.reduce((sum, [, n]) => sum + n, 0);
           const release = msg.release ? ` (Revit ${msg.release})` : '';
           resolve(
