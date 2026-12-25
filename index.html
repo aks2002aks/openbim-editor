@@ -14,7 +14,6 @@
           <rect width="28" height="28" rx="6" />
           <path d="M7 20.5V11l7-4.5 7 4.5v9.5M7 15.5h14M14 15.5v5" />
         </svg>
-        <span>OpenBIM Editor</span>
       </div>
       <div class="quick" role="toolbar" aria-label="Quick access">
         <button id="new" title="New project"><svg viewBox="0 0 24 24"><path d="M6 21V3h8l4 4v14zM14 3v4h4" /></svg></button>
@@ -28,20 +27,55 @@
         <button id="quick-tile" title="Tile plan and 3D side by side"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM12 5v14" /></svg></button>
         <input id="file" type="file" accept=".json,application/json" hidden />
       </div>
-      <input id="name" aria-label="Project name" spellcheck="false" />
+      <div class="titletext" title="Program, project and the view in front">
+        <span>OpenBIM Editor -</span>
+        <input id="name" aria-label="Project name" spellcheck="false" />
+        <span id="title-view"></span>
+      </div>
+      <div class="quick right">
+        <a class="iconlink" href="https://github.com/aks2002aks/openbim-editor#readme" target="_blank" rel="noopener" title="Help: the project's guide"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 115 0c0 1.7-2.5 2-2.5 4M12 17v.5" /></svg></a>
+      </div>
     </header>
 
     <nav class="ribbon" aria-label="Tools">
       <div class="tabs" role="tablist">
+        <button type="button" class="file-tab" id="file-tab" aria-haspopup="menu" aria-expanded="false" title="File: new, open, save, import, export and print">File</button>
         <button role="tab" data-tab="architecture" aria-selected="true">Architecture</button>
         <button role="tab" data-tab="structure" aria-selected="false">Structure</button>
         <button role="tab" data-tab="systems" aria-selected="false">Systems</button>
-        <button role="tab" data-tab="annotate" aria-selected="false">Annotate</button>
-        <button role="tab" data-tab="site" aria-selected="false">Site</button>
         <button role="tab" data-tab="insert" aria-selected="false">Insert</button>
+        <button role="tab" data-tab="annotate" aria-selected="false">Annotate</button>
+        <button role="tab" data-tab="site" aria-selected="false">Massing &amp; Site</button>
         <button role="tab" data-tab="view" aria-selected="false">View</button>
         <button role="tab" data-tab="manage" aria-selected="false">Manage</button>
         <button role="tab" data-tab="modify" aria-selected="false">Modify</button>
+      </div>
+      <!-- The File menu: every way in and out of a project, each item pressing the tool it names. -->
+      <div class="filemenu" id="file-menu" role="menu" hidden>
+        <div class="col">
+          <strong>Project</strong>
+          <button role="menuitem" data-press="new">New</button>
+          <button role="menuitem" data-press="open">Open</button>
+          <button role="menuitem" data-press="save">Save</button>
+          <strong>Print</strong>
+          <button role="menuitem" data-press="open-sheet">Sheet of this plan</button>
+        </div>
+        <div class="col">
+          <strong>Open as an editable model</strong>
+          <button role="menuitem" data-press="import-rvt">Revit file (.rvt)</button>
+          <button role="menuitem" data-press="import-ifc">IFC file (.ifc)</button>
+          <strong>Link as a reference</strong>
+          <button role="menuitem" data-press="open-rvt">Revit file</button>
+          <button role="menuitem" data-press="open-ifc">IFC file</button>
+          <button role="menuitem" data-press="open-dxf">CAD drawing or mesh</button>
+          <button role="menuitem" data-press="open-image">Picture or PDF page</button>
+        </div>
+        <div class="col">
+          <strong>Export</strong>
+          <button role="menuitem" data-press="export-ifc">IFC, for Revit and other BIM tools</button>
+          <button role="menuitem" data-press="export-dxf">DXF, for CAD</button>
+          <button role="menuitem" data-press="export-glb">glTF, for viewers and renderers</button>
+        </div>
       </div>
 
       <div class="tabpanel" data-panel="architecture">
@@ -416,13 +450,17 @@
       </div>
     </nav>
 
+    <!-- Options bar: what the tool in hand is doing. -->
+    <div class="optionsbar" id="optionsbar"><strong id="options-context">Modify</strong><span id="options-hint"></span></div>
+
     <main id="workspace">
       <aside class="dock">
         <section class="panel" id="properties">
           <h2>Properties</h2>
           <div class="type">
             <div class="swatch" id="props-icon"></div>
-            <div><div id="props-kind" class="kind"></div><div id="props-sub" class="sub"></div></div>
+            <div class="grow"><div id="props-kind" class="kind"></div><div id="props-sub" class="sub"></div></div>
+            <button type="button" id="edit-type" data-press="open-types" title="Edit Type: the layers and names of the project's wall and floor types">Edit Type</button>
           </div>
           <div id="props"></div>
         </section>
@@ -459,6 +497,15 @@
           <div class="splitter col" id="split-views" role="separator" aria-orientation="vertical" aria-label="Resize the plan and 3D views" tabindex="0"></div>
           <section class="view" data-pane="3d">
             <div class="canvas"><canvas id="view3d"></canvas><canvas id="view3d-marks" aria-hidden="true"></canvas>
+              <!-- View picker: a face of the building to look at, or home for the 3D view. -->
+              <div class="viewpick" id="viewpick" role="group" aria-label="View direction">
+                <button data-view="north" title="Look from the north" style="grid-area:n">N</button>
+                <button data-view="west" title="Look from the west" style="grid-area:w">W</button>
+                <button data-view="top" title="Look from the top" style="grid-area:t">TOP</button>
+                <button data-view="east" title="Look from the east" style="grid-area:e">E</button>
+                <button data-view="south" title="Look from the south" style="grid-area:s">S</button>
+                <button data-view="3d" title="Home: the 3D view" style="grid-area:h"><svg viewBox="0 0 24 24"><path d="M4 20V10l8-6 8 6v10h-5v-6H9v6z" /></svg></button>
+              </div>
               <form class="overlay" id="sun-panel" hidden aria-label="Sun position" style="top:auto;bottom:8px">
                 <strong>Sun</strong>
                 <label>Latitude <input type="number" id="sun-latitude" min="-66" max="66" step="1" value="13" /></label>
@@ -538,5 +585,6 @@
       <span class="cell" id="core-version" title="The modelling core is Rust compiled to WebAssembly"></span>
     </footer>
     <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/chrome.ts"></script>
   </body>
 </html>
