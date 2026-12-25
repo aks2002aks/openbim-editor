@@ -66,7 +66,7 @@ pub fn read_elements(text: &str) -> Result<Vec<import::Element>, String> {
     let mut scanner = EntityScanner::new(text);
     let mut out = vec![];
     while let Some((_, type_name, start, end)) = scanner.next_entity() {
-        if !has_geometry_by_name(type_name) || matches!(type_name, "IFCOPENINGELEMENT" | "IFCSPACE") {
+        if !has_geometry_by_name(type_name) || type_name == "IFCOPENINGELEMENT" {
             continue;
         }
         let Ok(element) = decoder.decode_at(start, end) else { continue };
@@ -83,7 +83,9 @@ pub fn read_elements(text: &str) -> Result<Vec<import::Element>, String> {
         if !points.is_empty() {
             // An element's name is its third attribute and its type's name its fifth, in every kind of element.
             let word = |i: usize| element.get_string(i).unwrap_or("").to_string();
-            out.push(import::Element { kind: type_name.to_string(), name: word(2), type_name: word(4), points, id: element.id, layers: vec![] });
+            // A space's third attribute is often only its number; what the room is called is its eighth.
+            let name = Some(word(7)).filter(|long| type_name == "IFCSPACE" && !long.trim().is_empty()).unwrap_or_else(|| word(2));
+            out.push(import::Element { kind: type_name.to_string(), name, type_name: word(4), points, id: element.id, layers: vec![] });
         }
     }
     // What each element is built of, where the file says: its layers, each a material's name and a thickness in metres.
@@ -373,9 +375,24 @@ mod tests {
     }
 
     #[test]
+    fn rooms_come_with_their_names_and_outlines() {
+        let source = bim_core::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"a","levelId":"l","ax":0,"ay":0,"bx":6,"by":0,"thickness":0.2,"height":3}],
+            "rooms":[{"id":"r","levelId":"l","name":"Main bedroom","points":[{"x":0,"y":0},{"x":4,"y":0},{"x":4,"y":3},{"x":0,"y":3}]}]}"#,
+        )
+        .unwrap();
+        let made: serde_json::Value = serde_json::from_str(&import_ifc(&bim_core::ifc::to_ifc(&source, "2026-01-01T00:00:00", 1), "Back").unwrap()).unwrap();
+        assert_eq!((&made["made"]["rooms"], &made["left"]), (&1.into(), &serde_json::json!({})));
+        let back = bim_core::parse::parse_project(&made["project"].to_string()).unwrap();
+        assert_eq!(back.rooms[0].name, "Main bedroom");
+        assert!((bim_core::geometry::polygon_area(&back.rooms[0].points) - 12.0).abs() < 0.01);
+    }
+
+    #[test]
     fn an_export_comes_back_as_the_elements_it_was_made_from() {
         let made: serde_json::Value = serde_json::from_str(&import_ifc(&sample(), "Back").unwrap()).unwrap();
-        assert_eq!(made["made"], serde_json::json!({ "levels": 1, "walls": 4, "curtainWalls": 0, "doors": 1, "windows": 0, "slabs": 1, "shafts": 0, "roofs": 0, "stairs": 0, "ramps": 0, "railings": 0, "footings": 0, "beams": 0, "columns": 0, "wallTypes": 1, "names": 6 }));
+        assert_eq!(made["made"], serde_json::json!({ "levels": 1, "walls": 4, "curtainWalls": 0, "rooms": 0, "doors": 1, "windows": 0, "slabs": 1, "shafts": 0, "roofs": 0, "stairs": 0, "ramps": 0, "railings": 0, "footings": 0, "beams": 0, "columns": 0, "wallTypes": 1, "names": 6 }));
         // It is a sound project, and the editor reads it.
         let project = bim_core::parse::parse_project(&made["project"].to_string()).unwrap();
         assert_eq!((project.walls.len(), project.openings.len(), project.slabs.len()), (4, 1, 1));

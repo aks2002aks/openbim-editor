@@ -926,19 +926,33 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
         }));
     }
     for e in elements {
-        if !matches!(e.kind.as_str(), "IFCWALL" | "IFCWALLSTANDARDCASE" | "IFCSLAB" | "IFCDOOR" | "IFCWINDOW" | "IFCCOLUMN" | "IFCROOF" | "IFCSTAIR" | "IFCSTAIRFLIGHT" | "IFCBEAM" | "IFCRAMP" | "IFCRAMPFLIGHT" | "IFCRAILING" | "IFCFOOTING") {
+        if !matches!(e.kind.as_str(), "IFCSPACE" | "IFCWALL" | "IFCWALLSTANDARDCASE" | "IFCSLAB" | "IFCDOOR" | "IFCWINDOW" | "IFCCOLUMN" | "IFCROOF" | "IFCSTAIR" | "IFCSTAIRFLIGHT" | "IFCBEAM" | "IFCRAMP" | "IFCRAMPFLIGHT" | "IFCRAILING" | "IFCFOOTING") {
             if !in_glazing.contains(&e.id) {
                 leave(&e.kind);
             }
         }
     }
 
+    // Rooms as the file outlines them, for those that have a name.
+    let rooms: Vec<serde_json::Value> = elements
+        .iter()
+        .filter(|e| e.kind == "IFCSPACE" && !e.name.trim().is_empty())
+        .enumerate()
+        .map(|(i, e)| {
+            let base = range(e.points.iter().map(|p| p[2])).0;
+            let outline = fit_slab(&e.points).map(|s| s.0).unwrap_or_else(|| {
+                let (x, y) = (range(e.points.iter().map(|p| p[0])), range(e.points.iter().map(|p| p[1])));
+                vec![(x.0, y.0), (x.1, y.0), (x.1, y.1), (x.0, y.1)]
+            });
+            serde_json::json!({ "id": format!("ifc-room-{}", i + 1), "levelId": level_id(level_of(base)), "name": e.name.trim(), "points": outline.iter().map(|p| point(*p)).collect::<Vec<_>>() })
+        })
+        .collect();
     let level_json: Vec<serde_json::Value> = (0..levels.len())
         .map(|i| serde_json::json!({ "id": level_id(i), "name": format!("Level {}", i + 1), "elevation": levels[i], "height": level_height(i) }))
         .collect();
     let mut project = serde_json::json!({
         "version": 1, "name": project_name, "levels": level_json, "walls": wall_json, "openings": openings, "slabs": slab_json,
-        "columns": columns, "stairs": stairs, "ramps": ramps, "railings": railings, "footings": footings, "members": members, "shafts": shafts, "types": types,
+        "columns": columns, "stairs": stairs, "ramps": ramps, "railings": railings, "footings": footings, "members": members, "shafts": shafts, "rooms": rooms, "types": types,
     });
     if !names.is_empty() {
         project["parameters"] = serde_json::json!([{ "id": "ifc-name", "name": "IFC name", "category": "all", "kind": "text" }]);
@@ -946,7 +960,7 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
     }
     serde_json::json!({
         "project": project,
-        "made": { "levels": levels.len(), "walls": walls.len() - glazed_walls, "curtainWalls": glazed_walls, "doors": doors, "windows": windows, "slabs": slabs.len(), "shafts": shafts.len(), "roofs": roofs, "stairs": stairs.len(), "ramps": ramps.len(), "railings": railings.len(), "footings": footings.len(), "beams": members.len(), "columns": columns.len(), "wallTypes": types.len(), "names": names.len() },
+        "made": { "levels": levels.len(), "walls": walls.len() - glazed_walls, "curtainWalls": glazed_walls, "rooms": rooms.len(), "doors": doors, "windows": windows, "slabs": slabs.len(), "shafts": shafts.len(), "roofs": roofs, "stairs": stairs.len(), "ramps": ramps.len(), "railings": railings.len(), "footings": footings.len(), "beams": members.len(), "columns": columns.len(), "wallTypes": types.len(), "names": names.len() },
         "left": left,
     })
     .to_string()
