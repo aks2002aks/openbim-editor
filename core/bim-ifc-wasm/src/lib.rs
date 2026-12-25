@@ -10,6 +10,7 @@ use ifc_lite_geometry::{void_index_from_content, GeometryRouter};
 use wasm_bindgen::prelude::*;
 
 pub mod import;
+pub mod looks;
 
 /// The shapes of a file: triangles as x, y, z of each corner in the file's own
 /// axes (z up, metres), three corners a triangle, and how many elements had any.
@@ -142,15 +143,71 @@ pub fn read_elements(text: &str) -> Result<Vec<import::Element>, String> {
     Ok(out)
 }
 
+/// The storeys a file names, each with its height in metres.
+pub fn read_storeys(text: &str) -> Vec<(String, f64)> {
+    let mut decoder = EntityDecoder::new(text);
+    let scale = GeometryRouter::with_units(text, &mut decoder).unit_scale();
+    let mut scanner = EntityScanner::new(text);
+    let mut out = vec![];
+    while let Some((_, type_name, start, end)) = scanner.next_entity() {
+        if type_name != "IFCBUILDINGSTOREY" {
+            continue;
+        }
+        let Ok(storey) = decoder.decode_at(start, end) else { continue };
+        if let Some(height) = storey.get_float(9) {
+            out.push((storey.get_string(2).unwrap_or("").trim().to_string(), height * scale));
+        }
+    }
+    out
+}
+
 /// An IFC file as a project the editor can open and change, with what was made and what was left out:
 /// `{"project": {...}, "made": {...}, "left": {...}}`.
 pub fn import_ifc(text: &str, name: &str) -> Result<String, String> {
-    Ok(import::build(&read_elements(text)?, name))
+    Ok(import::build(&read_elements(text)?, &read_storeys(text), name))
 }
 
 #[wasm_bindgen(js_name = importIfc)]
 pub fn import_ifc_js(text: &str, name: &str) -> Result<String, JsError> {
     import_ifc(text, name).map_err(|e| JsError::new(&e))
+}
+
+/// A file as it draws itself: `positions` holds the corners of every part in turn, in the editor's axes
+/// (metres, y up), and `items` says in JSON what each part is: `[{"id", "kind", "color"?, "clear"?, "start", "count"}]`.
+#[wasm_bindgen]
+pub struct Parts {
+    positions: Vec<f32>,
+    items: String,
+}
+
+#[wasm_bindgen]
+impl Parts {
+    #[wasm_bindgen(getter)]
+    pub fn positions(&self) -> Vec<f32> {
+        self.positions.clone()
+    }
+    #[wasm_bindgen(getter)]
+    pub fn items(&self) -> String {
+        self.items.clone()
+    }
+}
+
+#[wasm_bindgen(js_name = readParts)]
+pub fn read_parts_js(text: &str) -> Result<Parts, JsError> {
+    let parts = looks::read_parts(text).map_err(|e| JsError::new(&e))?;
+    let mut positions = Vec::with_capacity(parts.iter().map(|p| p.points.len()).sum());
+    let mut items = vec![];
+    for part in &parts {
+        let mut item = serde_json::json!({ "id": part.id, "kind": part.kind, "start": positions.len() / 3, "count": part.points.len() / 3 });
+        if let Some((color, clear)) = part.paint {
+            item["color"] = color.into();
+            item["clear"] = clear.into();
+        }
+        items.push(item);
+        // The file has z up; the editor has y up, with the plan's y coming towards the eye.
+        positions.extend(part.points.chunks_exact(3).flat_map(|p| [p[0], p[2], -p[1]]));
+    }
+    Ok(Parts { positions, items: serde_json::Value::from(items).to_string() })
 }
 
 /// The same for the browser: the number of elements with a shape, then the corners.
@@ -378,7 +435,7 @@ mod tests {
         }
         parts.push(panel(20, 1.0, 1.05, 5.0, 0.0, 2.45, "IFCMEMBER"));
         parts.push(panel(21, 30.0, 31.0, 5.0, 0.0, 2.0, "IFCPLATE"));
-        let made: serde_json::Value = serde_json::from_str(&import::build(&parts, "Glass")).unwrap();
+        let made: serde_json::Value = serde_json::from_str(&import::build(&parts, &[], "Glass")).unwrap();
         assert_eq!(made["made"]["curtainWalls"], 2);
         assert_eq!(made["left"], serde_json::json!({}));
         let wall = &made["project"]["walls"][0];
@@ -388,7 +445,7 @@ mod tests {
         bim_core::parse::parse_project(&made["project"].to_string()).unwrap();
         // A door between two glazed runs gets a frame of its own.
         let with_door = [panel(1, 0.0, 1.0, 0.0, 0.0, 2.3, "IFCPLATE"), panel(2, 2.2, 3.2, 0.0, 0.0, 2.3, "IFCPLATE"), panel(3, 1.05, 2.15, 0.0, 0.0, 2.3, "IFCDOOR")];
-        let made: serde_json::Value = serde_json::from_str(&import::build(&with_door, "Entrance")).unwrap();
+        let made: serde_json::Value = serde_json::from_str(&import::build(&with_door, &[], "Entrance")).unwrap();
         assert_eq!((&made["made"]["doors"], &made["made"]["curtainWalls"], &made["left"]), (&1.into(), &3.into(), &serde_json::json!({})), "{made}");
         let frame = made["project"]["openings"][0]["wallId"].as_str().unwrap();
         let wall = made["project"]["walls"].as_array().unwrap().iter().find(|w| w["id"] == frame).unwrap();
@@ -410,6 +467,46 @@ mod tests {
         assert!((hole["width"].as_f64().unwrap() - 1.4).abs() < 0.01 && hole["sill"] == 0.0, "{hole}");
         assert_eq!(back["sources"]["ifc-wall-1"].as_array().unwrap().len(), 1);
         bim_core::parse::parse_project(&back["project"].to_string()).unwrap();
+    }
+
+    #[test]
+    fn a_shape_has_the_colour_and_clearness_the_file_gives_it() {
+        // The editor's own export, with its first colour changed to a clear orange, tied on the way Revit does it.
+        let plain = sample();
+        let mut lines: Vec<String> = plain.lines().map(str::to_string).collect();
+        let colour = lines.iter().position(|l| l.contains("=IFCCOLOURRGB(")).unwrap();
+        let number = |l: &str| l.split('=').next().unwrap().to_string();
+        let rgb = number(&lines[colour]);
+        lines[colour] = format!("{rgb}=IFCCOLOURRGB($,1.,0.5,0.);");
+        let rendering = lines.iter().position(|l| l.contains("=IFCSURFACESTYLERENDERING(")).unwrap();
+        lines[rendering] = format!("{}=IFCSURFACESTYLERENDERING({rgb},0.9,$,$,$,$,$,$,.NOTDEFINED.);", number(&lines[rendering]));
+        let style = number(lines.iter().find(|l| l.contains("=IFCSURFACESTYLE(")).unwrap());
+        for l in lines.iter_mut().filter(|l| l.contains("=IFCSTYLEDITEM(")) {
+            *l = l.replace(&format!("({style})"), "(#900004)");
+        }
+        let end = lines.iter().rposition(|l| l.starts_with("ENDSEC")).unwrap();
+        lines.insert(end, format!("#900004=IFCPRESENTATIONSTYLEASSIGNMENT(({style}));"));
+        let parts = looks::read_parts(&lines.join("\n")).unwrap();
+        let painted: Vec<&str> = parts.iter().filter(|p| p.paint == Some((0xff8000, 90))).map(|p| p.kind.as_str()).collect();
+        assert_eq!(painted, ["IFCWALL"; 4], "{:?}", parts.iter().map(|p| (&p.kind, p.paint)).collect::<Vec<_>>());
+        assert!(parts.iter().all(|p| p.paint.is_some()));
+        // Four walls, a door and a floor, each with triangles.
+        assert_eq!(parts.iter().map(|p| p.id).collect::<std::collections::BTreeSet<_>>().len(), 6);
+        assert!(parts.iter().all(|p| p.points.len() % 9 == 0 && !p.points.is_empty()));
+    }
+
+    #[test]
+    fn a_wall_that_starts_between_storeys_makes_no_storey_of_its_own() {
+        let project = bim_core::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"Ground","elevation":0.6,"height":3}],
+            "walls":[{"id":"w","levelId":"l","ax":0,"ay":0,"bx":6,"by":0,"thickness":0.2,"height":3},
+                     {"id":"b","levelId":"l","ax":0,"ay":4,"bx":6,"by":4,"thickness":0.2,"height":0.6,"baseOffset":2.4}]}"#,
+        )
+        .unwrap();
+        let back: serde_json::Value = serde_json::from_str(&import_ifc(&bim_core::ifc::to_ifc(&project, "2026-01-01T00:00:00", 1), "t").unwrap()).unwrap();
+        let levels = back["project"]["levels"].as_array().unwrap();
+        assert_eq!((levels.len(), levels[0]["name"].as_str()), (1, Some("Ground")), "{levels:?}");
+        assert!((back["project"]["walls"][1]["baseOffset"].as_f64().unwrap() - 2.4).abs() < 0.001);
     }
 
     #[test]

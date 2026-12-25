@@ -1,6 +1,18 @@
 /* tslint:disable */
 /* eslint-disable */
 
+/**
+ * A file as it draws itself: `positions` holds the corners of every part in turn, in the editor's axes
+ * (metres, y up), and `items` says in JSON what each part is: `[{"id", "kind", "color"?, "clear"?, "start", "count"}]`.
+ */
+export class Parts {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    readonly items: string;
+    readonly positions: Float32Array;
+}
+
 export function importIfc(text: string, name: string): string;
 
 /**
@@ -8,12 +20,18 @@ export function importIfc(text: string, name: string): string;
  */
 export function readIfc(text: string): Float32Array;
 
+export function readParts(text: string): Parts;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly __wbg_parts_free: (a: number, b: number) => void;
     readonly importIfc: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly parts_items: (a: number, b: number) => void;
+    readonly parts_positions: (a: number, b: number) => void;
     readonly readIfc: (a: number, b: number, c: number) => void;
+    readonly readParts: (a: number, b: number, c: number) => void;
     readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;

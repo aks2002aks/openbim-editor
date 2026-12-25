@@ -4,6 +4,7 @@
  */
 
 import * as THREE from 'three';
+import type { Filed, FiledPart } from './filed';
 import type { RayScene } from './raytrace';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
@@ -33,19 +34,25 @@ export class View3D {
   private wallMaterial = new THREE.MeshStandardMaterial({ color: 0xd9d4cb, roughness: 0.9 });
   /** One drawing material per colour and transparency a project material uses. */
   private shades = new Map<string, THREE.Material>();
-  private shade(m: { color: number; transparency: number; roughness?: number; metalness?: number; texture?: string }): THREE.Material {
+  private shade(m: { color: number; transparency: number; roughness?: number; metalness?: number; texture?: string; flat?: boolean }): THREE.Material {
     // A material with a picture of its surface is known by its id and the picture, so that a new picture makes a new shade.
     const picture = m.texture ? this.store.project.materials.find((x) => x.id === m.texture)?.texture : undefined;
-    const key = `${m.color}:${m.transparency}:${m.roughness ?? ''}:${m.metalness ?? ''}:${picture ? `${m.texture}:${picture.length}:${picture.slice(-24)}` : ''}`;
+    const key = `${m.color}:${m.transparency}:${m.roughness ?? ''}:${m.metalness ?? ''}:${m.flat ?? ''}:${picture ? `${m.texture}:${picture.length}:${picture.slice(-24)}` : ''}`;
     let made = this.shades.get(key);
     if (!made) {
-      made = new THREE.MeshStandardMaterial({
+      // A file's glass has the colour the file gives it in any light.
+      if (m.flat) made = new THREE.MeshBasicMaterial({ color: m.color, transparent: true, opacity: 1 - m.transparency / 100, side: THREE.DoubleSide, depthWrite: false });
+      else made = new THREE.MeshStandardMaterial({
         color: m.color,
         roughness: m.roughness ?? 0.9,
         metalness: m.metalness ?? 0,
         transparent: m.transparency > 0,
         opacity: 1 - Math.min(m.transparency, 95) / 100,
         side: THREE.DoubleSide,
+        // Faces stand back a hair from the edge lines drawn on them.
+        polygonOffset: true,
+        polygonOffsetFactor: 1,
+        polygonOffsetUnits: 1,
       });
       if (picture) {
         // Laid a metre of picture to a metre of surface, repeating.
@@ -234,7 +241,26 @@ export class View3D {
       },
     };
   }
-  style: VisualStyle = 'shaded';
+  style: VisualStyle = 'edges';
+  /** The imported file's own shapes, for what is still as the file has it. */
+  private filed: Filed | null = null;
+  private grid = new THREE.GridHelper(60, 60, 0xaab3bf, 0xd5dae1);
+  private daylight = new THREE.HemisphereLight(0xffffff, 0xd3d6da, 2.75);
+
+  /** Draw what nobody changed the way the imported file does; null goes back to the project alone. */
+  setFiled(filed: Filed | null): void {
+    this.filed?.dispose();
+    this.filed = filed;
+    this.grid.visible = !filed;
+    this.dirty = true;
+  }
+
+  /** Even light that keeps white walls white; with the sun out, less of it, so that shadows show. */
+  private setLight(): void {
+    const sunny = this.shadows || this.style === 'realistic';
+    this.daylight.intensity = sunny ? 1.6 : 2.75;
+    this.sun.intensity = sunny ? 1.5 : 0.7;
+  }
   private edgeMaterial = new THREE.LineBasicMaterial({ color: 0x1d2530 });
   private edgeLitMaterial = new THREE.LineBasicMaterial({ color: 0x0f6fde });
   private paperMaterial = new THREE.MeshBasicMaterial({
@@ -303,12 +329,13 @@ export class View3D {
     view.subscribe(() => (this.dirty = true));
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.scene.background = new THREE.Color(0xf4f5fb);
+    this.scene.background = backdrop();
     this.camera.position.set(12, 10, 14);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
     this.controls.target.set(0, 1.5, 0);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f98, 1.1));
+    this.scene.add(this.daylight);
+    this.setLight();
     this.sun.position.set(20, 40, 15);
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0005;
@@ -317,9 +344,8 @@ export class View3D {
     this.ground.receiveShadow = true;
     this.ground.visible = false;
     this.scene.add(this.sun, this.sun.target, this.ground);
-    const grid = new THREE.GridHelper(60, 60, 0xaab3bf, 0xd5dae1);
-    grid.position.y = -0.001;
-    this.scene.add(grid, this.group, this.caps, this.modelText);
+    this.grid.position.y = -0.001;
+    this.scene.add(this.grid, this.group, this.caps, this.modelText);
 
     let down: [number, number] | null = null;
     canvas.addEventListener('pointerdown', (e) => (down = [e.clientX, e.clientY]));
@@ -354,9 +380,10 @@ export class View3D {
   /** Draw the model again from the core's triangles. */
   private rebuild(): void {
     this.dirty = false;
-    this.group.traverse((obj) => (obj as THREE.Mesh).geometry?.dispose());
+    this.group.traverse((obj) => !obj.userData.filed && (obj as THREE.Mesh).geometry?.dispose());
     this.group.clear();
     const { positions, items } = this.store.scene();
+    const kept = this.filed?.kept({ positions, items }) ?? new Map<string, [number, number, number]>();
     const { activeLevelId } = this.store;
     /** What each kind of thing is shaded as when it has no material of its own. */
     const roles: Record<string, THREE.Material> = {
@@ -378,14 +405,24 @@ export class View3D {
     // The view's categories, hidden elements and phase apply on screen, never to an export.
     const statuses = !this.exporting && this.view.phase ? this.view.shownStatuses(this.store.phaseStatuses(this.view.phase)) : {};
     const reinforced = new Set(!this.exporting && this.view.rebar ? items.filter((i) => i.role === 'rebar').map((i) => i.id) : []);
-    for (const item of items) {
+    // What is as the file has it comes with the file's shapes; the rest, and everything without a file, from the core.
+    const first = new Map(items.map((i) => [i.id, i] as const).reverse());
+    const drawn: { item: (typeof items)[number]; part?: FiledPart; at?: [number, number, number] }[] = items.filter((i) => !kept.has(i.id)).map((item) => ({ item }));
+    for (const part of this.filed?.parts ?? []) {
+      const at = part.owner ? kept.get(part.owner) : ([0, 0, 0] as [number, number, number]);
+      if (!at) continue;
+      const own = part.owner ? first.get(part.owner)! : ({ kind: part.kind, id: '', levelId: '', role: 'structure', start: 0, count: 0 } as unknown as (typeof items)[number]);
+      drawn.push({ item: { ...own, color: part.color, transparency: Math.min(part.clear, 78), roughness: undefined, metalness: undefined, material: undefined }, part, at });
+    }
+    for (const { item, part, at } of drawn) {
       const status = statuses[item.id];
       if (!this.exporting && (this.view.view3dHidden.has(sceneCategory(item)) || this.view.isHidden(item.id) || this.view.inOtherOption(this.store.project, item.id) || status === 'hidden')) continue;
       // Reinforcement shows only when asked for; then the concrete round it is seen through.
       if (item.role === 'rebar' && (!this.view.rebar || this.exporting)) continue;
       const lit = !this.exporting && this.store.isSelected(item.id);
       // Walls of the other levels stand back, so the active level reads clearly.
-      const faded = !this.exporting && item.kind === 'wall' && item.levelId !== activeLevelId;
+      // An imported building is shown whole, as its file has it.
+      const faded = !this.exporting && !this.filed && item.kind === 'wall' && item.levelId !== activeLevelId;
       const material = lit
         ? this.selectedMaterial
         : status === 'demolished'
@@ -396,12 +433,19 @@ export class View3D {
             ? this.fadedMaterial
           : this.view.colourOf(item.id) && !this.exporting
             ? this.shade({ color: parseInt(this.view.colourOf(item.id)!.slice(1), 16), transparency: 0 })
+          : !part && this.filed?.colourFor(item) !== undefined
+            ? this.shade({ color: this.filed.colourFor(item)!, transparency: 0 })
+          : part && item.color !== undefined && part.clear > 0
+            ? this.shade({ color: item.color, transparency: item.transparency ?? 0, flat: true })
           : item.color !== undefined
             ? this.shade({ color: item.color, transparency: item.transparency ?? 0, roughness: item.roughness, metalness: item.metalness, texture: item.material })
             : roles[item.role];
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.BufferAttribute(positions.slice(item.start * 3, (item.start + item.count) * 3), 3));
-      geometry.computeVertexNormals();
+      const still = part && at && !at[0] && !at[1] && !at[2];
+      const geometry = part ? (still ? part.geometry : part.geometry.clone().translate(...at!)) : new THREE.BufferGeometry();
+      if (!part) {
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions.slice(item.start * 3, (item.start + item.count) * 3), 3));
+        geometry.computeVertexNormals();
+      }
       if ((material as THREE.MeshStandardMaterial).map) {
         // Where the picture falls on each face: by the metre, across whichever way the face looks.
         const [at, normal] = [geometry.getAttribute('position'), geometry.getAttribute('normal')];
@@ -416,8 +460,13 @@ export class View3D {
       }
       const mesh = new THREE.Mesh(geometry, material);
       mesh.castShadow = mesh.receiveShadow = true;
-      mesh.userData.sel = { kind: item.kind, id: item.id };
+      // What the file has and the project has not is there to be seen, not to be picked.
+      if (item.id) mesh.userData.sel = { kind: item.kind, id: item.id };
       mesh.userData.levelId = item.levelId;
+      if (still) {
+        mesh.userData.filed = true;
+        mesh.userData.edges = part.edges ??= new THREE.EdgesGeometry(part.geometry, 25);
+      }
       // A rule that dashes or thickens an element's lines draws its edges so in 3D too.
       const ruled = !this.exporting ? this.view.filterLines.get(item.id) : undefined;
       if (ruled) {
@@ -426,7 +475,7 @@ export class View3D {
         edges.userData.rule = true;
         mesh.add(edges);
       }
-      mesh.userData.closed = isClosed(geometry.getAttribute('position').array as Float32Array);
+      mesh.userData.closed = part ? (part.closed ??= isClosed(part.geometry.getAttribute('position').array as Float32Array)) : isClosed(geometry.getAttribute('position').array as Float32Array);
       // Its colour as shaded, for the fill where a section cuts it.
       mesh.userData.colour = (material as THREE.MeshStandardMaterial).color?.getHex?.();
       this.group.add(mesh);
@@ -449,8 +498,9 @@ export class View3D {
         mesh.material = lit ? this.wireLitMaterial : this.wireMaterial;
         continue;
       }
-      const edges = new THREE.EdgesGeometry(mesh.geometry, 20);
-      mesh.add(new THREE.LineSegments(edges, lit ? this.edgeLitMaterial : this.edgeMaterial));
+      const lines = new THREE.LineSegments((mesh.userData.edges as THREE.EdgesGeometry | undefined) ?? new THREE.EdgesGeometry(mesh.geometry, 20), lit ? this.edgeLitMaterial : this.edgeMaterial);
+      lines.userData.filed = !!mesh.userData.edges;
+      mesh.add(lines);
       if (this.style === 'hidden' && !lit) mesh.material = this.paperMaterial;
     }
   }
@@ -648,6 +698,7 @@ export class View3D {
    */
   setSun(on: boolean, hour = 15, latitude = 20, dayOfYear = 172): void {
     this.shadows = on;
+    this.setLight();
     this.renderer.shadowMap.enabled = on;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.sun.castShadow = on;
@@ -701,6 +752,7 @@ export class View3D {
       this.sunBeforeRealistic = null;
     }
     if (this.sky) this.sky.visible = real;
+    this.setLight();
     this.dirty = true;
   }
   private ruleDashed = new THREE.LineDashedMaterial({ color: 0x1d2733, dashSize: 0.25, gapSize: 0.15 });
@@ -986,6 +1038,22 @@ export class View3D {
 }
 
 /** A material that draws nothing but counts in the stencil: one face of a solid, up or down. */
+/** A pale backdrop, cool above and warm below. */
+function backdrop(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [4, 256];
+  const paint = canvas.getContext('2d')!;
+  const fade = paint.createLinearGradient(0, 0, 0, 256);
+  fade.addColorStop(0, '#e3e8f1');
+  fade.addColorStop(0.5, '#eef1f0');
+  fade.addColorStop(1, '#ece8e1');
+  paint.fillStyle = fade;
+  paint.fillRect(0, 0, 4, 256);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 function stencilMaterial(side: THREE.Side, op: THREE.StencilOp): THREE.MeshBasicMaterial {
   return new THREE.MeshBasicMaterial({
     side,

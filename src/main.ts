@@ -41,7 +41,8 @@ import {
 } from './model';
 import { openRender, openShopDrawings, openWorksharing, openEnergy, openScriptConsole, openViewProperties, openStructure, openSystems, openFamilies, openViewTemplates, openSelectionFilter, openShortcuts, openWarnings, openNotes, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
 import { LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
-import { importIfc, readIfc } from './ifc-link';
+import { Filed, keepFiled, keptFiled, type FiledData } from './filed';
+import { importIfc, readIfc, readParts } from './ifc-link';
 import { openGraph, readGraph, runGraph } from './graph';
 import { openFilters } from './filters';
 import { readCloud } from './points-link';
@@ -426,6 +427,7 @@ const workshare = {
   async open(): Promise<string> {
     const link = linked();
     const central = await fetchCentral(link);
+    showFiled(null);
     store.load(parseProject(central.project));
     writeLink({ ...link, revision: central.revision, base: central.project });
     watchLink();
@@ -2109,6 +2111,7 @@ nameInput.addEventListener('change', () => {
 
 $('new').addEventListener('click', () => {
   if (store.project.walls.length && !confirm('Start a new project? The current one will be replaced.')) return;
+  showFiled(null);
   store.load(emptyProject());
 });
 
@@ -2301,6 +2304,7 @@ function importRvtFile(bytes: Uint8Array, fileName: string): Promise<string> {
           const mapped = applyRvtModel(project, msg.model as RvtModel);
           const read = parseProject(project);
           if (!read.walls.length && !read.slabs.length && !read.columns.length && !read.components.length && !read.rooms.length) throw new Error('The reader recovered no walls, floors or columns from it to make elements from. Link it as a reference instead.');
+          showFiled(null);
           store.load(read);
           plan.fit();
           view3d.fit();
@@ -2367,12 +2371,23 @@ ifcImportInput.addEventListener('change', async () => {
   }
 });
 
+/** Draw the open project with the shapes of the file it was imported from, and keep them for the next visit; null for any other project. */
+function showFiled(data: FiledData | null, keep = true): void {
+  try {
+    view3d.setFiled(data && new Filed(data));
+  } catch {
+    view3d.setFiled(null); // the project shows without them
+  }
+  if (keep) void keepFiled(data);
+}
+
 /** Read an IFC file as an editable project and open it. Resolves with a line about what was made and what was left out. */
 async function importIfcFile(bytes: Uint8Array, fileName: string): Promise<string> {
-  const result = await importIfc(bytes, fileName.replace(/\.ifc$/i, ''));
+  const [result, parts] = [await importIfc(bytes, fileName.replace(/\.ifc$/i, '')), await readParts(bytes)];
   const made = result.made;
   if (!made.walls && !made.slabs && !made.columns && !made.roofs) throw new Error('It holds no walls, floors or columns to make elements from. Link it as a reference instead.');
   store.load(parseProject(result.project));
+  showFiled(parts && { ...parts, project: JSON.stringify(store.project), sources: result.sources });
   plan.fit();
   view3d.fit();
   const count = (n: number, one: string, many = `${one}s`) => (n ? `${n} ${n === 1 ? one : many}` : '');
@@ -2424,6 +2439,7 @@ fileInput.addEventListener('change', async () => {
     // A scan kept in the file is taken out before the project is read, and shown again as the reference.
     const scan = scanFromFile(raw.scan);
     delete raw.scan;
+    showFiled(null);
     store.load(parseProject(raw));
     if (scan) {
       plan.setUnderlay(view3d.setReferenceCloud(scan));
@@ -4306,6 +4322,11 @@ render();
 plan.setTool('select');
 plan.fit();
 view3d.fit();
+void keptFiled().then((data) => {
+  if (!data) return;
+  showFiled(data, false);
+  view3d.fit();
+});
 
 // For debugging from the browser console in development.
 // The AI link: follow the MCP server on this machine while the switch in the status bar is on.

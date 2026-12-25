@@ -569,7 +569,8 @@ fn fit_glazing(panels: &[&Element]) -> (Vec<(WallFit, usize)>, std::collections:
     (fits, used)
 }
 
-pub fn build(elements: &[Element], project_name: &str) -> String {
+/// `storeys` are the ones the file names, each with its height.
+pub fn build(elements: &[Element], storeys: &[(String, f64)], project_name: &str) -> String {
     let mut left: BTreeMap<String, u32> = BTreeMap::new();
     let mut leave = |kind: &str| *left.entry(kind.to_string()).or_default() += 1;
 
@@ -678,13 +679,21 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
             levels.push(round(h));
         }
     }
+    // Where a wall starts at a height the file has no storey for, such as a beam over glazing, it belongs to the storey under it.
+    let storey_at = |h: f64| storeys.iter().filter(|s| (s.1 - h).abs() < 0.3).min_by(|a, b| (a.1 - h).abs().total_cmp(&(b.1 - h).abs()));
+    if let Some(first) = levels.iter().position(|h| storey_at(*h).is_some()) {
+        levels = levels.iter().enumerate().filter(|(i, h)| *i <= first || storey_at(**h).is_some()).map(|(_, h)| *h).collect();
+    }
     if levels.is_empty() {
         levels.push(0.0);
     }
     let level_of = |z: f64| (0..levels.len()).min_by(|a, b| (levels[*a] - z).abs().total_cmp(&(levels[*b] - z).abs())).unwrap_or(0);
+    // A wall stands on the level it starts at; one that starts part-way up belongs to the level under it.
+    let wall_level = |z: f64| Some(level_of(z)).filter(|i| (levels[*i] - z).abs() < 0.5).or_else(|| (0..levels.len()).rev().find(|i| levels[*i] <= z)).unwrap_or(0);
+    let level_name = |i: usize| storey_at(levels[i]).map(|s| s.0.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("Level {}", i + 1));
     let level_id = |i: usize| format!("ifc-level-{}", i + 1);
     let level_height = |i: usize| {
-        let tallest = walls.iter().filter(|w| level_of(w.base) == i).map(|w| w.height).fold(0.0, f64::max);
+        let tallest = walls.iter().filter(|w| wall_level(w.base) == i).map(|w| w.height).fold(0.0, f64::max);
         round(if i + 1 < levels.len() { levels[i + 1] - levels[i] } else if tallest > 0.0 { tallest } else { 3.0 })
     };
 
@@ -728,7 +737,7 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
         .map(|(i, w)| {
             name(&format!("ifc-wall-{}", i + 1), wall_source[i]);
             let type_id = if w.glazed.is_some() { None } else { Some(type_of(wall_source[i], w.thickness)) };
-            let level = level_of(w.base);
+            let level = wall_level(w.base);
             let mut v = serde_json::json!({
                 "id": format!("ifc-wall-{}", i + 1), "levelId": level_id(level),
                 "ax": round(w.a.0), "ay": round(w.a.1), "bx": round(w.b.0), "by": round(w.b.1),
@@ -980,7 +989,7 @@ pub fn build(elements: &[Element], project_name: &str) -> String {
         })
         .collect();
     let level_json: Vec<serde_json::Value> = (0..levels.len())
-        .map(|i| serde_json::json!({ "id": level_id(i), "name": format!("Level {}", i + 1), "elevation": levels[i], "height": level_height(i) }))
+        .map(|i| serde_json::json!({ "id": level_id(i), "name": level_name(i), "elevation": levels[i], "height": level_height(i) }))
         .collect();
     // A glazed wall was made from every panel and mullion on it.
     for e in elements.iter().filter(|e| in_glazing.contains(&e.id)) {
