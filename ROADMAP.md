@@ -2,7 +2,7 @@
 
 The goal is an original, open-source web BIM editor that covers what Autodesk Revit offers, built as our own software with our own interface artwork. This file tracks that feature set against what the editor does today. It is organised the way Revit's ribbon is, because that is how its users think about the tools.
 
-Status: **done** works today · **partial** works with stated limits · **todo** not started · **blocked** needs something outside this codebase.
+Status: **done** works today · **partial** works with stated limits · **todo** not started · **blocked** needs something outside this codebase · **backlog** set aside, to be picked up later.
 
 The feature reference supplied for this project (tutorial walkthroughs plus Autodesk Help summaries on materials, wall behaviour, worksharing and linked models) is folded into the tables below.
 
@@ -98,7 +98,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Foundation: isolated | done | pad footings, strip foundations under walls and slab foundations (the pad element, exported as a base slab) |
 | Rebar, area and path reinforcement, fabric | done | main bars and links on columns, beams and wall foundations, mesh in floors and slab foundations, and path reinforcement (bars square to a model line at a spacing), drawn in 3D; a schedule with steel weight |
 | Analytical model, loads, boundary conditions | done | line loads on beams and axial loads on columns; each beam checked for how it is held (resting on both ends, built in at both, or a cantilever); beams in one line with the columns under them solved together as a plane frame by the stiffness method, under gravity and a sideways load at each floor (end and span moments, axial force, shear, joint movement), checked against textbook cases; frames are taken plane by plane, not in three dimensions |
-| Links to analysis packages (ETABS, STAAD and others) | blocked | proprietary third-party software |
+| Links to analysis packages (ETABS, STAAD and others) | backlog | set aside until there is more information on which packages and how they are to be linked; they are proprietary third-party software |
 
 ## Steel and Precast tabs
 
