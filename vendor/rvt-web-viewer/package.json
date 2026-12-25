@@ -1,0 +1,36 @@
+{
+  "name": "rvt-web-viewer",
+  "version": "0.1.0",
+  "description": "Open and render Autodesk Revit files (.rvt, .rfa, .rte, .rft) in the browser or Node, with no upload and no Revit install. A WebAssembly build of the open-source rvt-rs reader plus a Three.js <rvt-viewer> element.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "keywords": ["revit", "rvt", "rfa", "bim", "ifc", "gltf", "three", "viewer", "wasm", "webassembly"],
+  "sideEffects": ["./src/element.js"],
+  "exports": {
+    ".": { "types": "./src/index.d.ts", "default": "./src/index.js" },
+    "./element": { "types": "./src/element.d.ts", "default": "./src/element.js" },
+    "./worker": "./src/worker.js",
+    "./wasm": "./wasm/rvt_bg.wasm",
+    "./package.json": "./package.json"
+  },
+  "types": "./src/index.d.ts",
+  "files": ["src", "wasm", "LICENSE", "NOTICE", "README.md"],
+  "bin": { "rvt-convert": "./src/cli.js" },
+  "scripts": {
+    "build:wasm": "sh scripts/build-wasm.sh",
+    "dev": "vite demo --open",
+    "build:demo": "vite build demo --outDir ../dist-demo --emptyOutDir",
+    "test": "node --test"
+  },
+  "peerDependencies": {
+    "three": ">=0.160.0"
+  },
+  "peerDependenciesMeta": {
+    "three": { "optional": true }
+  },
+  "devDependencies": {
+    "three": "^0.187.0",
+    "vite": "^8.4.4"
+  },
+  "engines": { "node": ">=20" }
+}

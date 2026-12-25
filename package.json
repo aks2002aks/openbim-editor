@@ -1,5 +1,5 @@
 {
-  "name": "web-bim-editor",
+  "name": "openbim-editor",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -12,12 +12,18 @@
     "share": "sh scripts/share.sh"
   },
   "dependencies": {
-    "rvt-web-viewer": "file:../rvt-web-viewer",
+    "rvt-web-viewer": "file:./vendor/rvt-web-viewer",
     "three": "^0.187.0"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",
     "typescript": "^5.6.0",
     "vite": "^8.4.4"
+  },
+  "license": "Apache-2.0",
+  "description": "An open-source BIM editor that runs in the browser: model a building, open Revit and IFC files, export IFC. Rust core compiled to WebAssembly, TypeScript interface.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aks2002aks/openbim-editor.git"
   }
 }

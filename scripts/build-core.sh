@@ -16,6 +16,8 @@ fi
 [ -n "${CARGO_HOME:-}" ] && PATH="$CARGO_HOME/bin:$PATH" && export PATH
 
 cd "$root/core"
+# Keep this machine's folder names out of the built files.
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=~ --remap-path-prefix=$root=."
 cargo test "$@" -p bim-core -p bim-pdf-wasm -p bim-share -p bim-ifc-wasm
 cargo build "$@" --release -p bim-core-wasm -p bim-pdf-wasm -p bim-ifc-wasm --target wasm32-unknown-unknown
 rm -rf pkg pkg-pdf pkg-ifc

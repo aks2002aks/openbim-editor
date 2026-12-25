@@ -1,0 +1,12 @@
+OpenBIM Editor
+Copyright 2026 the OpenBIM Editor contributors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This repository includes, in vendor/rvt-web-viewer, a WebAssembly build of
+rvt-rs (https://github.com/DrunkOnJava/rvt-rs), Copyright its authors,
+licensed under the Apache License, Version 2.0. See that folder's NOTICE.
+
+Autodesk, Revit and AutoCAD are trademarks of Autodesk, Inc. IFC is a
+trademark of buildingSMART International. This project is independent and is
+not affiliated with, sponsored by or endorsed by Autodesk or buildingSMART.

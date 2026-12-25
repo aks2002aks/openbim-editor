@@ -1,0 +1,9 @@
+rvt-web-viewer
+
+This package ships, in wasm/, a WebAssembly build of rvt-rs
+(https://github.com/DrunkOnJava/rvt-rs), Copyright its authors, licensed
+under the Apache License, Version 2.0. The commit it was built from is
+recorded in wasm/RVT_RS_COMMIT. See rvt-rs's own NOTICE for its attributions.
+
+Autodesk and Revit are trademarks of Autodesk, Inc. This project is not
+affiliated with or endorsed by Autodesk.
