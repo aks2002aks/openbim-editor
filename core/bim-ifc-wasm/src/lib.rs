@@ -515,6 +515,7 @@ mod tests {
             piece("d", "door", 7, 0xc0c0c0, 0.0, [2.38, 2.0, 0.02], [2.42, 2.05, 0.08]),
             piece("g", "plate", 8, 0x0080c0, 90.0, [5.99, 1.0, 0.0], [6.01, 4.0, 4.0]),
             piece("g", "member", 9, 0x794b33, 0.0, [5.97, 1.0, 1.97], [6.03, 4.0, 2.03]),
+            bim_core::ifc::Detail { name: "Sofa".into(), tag: "obf|sofa".into(), level: "l".into(), ..piece("", "furniture", 11, 0x808080, 0.0, [1.0, 3.9, 1.0], [2.0, 4.8, 1.5]) },
             piece("", "railing", 10, 0xecefef, 0.0, [0.0, 1.0, 2.0], [3.0, 2.1, 2.05]),
         ];
         let text = bim_core::ifc::to_ifc_detailed(&project, "2026-01-01T00:00:00", 1, pieces.clone());
@@ -532,7 +533,7 @@ mod tests {
         // The glazing and the door are elements to change again, and the wall keeps its plain solid.
         let again: serde_json::Value = serde_json::from_str(&import_ifc(&text, "t").unwrap()).unwrap();
         assert_eq!((again["made"]["curtainWalls"].as_u64(), again["made"]["doors"].as_u64(), again["made"]["railings"].as_u64()), (Some(1), Some(1), Some(1)), "{again}");
-        assert!(text.contains("'Body','SweptSolid'"));
+        assert!(text.contains("'Body','SweptSolid'") && text.contains("'Sofa'") && text.contains("'obf|sofa'"));
     }
 
     #[test]

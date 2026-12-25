@@ -93,3 +93,64 @@ export function sizeOf(positions: Float32Array): [number, number, number] {
   }
   return high.map((v, k) => Math.round((v - low[k]) * 1000)).sort((a, b) => b - a) as [number, number, number];
 }
+
+/** Where a glazed wall runs, how long and how high it is. */
+export interface Span { x: number; y: number; z: number; ux: number; uy: number; long: number; high: number; grid: string }
+
+export function spanOf(project: Holder, id: string): Span | null {
+  const wall = project.walls.find((w) => w.id === id) as (HostWall & { height?: number; curtain?: object; bulge?: number }) | undefined;
+  const level = wall && project.levels.find((l) => l.id === wall.levelId);
+  if (!wall?.curtain || wall.bulge || !level) return null;
+  const long = Math.hypot(wall.bx - wall.ax, wall.by - wall.ay);
+  if (long < 1e-6) return null;
+  return { x: wall.ax, y: wall.ay, z: level.elevation + (wall.baseOffset ?? 0), ux: (wall.bx - wall.ax) / long, uy: (wall.by - wall.ay) / long, long, high: wall.height ?? level.elevation, grid: JSON.stringify(wall.curtain) };
+}
+
+/** Stretches one side so that every bar keeps its width and all the panes share what is gained or lost. Null when there is no glass left. */
+function shared(bars: [number, number][], was: number, now: number): ((at: number) => number) | null {
+  if (Math.abs(was - now) < 1e-6) return (at) => at;
+  const fixed: [number, number][] = [];
+  for (const [low, high] of bars.map(([a, b]): [number, number] => [Math.max(0, a), Math.min(was, b)]).filter(([a, b]) => b > a).sort((a, b) => a[0] - b[0])) {
+    const last = fixed[fixed.length - 1];
+    if (last && low <= last[1]) last[1] = Math.max(last[1], high);
+    else fixed.push([low, high]);
+  }
+  const free = was - fixed.reduce((sum, [a, b]) => sum + b - a, 0);
+  if (free < 0.05 || free + now - was < 0.05) return null;
+  const by = (free + now - was) / free;
+  return (at) => {
+    if (at <= 0) return at;
+    if (at >= was) return at + now - was;
+    const held = fixed.reduce((sum, [a, b]) => sum + Math.max(0, Math.min(at, b) - a), 0);
+    return held + (at - held) * by;
+  };
+}
+
+/** A glazed wall's own panes and bars for another length, height or place, given all of its pieces; null when that cannot be. */
+export function glazed(pieces: Float32Array[], from: Span, to: Span): ((positions: Float32Array) => Float32Array) | null {
+  if (from.grid !== to.grid) return null;
+  const upright: [number, number][] = [];
+  const level: [number, number][] = [];
+  for (const p of pieces) {
+    let [u0, u1, h0, h1] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (let i = 0; i < p.length; i += 3) {
+      const u = (p[i] - from.x) * from.ux + (p[i + 2] - from.y) * from.uy;
+      [u0, u1, h0, h1] = [Math.min(u0, u), Math.max(u1, u), Math.min(h0, p[i + 1] - from.z), Math.max(h1, p[i + 1] - from.z)];
+    }
+    if (u1 - u0 < 0.2) upright.push([u0, u1]);
+    if (h1 - h0 < 0.2) level.push([h0, h1]);
+  }
+  const [sideways, upwards] = [shared(upright, from.long, to.long), shared(level, from.high, to.high)];
+  if (!sideways || !upwards) return null;
+  return (positions) => {
+    const out = new Float32Array(positions.length);
+    for (let i = 0; i < positions.length; i += 3) {
+      const [dx, dy] = [positions[i] - from.x, positions[i + 2] - from.y];
+      const [u, v] = [sideways(dx * from.ux + dy * from.uy), -dx * from.uy + dy * from.ux];
+      out[i] = to.x + u * to.ux - v * to.uy;
+      out[i + 1] = to.z + upwards(positions[i + 1] - from.z);
+      out[i + 2] = to.y + u * to.uy + v * to.ux;
+    }
+    return out;
+  };
+}

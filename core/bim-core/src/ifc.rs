@@ -42,6 +42,11 @@ pub struct Detail {
     pub owner: String,
     /// The IFC type it had, without the IFC, in lower case.
     pub kind: String,
+    /// What it is called, where there is no element of the project to say so, and a tag to know it by again.
+    pub name: String,
+    pub tag: String,
+    /// The level it stands on; where none is given, its height decides.
+    pub level: String,
     /// The number its element had in that file: pieces of one element share it.
     pub source: u32,
     pub color: Option<u32>,
@@ -203,14 +208,17 @@ impl Writer {
             .map(|(i, pieces)| {
                 let (placement, shape) = self.detailed(&pieces, storey_placement, elevation);
                 let id = self.guid();
+                let known = |given: &str, otherwise: String| if given.is_empty() { otherwise } else { text(given) };
+                let (name, tag) = (known(&pieces[0].name, text(&format!("{name} {}", i + 1))), known(&pieces[0].tag, "$".into()));
                 let (entity, kind) = match pieces[0].kind.as_str() {
+                    "furniture" | "furnishingelement" => ("IFCFURNITURE", ".NOTDEFINED."),
                     "plate" => ("IFCPLATE", ".CURTAIN_PANEL."),
                     "member" => ("IFCMEMBER", ".MULLION."),
                     "railing" => ("IFCRAILING", ".NOTDEFINED."),
                     "wall" | "wallstandardcase" => ("IFCWALL", ".NOTDEFINED."),
                     _ => ("IFCBUILDINGELEMENTPROXY", ".NOTDEFINED."),
                 };
-                self.add(format!("{entity}('{id}',$,{},$,$,{placement},{shape},$,{kind})", text(&format!("{name} {}", i + 1))))
+                self.add(format!("{entity}('{id}',$,{name},$,$,{placement},{shape},{tag},{kind})"))
             })
             .collect()
     }
@@ -393,6 +401,10 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 // A curtain wall: one sheet of glass and its mullions, as one element.
                 let pane = w.rectangle(length / 2.0, 0.0, length, 0.024);
                 let mut solids = vec![w.extrude(&pane, wall.height, None)];
+                // Its glass is clear, whatever its frame is made of.
+                let glass = w.style(0x9FC9E8, 0.6);
+                w.add(format!("IFCSTYLEDITEM({},({glass}),$)", solids[0]));
+                w.painted.insert(w.reference(&solids[0]));
                 for x in project.curtain_lines(wall) {
                     let post = w.rectangle(x, 0.0, grid.mullion, t);
                     solids.push(w.extrude(&post, wall.height, None));
@@ -1020,7 +1032,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
         // What an imported file had that the project has no element for, on the storey it stands on.
         let next = elevations.get(level_index + 1).copied();
         let lowest = |p: &Detail| p.points.chunks_exact(3).map(|c| f64::from(c[1])).fold(f64::MAX, f64::min);
-        let here: Vec<Detail> = loose.iter().filter(|p| (level_index == 0 || lowest(p) >= level.elevation - 0.5) && next.is_none_or(|n| lowest(p) < n - 0.5)).cloned().collect();
+        let here: Vec<Detail> = loose.iter().filter(|p| if p.level.is_empty() { (level_index == 0 || lowest(p) >= level.elevation - 0.5) && next.is_none_or(|n| lowest(p) < n - 0.5) } else { p.level == level.id }).cloned().collect();
         contained.extend(w.detailed_parts(&here, "Imported", &storey_placement, level.elevation));
         if !contained.is_empty() {
             let id = w.guid();

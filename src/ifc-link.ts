@@ -7,7 +7,7 @@
  */
 
 import * as THREE from 'three';
-import type { FiledData } from './filed';
+import type { FiledData } from './pack';
 
 /** The shapes of an IFC file as one object, in the editor's axes (metres, +Y up), and how many elements had any. */
 export async function readIfc(bytes: Uint8Array): Promise<{ root: THREE.Group; elements: number }> {

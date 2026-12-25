@@ -11,7 +11,8 @@
 
 import * as THREE from 'three';
 import { Editor, type SceneItem } from './core';
-import { fitted, frameOf, sizeOf } from './detail';
+import { fitted, frameOf, glazed, sizeOf, spanOf } from './detail';
+import { type FiledData } from './pack';
 import type { Project } from './model';
 
 /** How a shape got from where the file has it to where it is now: moved, or fitted to another size. */
@@ -30,14 +31,6 @@ export interface FiledPart {
   geometry: THREE.BufferGeometry;
   edges?: THREE.EdgesGeometry;
   closed?: boolean;
-}
-
-/** An imported file as it can be stored: its shapes, what was made from which, and the project as imported. */
-export interface FiledData {
-  project: string;
-  sources: Record<string, number[]>;
-  positions: Float32Array;
-  items: { id: number; kind: string; color?: number; clear?: number; start: number; count: number }[];
 }
 
 export interface BuiltScene {
@@ -66,7 +59,8 @@ export class Filed {
   /** The colour that covers most of each element, glass aside, and of the walls together. */
   private readonly main = new Map<string, number>();
 
-  constructor(data: FiledData) {
+  /** `data` is kept as it came, to be saved with the project. */
+  constructor(readonly data: FiledData) {
     const editor = new Editor('filed');
     try {
       editor.load(data.project);
@@ -114,7 +108,7 @@ export class Filed {
       if (!is) continue;
       // A door or window made larger, smaller or turned round is still that door.
       const [from, to] = [frameOf(this.project, id), frameOf(project, id)];
-      const refit = from && to && from.kind === to.kind && from.type === to.type && was.every((item) => is.some((x) => x.role === item.role && sameFinish(item, x))) ? (positions: Float32Array) => fitted(positions, from, to)! : null;
+      const refit = from && to && from.kind === to.kind && from.type === to.type && was.every((item) => is.some((x) => x.role === item.role && sameFinish(item, x))) ? (positions: Float32Array) => fitted(positions, from, to)! : this.reglazed(id, project);
       if (is.length !== was.length) {
         if (refit) out.set(id, refit);
         continue;
@@ -128,6 +122,12 @@ export class Filed {
       else if (refit) out.set(id, refit);
     }
     return out;
+  }
+
+  /** For a glazed wall of another length or height: its own panes and bars, fitted. */
+  private reglazed(id: string, project: Project): Carry | null {
+    const [from, to] = [spanOf(this.project, id), spanOf(project, id)];
+    return from && to && glazed(this.parts.filter((part) => part.owner === id).map((part) => part.geometry.getAttribute('position').array as Float32Array), from, to);
   }
 
   /** Whether a run of the scene is what it was, but for its place. */

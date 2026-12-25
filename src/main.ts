@@ -41,7 +41,8 @@ import {
 } from './model';
 import { openRender, openShopDrawings, openWorksharing, openEnergy, openScriptConsole, openViewProperties, openStructure, openSystems, openFamilies, openViewTemplates, openSelectionFilter, openShortcuts, openWarnings, openNotes, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
 import { LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
-import { Filed, keepFiled, keptFiled, type FiledData } from './filed';
+import { Filed, keepFiled, keptFiled } from './filed';
+import { pack, unpack, type FiledData } from './pack';
 import { importIfc, readIfc, readParts } from './ifc-link';
 import { openGraph, readGraph, runGraph } from './graph';
 import { openFilters } from './filters';
@@ -2150,10 +2151,12 @@ function scanFromFile(scan: unknown): Float32Array | null {
   }
 }
 
-$('save').addEventListener('click', () => {
+$('save').addEventListener('click', async () => {
   // A scan that is on show is kept in the file with the project, thinned; the editor's own state does not hold it.
   const scan = view3d.cloud ? scanForFile(view3d.cloud) : null;
-  download(JSON.stringify(scan ? { ...store.project, scan } : store.project, null, 2), 'bim.json', 'application/json');
+  // So are the shapes of the file it was imported from, for what is still drawn with them.
+  const filed = view3d.filedShapes && (await pack(view3d.filedShapes.data));
+  download(JSON.stringify({ ...store.project, ...(scan && { scan }), ...(filed && { filed }) }, null, 2), 'bim.json', 'application/json');
   if (scan) status(`Saved, with ${scan.points.toLocaleString()} points of the scan kept in the file.`);
 });
 
@@ -2440,8 +2443,12 @@ fileInput.addEventListener('change', async () => {
     // A scan kept in the file is taken out before the project is read, and shown again as the reference.
     const scan = scanFromFile(raw.scan);
     delete raw.scan;
+    const filed = await unpack(raw.filed);
+    delete raw.filed;
+    const project = parseProject(raw);
     showFiled(null);
-    store.load(parseProject(raw));
+    store.load(project);
+    if (filed) showFiled(filed);
     if (scan) {
       plan.setUnderlay(view3d.setReferenceCloud(scan));
       $<HTMLButtonElement>('clear-rvt').disabled = false;
