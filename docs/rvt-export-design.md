@@ -57,6 +57,22 @@ Every stage ends in "Revit opens it". Without a machine with Revit to run that c
 
 Honest size of this: stages 0 to 2 are weeks of reverse-engineering with an uncertain end. Stages 3 to 5 are, in effect, re-implementing how Revit saves its geometry, per class and per release. No open project has done it.
 
+## Experiment: a changed file that the open reader reads back
+
+Using the open viewer (rvt-rs) as the check in place of Revit, one experiment was run on the Einhoven sample:
+
+- `Partitions/2` (the stream holding the wall) was unpacked member by member, the wall's height was changed from 3.0 m to 4.0 m in all 66 places it occurs, each member was packed again, and the file was written with rvt-rs's own `rvt-write` tool, the stream given verbatim.
+- The open reader opens the written file and reports the wall 4.0 m high (13.123 ft against 9.838 ft before). So an edited `.rvt` can be written that the open reader accepts.
+- A side effect showed how fragile this is: in the written file the reader reports the curtain wall as a plain wall. The blunt number replacement, or size fields in the stream that were left stale, changed how another element is read.
+
+What this does and does not show:
+
+- It shows the path "unpack, edit, pack, write" works **for the open reader**. That reader finds gzip members by scanning for their marker, ignores the page blocks and the size fields, and takes a wall's body largely from its bounding box. It is far more forgiving than Revit.
+- It says nothing about Revit. A file can pass the open reader and still be refused by Revit, or opened as corrupt.
+- Adding elements (rather than changing one) still needs the record layout for the release. On this Revit 2023 file each gzip member of the partition begins with an element id and the 2024 record marker described in rvt-rs is absent, so the 2023 layout would have to be worked out first.
+
+A file built this way to pass the open viewer would be readable by that viewer and by this editor, and by nothing else that is known. That is no more than this editor's own `.bim.json` already gives.
+
 ## Routes that work now
 
 - **Export IFC, open in Revit.** Works today from this editor with no account. Revit opens the IFC and saves a `.rvt`.
