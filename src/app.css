@@ -345,3 +345,12 @@ h2 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 8px; font-siz
 #live-link[data-state="live"]::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--accent); }
 #live-link[data-state="waiting"] { color: var(--muted); font-style: italic; }
 
+
+/* The pieces of an imported element: frame, panes, handle. */
+#pieces { padding: 0 8px 8px; }
+#pieces h3 { margin: 4px 0; font-size: 12px; font-weight: 600; }
+#pieces ul { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; }
+#pieces button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 26px; padding: 2px 6px; border: 0; border-radius: 3px; background: none; font: inherit; text-align: left; cursor: pointer; }
+#pieces button:hover { background: #eef4fb; }
+#pieces button[aria-pressed='true'] { background: #dcebfa; }
+#pieces i { flex: none; width: 14px; height: 14px; border: 1px solid #8892a0; border-radius: 2px; }

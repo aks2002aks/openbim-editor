@@ -34,6 +34,32 @@ fn text(value: &str) -> String {
     out
 }
 
+/// One piece of an element as an imported file drew it, to be written again as it was.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Detail {
+    /// The element of the project it belongs to; empty for what the file had and the project has not.
+    pub owner: String,
+    /// The IFC type it had, without the IFC, in lower case.
+    pub kind: String,
+    /// What it is called, where there is no element of the project to say so, and a tag to know it by again.
+    pub name: String,
+    pub tag: String,
+    /// The level it stands on; where none is given, its height decides.
+    pub level: String,
+    /// The number its element had in that file: pieces of one element share it.
+    pub source: u32,
+    pub color: Option<u32>,
+    /// How clear it is, 0 to 100.
+    pub clear: f64,
+    /// Where its corners start in the positions that come with it, and how many there are.
+    pub start: usize,
+    pub count: usize,
+    /// Corners of its triangles: plan x, height, plan y, in metres.
+    #[serde(skip)]
+    pub points: Vec<f32>,
+}
+
 /// The file being written: its entities, and the random stream its ids come from.
 struct Writer {
     lines: Vec<String>,
@@ -47,6 +73,11 @@ struct Writer {
     extra: Option<String>,
     /// Elements whose colour is their own material's and not their kind's: 0xRRGGBB and transparency 0 to 1.
     colours: std::collections::BTreeMap<String, (u32, f64)>,
+    /// The pieces of elements that keep the shape an imported file gave them, by the element's id.
+    details: std::collections::BTreeMap<String, Vec<Detail>>,
+    /// Styles already written, and the solids that have one.
+    styles: std::collections::BTreeMap<(u32, u64), String>,
+    painted: std::collections::BTreeSet<usize>,
 }
 
 impl Writer {
@@ -101,6 +132,95 @@ impl Writer {
             Some(axis) => self.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,({rep},{axis}))")),
             None => self.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,({rep}))")),
         }
+    }
+
+    /// A surface style of this colour, written once.
+    fn style(&mut self, colour: u32, transparency: f64) -> String {
+        let key = (colour, transparency.to_bits());
+        if let Some(s) = self.styles.get(&key) {
+            return s.clone();
+        }
+        let channel = |shift: u32| num(f64::from((colour >> shift) & 0xFF) / 255.0);
+        let rgb = self.add(format!("IFCCOLOURRGB($,{},{},{})", channel(16), channel(8), channel(0)));
+        let rendering = self.add(format!("IFCSURFACESTYLERENDERING({rgb},{},$,$,$,$,$,$,.NOTDEFINED.)", num(transparency)));
+        let s = self.add(format!("IFCSURFACESTYLE($,.BOTH.,({rendering}))"));
+        self.styles.insert(key, s.clone());
+        s
+    }
+
+    /// A placement and a shape made of the pieces an imported file had, each a mesh of its own in its colour.
+    fn detailed(&mut self, pieces: &[Detail], storey_placement: &str, elevation: f64) -> (String, String) {
+        // The element stands at the least corner of its pieces, so that its coordinates stay small.
+        let all = || pieces.iter().flat_map(|p| p.points.chunks_exact(3)).map(|p| [f64::from(p[0]), -f64::from(p[2]), f64::from(p[1]) - elevation]);
+        let low = all().fold([f64::MAX; 3], |low, p| [0, 1, 2].map(|k| low[k].min(p[k])));
+        let mut items = Vec::new();
+        for piece in pieces {
+            let mut corners: Vec<String> = Vec::new();
+            let mut known: std::collections::BTreeMap<[i64; 3], usize> = Default::default();
+            let mut faces: Vec<String> = Vec::new();
+            for t in piece.points.chunks_exact(9) {
+                let at: Vec<usize> = t
+                    .chunks_exact(3)
+                    .map(|p| {
+                        // To a hundredth of a millimetre: corners that are one in the file become one again.
+                        let c = [f64::from(p[0]) - low[0], -f64::from(p[2]) - low[1], f64::from(p[1]) - elevation - low[2]].map(|v| (v * 1e5).round() as i64);
+                        *known.entry(c).or_insert_with(|| {
+                            corners.push(format!("({})", c.map(|v| num(v as f64 / 1e5)).join(",")));
+                            corners.len()
+                        })
+                    })
+                    .collect();
+                if at[0] != at[1] && at[1] != at[2] && at[2] != at[0] {
+                    faces.push(format!("({},{},{})", at[0], at[1], at[2]));
+                }
+            }
+            if faces.is_empty() {
+                continue;
+            }
+            let points = self.add(format!("IFCCARTESIANPOINTLIST3D(({}))", corners.join(",")));
+            let mesh = self.add(format!("IFCTRIANGULATEDFACESET({points},$,$,({}),$)", faces.join(",")));
+            if let Some(colour) = piece.color {
+                let style = self.style(colour, piece.clear / 100.0);
+                self.add(format!("IFCSTYLEDITEM({mesh},({style}),$)"));
+                self.painted.insert(self.reference(&mesh));
+            }
+            items.push(mesh);
+        }
+        let frame = self.axis(low[0], low[1], low[2], 1.0, 0.0);
+        let placement = self.placement(Some(storey_placement), &frame);
+        let shape = self.shape(&items, "Tessellation");
+        (placement, shape)
+    }
+
+    fn reference(&self, entity: &str) -> usize {
+        entity.trim_start_matches('#').parse().unwrap_or(0)
+    }
+
+    /// The parts of an imported element that was made of several, such as a curtain wall's panels and mullions.
+    fn detailed_parts(&mut self, pieces: &[Detail], name: &str, storey_placement: &str, elevation: f64) -> Vec<String> {
+        let mut by_source: std::collections::BTreeMap<u32, Vec<Detail>> = Default::default();
+        for piece in pieces {
+            by_source.entry(piece.source).or_default().push(piece.clone());
+        }
+        by_source
+            .into_values()
+            .enumerate()
+            .map(|(i, pieces)| {
+                let (placement, shape) = self.detailed(&pieces, storey_placement, elevation);
+                let id = self.guid();
+                let known = |given: &str, otherwise: String| if given.is_empty() { otherwise } else { text(given) };
+                let (name, tag) = (known(&pieces[0].name, text(&format!("{name} {}", i + 1))), known(&pieces[0].tag, "$".into()));
+                let (entity, kind) = match pieces[0].kind.as_str() {
+                    "furniture" | "furnishingelement" => ("IFCFURNITURE", ".NOTDEFINED."),
+                    "plate" => ("IFCPLATE", ".CURTAIN_PANEL."),
+                    "member" => ("IFCMEMBER", ".MULLION."),
+                    "railing" => ("IFCRAILING", ".NOTDEFINED."),
+                    "wall" | "wallstandardcase" => ("IFCWALL", ".NOTDEFINED."),
+                    _ => ("IFCBUILDINGELEMENTPROXY", ".NOTDEFINED."),
+                };
+                self.add(format!("{entity}('{id}',$,{name},$,$,{placement},{shape},{tag},{kind})"))
+            })
+            .collect()
     }
 
     /// A named set of properties on an element, as Revit and other programs list them. Each value is written
@@ -181,6 +301,18 @@ impl Writer {
 /// (`2026-01-31T12:00:00`); `seed` starts the stream of GlobalIds, so the same
 /// project, stamp and seed always give the same file.
 pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
+    to_ifc_detailed(project, stamp, seed, vec![])
+}
+
+/// The same, where doors, windows, glazing, stairs and railings keep the shapes and colours an imported file gave
+/// them. What the file had beside the project's elements is written too. Walls and floors stay simple solids, which
+/// other programs can change.
+pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<Detail>) -> String {
+    let mut details: std::collections::BTreeMap<String, Vec<Detail>> = Default::default();
+    for piece in pieces.into_iter().filter(|p| p.points.len() >= 9) {
+        details.entry(piece.owner.clone()).or_default().push(piece);
+    }
+    let loose = details.remove("").unwrap_or_default();
     let mut w = Writer {
         lines: Vec::new(),
         seed: seed | 1,
@@ -190,6 +322,9 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
         axis_context: String::new(),
         extra: None,
         colours: Default::default(),
+        details,
+        styles: Default::default(),
+        painted: Default::default(),
     };
     // Who wrote the file and with what: Revit and other programs expect every element to say so.
     let organization = w.add("IFCORGANIZATION($,'web-bim-editor',$,$,$)".into());
@@ -229,7 +364,8 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
     // The walls of each wall type, by the type's id, to write the type once for all of them.
     let mut typed: std::collections::BTreeMap<String, Vec<String>> = Default::default();
 
-    for level in levels {
+    let elevations: Vec<f64> = levels.iter().map(|l| l.elevation).collect();
+    for (level_index, level) in levels.into_iter().enumerate() {
         let frame = w.axis(0.0, 0.0, level.elevation, 1.0, 0.0);
         let storey_placement = w.placement(Some(&building_placement), &frame);
         let id = w.guid();
@@ -251,10 +387,24 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             // The wall's frame: x along it from its start, y to its left, z up.
             let frame = w.axis(cax, -cay, wall.base_offset.unwrap_or(0.0), (wall.bx - wall.ax) / length, -(wall.by - wall.ay) / length);
             let wall_placement = w.placement(Some(&storey_placement), &frame);
+            if let Some(pieces) = w.details.get(&wall.id).cloned().filter(|_| wall.curtain.is_some()) {
+                // Glazing that is still as it was imported: its own panels and mullions.
+                let name = format!("Wall {}", wall_index + 1);
+                let parts = w.detailed_parts(&pieces, &name, &storey_placement, level.elevation);
+                let id = w.guid();
+                let whole = w.add(format!("IFCCURTAINWALL('{id}',$,{},$,$,{wall_placement},$,$,.NOTDEFINED.)", text(&name)));
+                w.aggregate(&whole, &parts);
+                contained.push(whole);
+                continue;
+            }
             if let Some(grid) = wall.curtain {
                 // A curtain wall: one sheet of glass and its mullions, as one element.
                 let pane = w.rectangle(length / 2.0, 0.0, length, 0.024);
                 let mut solids = vec![w.extrude(&pane, wall.height, None)];
+                // Its glass is clear, whatever its frame is made of.
+                let glass = w.style(0x9FC9E8, 0.6);
+                w.add(format!("IFCSTYLEDITEM({},({glass}),$)", solids[0]));
+                w.painted.insert(w.reference(&solids[0]));
                 for x in project.curtain_lines(wall) {
                     let post = w.rectangle(x, 0.0, grid.mullion, t);
                     solids.push(w.extrude(&post, wall.height, None));
@@ -465,12 +615,19 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
                 let void = w.add(format!("IFCOPENINGELEMENT('{id}',$,'Opening',$,$,{void_placement},{void_shape},$,.OPENING.)"));
                 let id = w.guid();
                 w.add(format!("IFCRELVOIDSELEMENT('{id}',$,$,$,{wall_ref},{void})"));
+                // An opening without a leaf is a hole and nothing more.
+                if project.opening_type(&o.kind, o.type_id.as_deref()).is_some_and(|t| t.style == "void") {
+                    continue;
+                }
 
                 let is_door = o.kind == "door";
                 let name = text(&format!("{} {}.{}", if is_door { "Door" } else { "Window" }, wall_index + 1, i + 1));
                 let frame = w.axis(x0, 0.0, o.sill, 1.0, 0.0);
                 let fill_placement = w.placement(Some(&wall_placement), &frame);
-                let fill_shape = w.box_shape(width, if is_door { 0.045 } else { 0.02 }, height);
+                let (fill_placement, fill_shape) = match w.details.get(&o.id).cloned() {
+                    Some(pieces) => w.detailed(&pieces, &storey_placement, level.elevation),
+                    None => (fill_placement, w.box_shape(width, if is_door { 0.045 } else { 0.02 }, height)),
+                };
                 let id = w.guid();
                 let filling = w.add(format!(
                     "{}('{id}',$,{name},$,$,{fill_placement},{fill_shape},$,{},{},{},.NOTDEFINED.,$)",
@@ -607,7 +764,10 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
                 let profile = w.outline(&corners);
                 blocks.push(w.extrude(&profile, k.top, None));
             }
-            let stair_shape = w.shape(&blocks, "SweptSolid");
+            let (stair_placement, stair_shape) = match w.details.get(&stair.id).cloned() {
+                Some(pieces) => w.detailed(&pieces, &storey_placement, level.elevation),
+                None => (stair_placement, w.shape(&blocks, "SweptSolid")),
+            };
             let id = w.guid();
             contained.push(w.add(format!(
                 "IFCSTAIR('{id}',$,{},$,$,{stair_placement},{stair_shape},$,{})",
@@ -638,7 +798,10 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             let profile = w.rectangle(length / 2.0, 0.0, length, 0.05);
             let top = w.axis(0.0, 0.0, railing.height - 0.05, 1.0, 0.0);
             parts.push(w.extrude(&profile, 0.05, Some(&top)));
-            let railing_shape = w.shape(&parts, "SweptSolid");
+            let (railing_placement, railing_shape) = match w.details.get(&railing.id).cloned() {
+                Some(pieces) => w.detailed(&pieces, &storey_placement, level.elevation),
+                None => (railing_placement, w.shape(&parts, "SweptSolid")),
+            };
             let id = w.guid();
             contained.push(w.add(format!(
                 "IFCRAILING('{id}',$,{},$,$,{railing_placement},{railing_shape},$,.HANDRAIL.)",
@@ -866,6 +1029,11 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
             let id = w.guid();
             w.add(format!("IFCRELASSOCIATESMATERIAL('{id}',$,$,$,({}),{usage})", elements.join(",")));
         }
+        // What an imported file had that the project has no element for, on the storey it stands on.
+        let next = elevations.get(level_index + 1).copied();
+        let lowest = |p: &Detail| p.points.chunks_exact(3).map(|c| f64::from(c[1])).fold(f64::MAX, f64::min);
+        let here: Vec<Detail> = loose.iter().filter(|p| if p.level.is_empty() { (level_index == 0 || lowest(p) >= level.elevation - 0.5) && next.is_none_or(|n| lowest(p) < n - 0.5) } else { p.level == level.id }).cloned().collect();
+        contained.extend(w.detailed_parts(&here, "Imported", &storey_placement, level.elevation));
         if !contained.is_empty() {
             let id = w.guid();
             w.add(format!("IFCRELCONTAINEDINSPATIALSTRUCTURE('{id}',$,$,$,({}),{storey})", contained.join(",")));
@@ -954,8 +1122,7 @@ fn refs(line: &str) -> Vec<usize> {
 /// Give every element's solids a colour, so the model does not arrive all grey: the element's own where the
 /// writer noted one, else its kind's.
 fn colour_elements(w: &mut Writer) {
-    let mut styles: std::collections::BTreeMap<(u32, u64), String> = Default::default();
-    let mut styled: std::collections::BTreeSet<usize> = Default::default();
+    let mut styled = std::mem::take(&mut w.painted);
     for index in 0..w.lines.len() {
         let line = w.lines[index].clone();
         let Some((_, body)) = line.split_once('=') else { continue };
@@ -975,18 +1142,7 @@ fn colour_elements(w: &mut Writer) {
             if !styled.insert(item) {
                 continue;
             }
-            let key = (colour, transparency.to_bits());
-            let style = match styles.get(&key) {
-                Some(s) => s.clone(),
-                None => {
-                    let channel = |shift: u32| num(f64::from((colour >> shift) & 0xFF) / 255.0);
-                    let rgb = w.add(format!("IFCCOLOURRGB($,{},{},{})", channel(16), channel(8), channel(0)));
-                    let rendering = w.add(format!("IFCSURFACESTYLERENDERING({rgb},{},$,$,$,$,$,$,.NOTDEFINED.)", num(transparency)));
-                    let s = w.add(format!("IFCSURFACESTYLE($,.BOTH.,({rendering}))"));
-                    styles.insert(key, s.clone());
-                    s
-                }
-            };
+            let style = w.style(colour, transparency);
             w.add(format!("IFCSTYLEDITEM(#{item},({style}),$)"));
         }
     }

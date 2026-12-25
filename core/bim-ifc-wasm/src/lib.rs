@@ -10,6 +10,7 @@ use ifc_lite_geometry::{void_index_from_content, GeometryRouter};
 use wasm_bindgen::prelude::*;
 
 pub mod import;
+pub mod looks;
 
 /// The shapes of a file: triangles as x, y, z of each corner in the file's own
 /// axes (z up, metres), three corners a triangle, and how many elements had any.
@@ -57,19 +58,40 @@ pub fn read_ifc(text: &str) -> Result<Shapes, String> {
 
 /// Every element with a shape, each with its IFC type and its triangles' corners in the plan's axes
 /// (the file's x, minus its y, and its z as the height). Openings are not cut: an element is measured whole.
+/// Of the openings themselves, those that hold no door or window are given too.
 pub fn read_elements(text: &str) -> Result<Vec<import::Element>, String> {
     if !text.contains("ISO-10303-21") {
         return Err("It is not an IFC file.".into());
     }
     let mut decoder = EntityDecoder::new(text);
     let router = GeometryRouter::with_units(text, &mut decoder);
+    // What each opening is cut into, for those that no door or window fills.
+    let mut cut: std::collections::BTreeMap<u32, u32> = Default::default();
+    let mut filled = vec![];
+    let mut scanner = EntityScanner::new(text);
+    while let Some((_, type_name, start, end)) = scanner.next_entity() {
+        if !matches!(type_name, "IFCRELVOIDSELEMENT" | "IFCRELFILLSELEMENT") {
+            continue;
+        }
+        let Ok(tie) = decoder.decode_at(start, end) else { continue };
+        let (Some(a), Some(b)) = (tie.get_ref(4), tie.get_ref(5)) else { continue };
+        if type_name == "IFCRELVOIDSELEMENT" {
+            cut.insert(b, a);
+        } else {
+            filled.push(a);
+        }
+    }
+    cut.retain(|opening, _| !filled.contains(opening));
     let mut scanner = EntityScanner::new(text);
     let mut out = vec![];
     while let Some((_, type_name, start, end)) = scanner.next_entity() {
-        if !has_geometry_by_name(type_name) || matches!(type_name, "IFCOPENINGELEMENT" | "IFCSPACE") {
+        if !has_geometry_by_name(type_name) {
             continue;
         }
         let Ok(element) = decoder.decode_at(start, end) else { continue };
+        if type_name == "IFCOPENINGELEMENT" && !cut.contains_key(&element.id) {
+            continue;
+        }
         let Ok(parts) = router.process_element_parts(&element, &mut decoder) else { continue };
         let mut points = vec![];
         for mesh in parts {
@@ -83,7 +105,9 @@ pub fn read_elements(text: &str) -> Result<Vec<import::Element>, String> {
         if !points.is_empty() {
             // An element's name is its third attribute and its type's name its fifth, in every kind of element.
             let word = |i: usize| element.get_string(i).unwrap_or("").to_string();
-            out.push(import::Element { kind: type_name.to_string(), name: word(2), type_name: word(4), points, id: element.id, layers: vec![] });
+            // A space's third attribute is often only its number; what the room is called is its eighth.
+            let name = Some(word(7)).filter(|long| type_name == "IFCSPACE" && !long.trim().is_empty()).unwrap_or_else(|| word(2));
+            out.push(import::Element { kind: type_name.to_string(), name, type_name: word(4), points, id: element.id, layers: vec![], cut_into: cut.get(&element.id).copied() });
         }
     }
     // What each element is built of, where the file says: its layers, each a material's name and a thickness in metres.
@@ -119,15 +143,71 @@ pub fn read_elements(text: &str) -> Result<Vec<import::Element>, String> {
     Ok(out)
 }
 
+/// The storeys a file names, each with its height in metres.
+pub fn read_storeys(text: &str) -> Vec<(String, f64)> {
+    let mut decoder = EntityDecoder::new(text);
+    let scale = GeometryRouter::with_units(text, &mut decoder).unit_scale();
+    let mut scanner = EntityScanner::new(text);
+    let mut out = vec![];
+    while let Some((_, type_name, start, end)) = scanner.next_entity() {
+        if type_name != "IFCBUILDINGSTOREY" {
+            continue;
+        }
+        let Ok(storey) = decoder.decode_at(start, end) else { continue };
+        if let Some(height) = storey.get_float(9) {
+            out.push((storey.get_string(2).unwrap_or("").trim().to_string(), height * scale));
+        }
+    }
+    out
+}
+
 /// An IFC file as a project the editor can open and change, with what was made and what was left out:
 /// `{"project": {...}, "made": {...}, "left": {...}}`.
 pub fn import_ifc(text: &str, name: &str) -> Result<String, String> {
-    Ok(import::build(&read_elements(text)?, name))
+    Ok(import::build(&read_elements(text)?, &read_storeys(text), name))
 }
 
 #[wasm_bindgen(js_name = importIfc)]
 pub fn import_ifc_js(text: &str, name: &str) -> Result<String, JsError> {
     import_ifc(text, name).map_err(|e| JsError::new(&e))
+}
+
+/// A file as it draws itself: `positions` holds the corners of every part in turn, in the editor's axes
+/// (metres, y up), and `items` says in JSON what each part is: `[{"id", "kind", "color"?, "clear"?, "start", "count"}]`.
+#[wasm_bindgen]
+pub struct Parts {
+    positions: Vec<f32>,
+    items: String,
+}
+
+#[wasm_bindgen]
+impl Parts {
+    #[wasm_bindgen(getter)]
+    pub fn positions(&self) -> Vec<f32> {
+        self.positions.clone()
+    }
+    #[wasm_bindgen(getter)]
+    pub fn items(&self) -> String {
+        self.items.clone()
+    }
+}
+
+#[wasm_bindgen(js_name = readParts)]
+pub fn read_parts_js(text: &str) -> Result<Parts, JsError> {
+    let parts = looks::read_parts(text).map_err(|e| JsError::new(&e))?;
+    let mut positions = Vec::with_capacity(parts.iter().map(|p| p.points.len()).sum());
+    let mut items = vec![];
+    for part in &parts {
+        let mut item = serde_json::json!({ "id": part.id, "kind": part.kind, "start": positions.len() / 3, "count": part.points.len() / 3 });
+        if let Some((color, clear)) = part.paint {
+            item["color"] = color.into();
+            item["clear"] = clear.into();
+        }
+        items.push(item);
+        // The file has z up; the editor has y up, with the plan's y coming towards the eye.
+        positions.extend(part.points.chunks_exact(3).flat_map(|p| [p[0], p[2], -p[1]]));
+    }
+    Ok(Parts { positions, items: serde_json::Value::from(items).to_string() })
 }
 
 /// The same for the browser: the number of elements with a shape, then the corners.
@@ -340,9 +420,155 @@ mod tests {
     }
 
     #[test]
+    fn loose_glass_panels_become_one_curtain_wall() {
+        // Two storeys-high rows of three panels in one plane, a mullion between them, and one panel far away.
+        let panel = |id: u32, x0: f64, x1: f64, y: f64, z0: f64, z1: f64, kind: &str| import::Element {
+            kind: kind.into(), name: String::new(), type_name: String::new(), id, cut_into: None, layers: vec![],
+            points: (0..8).map(|i| [if i & 1 == 0 { x0 } else { x1 }, if i & 2 == 0 { y } else { y + 0.02 }, if i & 4 == 0 { z0 } else { z1 }]).collect(),
+        };
+        let mut parts = vec![];
+        for i in 0..3u32 {
+            for j in 0..2u32 {
+                let (x, z) = (f64::from(i) * 1.05, f64::from(j) * 1.25);
+                parts.push(panel(10 + i * 2 + j, x, x + 1.0, 5.0, z, z + 1.2, "IFCPLATE"));
+            }
+        }
+        parts.push(panel(20, 1.0, 1.05, 5.0, 0.0, 2.45, "IFCMEMBER"));
+        parts.push(panel(21, 30.0, 31.0, 5.0, 0.0, 2.0, "IFCPLATE"));
+        let made: serde_json::Value = serde_json::from_str(&import::build(&parts, &[], "Glass")).unwrap();
+        assert_eq!(made["made"]["curtainWalls"], 2);
+        assert_eq!(made["left"], serde_json::json!({}));
+        let wall = &made["project"]["walls"][0];
+        let long = (wall["bx"].as_f64().unwrap() - wall["ax"].as_f64().unwrap()).abs();
+        assert!((long - 3.1).abs() < 0.01 && (wall["height"].as_f64().unwrap() - 2.45).abs() < 0.01, "{wall}");
+        assert!((wall["curtain"]["u"].as_f64().unwrap() - 1.05).abs() < 0.01);
+        bim_core::parse::parse_project(&made["project"].to_string()).unwrap();
+        // A door between two glazed runs gets a frame of its own.
+        let with_door = [panel(1, 0.0, 1.0, 0.0, 0.0, 2.3, "IFCPLATE"), panel(2, 2.2, 3.2, 0.0, 0.0, 2.3, "IFCPLATE"), panel(3, 1.05, 2.15, 0.0, 0.0, 2.3, "IFCDOOR")];
+        let made: serde_json::Value = serde_json::from_str(&import::build(&with_door, &[], "Entrance")).unwrap();
+        assert_eq!((&made["made"]["doors"], &made["made"]["curtainWalls"], &made["left"]), (&1.into(), &3.into(), &serde_json::json!({})), "{made}");
+        let frame = made["project"]["openings"][0]["wallId"].as_str().unwrap();
+        let wall = made["project"]["walls"].as_array().unwrap().iter().find(|w| w["id"] == frame).unwrap();
+        assert!((wall["ax"].as_f64().unwrap() - 1.0).abs() < 0.01 && (wall["bx"].as_f64().unwrap() - 2.2).abs() < 0.01, "{wall}");
+    }
+
+    #[test]
+    fn a_way_through_a_wall_comes_back_without_a_door_in_it() {
+        let project = bim_core::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"w","levelId":"l","ax":0,"ay":0,"bx":6,"by":0,"thickness":0.2,"height":3}],
+            "openings":[{"id":"d","wallId":"w","kind":"door","type":"door-opening-1000","offset":2,"width":1.4,"height":2.2,"sill":0}]}"#,
+        )
+        .unwrap();
+        let text = bim_core::ifc::to_ifc(&project, "2026-01-01T00:00:00", 1);
+        let back: serde_json::Value = serde_json::from_str(&import_ifc(&text, "t").unwrap()).unwrap();
+        let hole = &back["project"]["openings"][0];
+        assert_eq!((hole["kind"].as_str(), hole["type"].as_str()), (Some("door"), Some("door-opening-1000")), "{hole}");
+        assert!((hole["width"].as_f64().unwrap() - 1.4).abs() < 0.01 && hole["sill"] == 0.0, "{hole}");
+        assert_eq!(back["sources"]["ifc-wall-1"].as_array().unwrap().len(), 1);
+        bim_core::parse::parse_project(&back["project"].to_string()).unwrap();
+    }
+
+    #[test]
+    fn a_shape_has_the_colour_and_clearness_the_file_gives_it() {
+        // The editor's own export, with its first colour changed to a clear orange, tied on the way Revit does it.
+        let plain = sample();
+        let mut lines: Vec<String> = plain.lines().map(str::to_string).collect();
+        let colour = lines.iter().position(|l| l.contains("=IFCCOLOURRGB(")).unwrap();
+        let number = |l: &str| l.split('=').next().unwrap().to_string();
+        let rgb = number(&lines[colour]);
+        lines[colour] = format!("{rgb}=IFCCOLOURRGB($,1.,0.5,0.);");
+        let rendering = lines.iter().position(|l| l.contains("=IFCSURFACESTYLERENDERING(")).unwrap();
+        lines[rendering] = format!("{}=IFCSURFACESTYLERENDERING({rgb},0.9,$,$,$,$,$,$,.NOTDEFINED.);", number(&lines[rendering]));
+        let style = number(lines.iter().find(|l| l.contains("=IFCSURFACESTYLE(")).unwrap());
+        for l in lines.iter_mut().filter(|l| l.contains("=IFCSTYLEDITEM(")) {
+            *l = l.replace(&format!("({style})"), "(#900004)");
+        }
+        let end = lines.iter().rposition(|l| l.starts_with("ENDSEC")).unwrap();
+        lines.insert(end, format!("#900004=IFCPRESENTATIONSTYLEASSIGNMENT(({style}));"));
+        let parts = looks::read_parts(&lines.join("\n")).unwrap();
+        let painted: Vec<&str> = parts.iter().filter(|p| p.paint == Some((0xff8000, 90))).map(|p| p.kind.as_str()).collect();
+        assert_eq!(painted, ["IFCWALL"; 4], "{:?}", parts.iter().map(|p| (&p.kind, p.paint)).collect::<Vec<_>>());
+        assert!(parts.iter().all(|p| p.paint.is_some()));
+        // Four walls, a door and a floor, each with triangles.
+        assert_eq!(parts.iter().map(|p| p.id).collect::<std::collections::BTreeSet<_>>().len(), 6);
+        assert!(parts.iter().all(|p| p.points.len() % 9 == 0 && !p.points.is_empty()));
+    }
+
+    #[test]
+    fn details_of_an_imported_file_are_written_and_come_back() {
+        let project = bim_core::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":1,"height":3}],
+            "walls":[{"id":"w","levelId":"l","ax":0,"ay":0,"bx":6,"by":0,"thickness":0.2,"height":3},
+                     {"id":"g","levelId":"l","ax":6,"ay":0,"bx":6,"by":4,"thickness":0.1,"height":3,"curtain":{"u":1,"v":1,"mullion":0.05}}],
+            "openings":[{"id":"d","wallId":"w","kind":"door","offset":2,"width":1,"height":2,"sill":0}]}"#,
+        )
+        .unwrap();
+        // A box in plan axes: plan x, height, plan y.
+        let piece = |owner: &str, kind: &str, source: u32, color: u32, clear: f64, a: [f32; 3], b: [f32; 3]| {
+            let c = |k: usize| [if k & 1 == 0 { a[0] } else { b[0] }, if k & 2 == 0 { a[1] } else { b[1] }, if k & 4 == 0 { a[2] } else { b[2] }];
+            let faces = [[0, 1, 3], [0, 3, 2], [4, 7, 5], [4, 6, 7], [0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6], [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]];
+            bim_core::ifc::Detail { owner: owner.into(), kind: kind.into(), source, color: Some(color), clear, points: faces.iter().flatten().flat_map(|k| c(*k)).collect(), ..Default::default() }
+        };
+        let pieces = vec![
+            piece("d", "door", 7, 0x764633, 0.0, [1.5, 1.0, -0.02], [2.5, 3.0, 0.02]),
+            piece("d", "door", 7, 0xc0c0c0, 0.0, [2.38, 2.0, 0.02], [2.42, 2.05, 0.08]),
+            piece("g", "plate", 8, 0x0080c0, 90.0, [5.99, 1.0, 0.0], [6.01, 4.0, 4.0]),
+            piece("g", "member", 9, 0x794b33, 0.0, [5.97, 1.0, 1.97], [6.03, 4.0, 2.03]),
+            bim_core::ifc::Detail { name: "Sofa".into(), tag: "obf|sofa".into(), level: "l".into(), ..piece("", "furniture", 11, 0x808080, 0.0, [1.0, 3.9, 1.0], [2.0, 4.8, 1.5]) },
+            piece("", "railing", 10, 0xecefef, 0.0, [0.0, 1.0, 2.0], [3.0, 2.1, 2.05]),
+        ];
+        let text = bim_core::ifc::to_ifc_detailed(&project, "2026-01-01T00:00:00", 1, pieces.clone());
+        let back = looks::read_parts(&text).unwrap();
+        for p in &pieces {
+            let range = |points: &[f32], k: usize| points.iter().skip(k).step_by(3).fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+            let found = back.iter().filter(|b| b.paint == Some((p.color.unwrap(), p.clear as u8)) && b.kind.to_lowercase() == format!("ifc{}", p.kind)).find(|b| {
+                // In the file z is up and y runs the other way.
+                let (x, h, y) = (range(&p.points, 0), range(&p.points, 1), range(&p.points, 2));
+                let (fx, fy, fz) = (range(&b.points, 0), range(&b.points, 1), range(&b.points, 2));
+                [(x.0, fx.0), (x.1, fx.1), (h.0, fz.0), (h.1, fz.1), (-y.1, fy.0), (-y.0, fy.1)].iter().all(|(a, b)| (a - b).abs() < 1e-3)
+            });
+            assert!(found.is_some_and(|b| b.points.len() == p.points.len()), "{} {:?} is not in {:?}", p.kind, p.color, back.iter().map(|b| (&b.kind, b.paint)).collect::<Vec<_>>());
+        }
+        // The glazing and the door are elements to change again, and the wall keeps its plain solid.
+        let again: serde_json::Value = serde_json::from_str(&import_ifc(&text, "t").unwrap()).unwrap();
+        assert_eq!((again["made"]["curtainWalls"].as_u64(), again["made"]["doors"].as_u64(), again["made"]["railings"].as_u64()), (Some(1), Some(1), Some(1)), "{again}");
+        assert!(text.contains("'Body','SweptSolid'") && text.contains("'Sofa'") && text.contains("'obf|sofa'"));
+    }
+
+    #[test]
+    fn a_wall_that_starts_between_storeys_makes_no_storey_of_its_own() {
+        let project = bim_core::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"Ground","elevation":0.6,"height":3}],
+            "walls":[{"id":"w","levelId":"l","ax":0,"ay":0,"bx":6,"by":0,"thickness":0.2,"height":3},
+                     {"id":"b","levelId":"l","ax":0,"ay":4,"bx":6,"by":4,"thickness":0.2,"height":0.6,"baseOffset":2.4}]}"#,
+        )
+        .unwrap();
+        let back: serde_json::Value = serde_json::from_str(&import_ifc(&bim_core::ifc::to_ifc(&project, "2026-01-01T00:00:00", 1), "t").unwrap()).unwrap();
+        let levels = back["project"]["levels"].as_array().unwrap();
+        assert_eq!((levels.len(), levels[0]["name"].as_str()), (1, Some("Ground")), "{levels:?}");
+        assert!((back["project"]["walls"][1]["baseOffset"].as_f64().unwrap() - 2.4).abs() < 0.001);
+    }
+
+    #[test]
+    fn rooms_come_with_their_names_and_outlines() {
+        let source = bim_core::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"a","levelId":"l","ax":0,"ay":0,"bx":6,"by":0,"thickness":0.2,"height":3}],
+            "rooms":[{"id":"r","levelId":"l","name":"Main bedroom","points":[{"x":0,"y":0},{"x":4,"y":0},{"x":4,"y":3},{"x":0,"y":3}]}]}"#,
+        )
+        .unwrap();
+        let made: serde_json::Value = serde_json::from_str(&import_ifc(&bim_core::ifc::to_ifc(&source, "2026-01-01T00:00:00", 1), "Back").unwrap()).unwrap();
+        assert_eq!((&made["made"]["rooms"], &made["left"]), (&1.into(), &serde_json::json!({})));
+        let back = bim_core::parse::parse_project(&made["project"].to_string()).unwrap();
+        assert_eq!(back.rooms[0].name, "Main bedroom");
+        assert!((bim_core::geometry::polygon_area(&back.rooms[0].points) - 12.0).abs() < 0.01);
+    }
+
+    #[test]
     fn an_export_comes_back_as_the_elements_it_was_made_from() {
         let made: serde_json::Value = serde_json::from_str(&import_ifc(&sample(), "Back").unwrap()).unwrap();
-        assert_eq!(made["made"], serde_json::json!({ "levels": 1, "walls": 4, "doors": 1, "windows": 0, "slabs": 1, "shafts": 0, "roofs": 0, "stairs": 0, "ramps": 0, "railings": 0, "footings": 0, "beams": 0, "columns": 0, "wallTypes": 1, "names": 6 }));
+        assert_eq!(made["made"], serde_json::json!({ "levels": 1, "walls": 4, "curtainWalls": 0, "rooms": 0, "doors": 1, "windows": 0, "slabs": 1, "shafts": 0, "roofs": 0, "stairs": 0, "ramps": 0, "railings": 0, "footings": 0, "beams": 0, "columns": 0, "wallTypes": 1, "names": 6 }));
         // It is a sound project, and the editor reads it.
         let project = bim_core::parse::parse_project(&made["project"].to_string()).unwrap();
         assert_eq!((project.walls.len(), project.openings.len(), project.slabs.len()), (4, 1, 1));

@@ -411,6 +411,12 @@ export function stairSteps(length: number, rise: number): Float64Array;
  */
 export function toIfc(project_json: string, stamp: string, seed_high: number, seed_low: number): string;
 
+/**
+ * The same, with the shapes of an imported file for what is still drawn with them: `items` says in JSON what each
+ * run of `positions` is (`[{"owner", "kind", "source", "color"?, "clear", "start", "count"}]`).
+ */
+export function toIfcDetailed(project_json: string, stamp: string, seed_high: number, seed_low: number, positions: Float32Array, items: string): string;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
@@ -561,6 +567,7 @@ export interface InitOutput {
     readonly solidsClash: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly stairSteps: (a: number, b: number, c: number) => void;
     readonly toIfc: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+    readonly toIfcDetailed: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => void;
     readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;

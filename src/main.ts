@@ -41,7 +41,9 @@ import {
 } from './model';
 import { openRender, openShopDrawings, openWorksharing, openEnergy, openScriptConsole, openViewProperties, openStructure, openSystems, openFamilies, openViewTemplates, openSelectionFilter, openShortcuts, openWarnings, openNotes, openDesignOptions, openIssues, openParameters, openRevisions, openSheetEditor, openSheetList, sheetViewName, openAssemblyEditor, openClashCheck, openMaterialBrowser, openOpeningTypes, openPhases, openVisibility } from './dialogs';
 import { LOCATION_LINES, STRUCTURAL_USAGES, typeThickness } from './library';
-import { importIfc, readIfc } from './ifc-link';
+import { Filed, keepFiled, keptFiled } from './filed';
+import { pack, unpack, type FiledData } from './pack';
+import { importIfc, readIfc, readParts } from './ifc-link';
 import { openGraph, readGraph, runGraph } from './graph';
 import { openFilters } from './filters';
 import { readCloud } from './points-link';
@@ -53,7 +55,7 @@ import { MarkTool, paintMarks, ViewMarks, follow } from './marks';
 import { changeLocks, fetchLocks, heldByOther, Locks } from './share';
 import { currentUnit, feetInches, fromUnit, lengthText, lengthWithUnit, parseFeetInches, parseLength, setUnit, toUnit, Unit, UNIT_NAMES, unitLabel, unitStep } from './units';
 import { beamSystem, modifyTool, PlanView, Tool, topoTool } from './plan';
-import { buildSchedule, coreVersion, planDxf, scheduleCsv, SCHEDULES, toIfc } from './core';
+import { buildSchedule, coreVersion, planDxf, scheduleCsv, SCHEDULES, toIfc, toIfcDetailed } from './core';
 import { startLive } from './live';
 import { View3D, ViewName, VisualStyle } from './view3d';
 
@@ -426,6 +428,7 @@ const workshare = {
   async open(): Promise<string> {
     const link = linked();
     const central = await fetchCentral(link);
+    showFiled(null);
     store.load(parseProject(central.project));
     writeLink({ ...link, revision: central.revision, base: central.project });
     watchLink();
@@ -2109,6 +2112,7 @@ nameInput.addEventListener('change', () => {
 
 $('new').addEventListener('click', () => {
   if (store.project.walls.length && !confirm('Start a new project? The current one will be replaced.')) return;
+  showFiled(null);
   store.load(emptyProject());
 });
 
@@ -2147,10 +2151,12 @@ function scanFromFile(scan: unknown): Float32Array | null {
   }
 }
 
-$('save').addEventListener('click', () => {
+$('save').addEventListener('click', async () => {
   // A scan that is on show is kept in the file with the project, thinned; the editor's own state does not hold it.
   const scan = view3d.cloud ? scanForFile(view3d.cloud) : null;
-  download(JSON.stringify(scan ? { ...store.project, scan } : store.project, null, 2), 'bim.json', 'application/json');
+  // So are the shapes of the file it was imported from, for what is still drawn with them.
+  const filed = view3d.filedShapes && (await pack(view3d.filedShapes.data));
+  download(JSON.stringify({ ...store.project, ...(scan && { scan }), ...(filed && { filed }) }, null, 2), 'bim.json', 'application/json');
   if (scan) status(`Saved, with ${scan.points.toLocaleString()} points of the scan kept in the file.`);
 });
 
@@ -2194,8 +2200,9 @@ $('export-ifc').addEventListener('click', () => {
       note = ' Every phase is in it: the model could not be cut down to the phase shown.';
     }
   }
-  download(toIfc(project), 'ifc', 'application/x-step');
-  status(`Exported IFC4.${note}`);
+  const shapes = view3d.filedShapes?.forExport(store.scene(), store.project);
+  download(shapes ? toIfcDetailed(project, shapes) : toIfc(project), 'ifc', 'application/x-step');
+  status(`Exported IFC4${shapes ? ', with the shapes and colours of the imported file for what still has them' : ''}.${note}`);
 });
 
 $('export-glb').addEventListener('click', async () => {
@@ -2301,6 +2308,7 @@ function importRvtFile(bytes: Uint8Array, fileName: string): Promise<string> {
           const mapped = applyRvtModel(project, msg.model as RvtModel);
           const read = parseProject(project);
           if (!read.walls.length && !read.slabs.length && !read.columns.length && !read.components.length && !read.rooms.length) throw new Error('The reader recovered no walls, floors or columns from it to make elements from. Link it as a reference instead.');
+          showFiled(null);
           store.load(read);
           plan.fit();
           view3d.fit();
@@ -2367,12 +2375,23 @@ ifcImportInput.addEventListener('change', async () => {
   }
 });
 
+/** Draw the open project with the shapes of the file it was imported from, and keep them for the next visit; null for any other project. */
+function showFiled(data: FiledData | null, keep = true): void {
+  try {
+    view3d.setFiled(data && new Filed(data));
+  } catch {
+    view3d.setFiled(null); // the project shows without them
+  }
+  if (keep) void keepFiled(data);
+}
+
 /** Read an IFC file as an editable project and open it. Resolves with a line about what was made and what was left out. */
 async function importIfcFile(bytes: Uint8Array, fileName: string): Promise<string> {
-  const result = await importIfc(bytes, fileName.replace(/\.ifc$/i, ''));
+  const [result, parts] = [await importIfc(bytes, fileName.replace(/\.ifc$/i, '')), await readParts(bytes)];
   const made = result.made;
   if (!made.walls && !made.slabs && !made.columns && !made.roofs) throw new Error('It holds no walls, floors or columns to make elements from. Link it as a reference instead.');
   store.load(parseProject(result.project));
+  showFiled(parts && { ...parts, project: JSON.stringify(store.project), sources: result.sources });
   plan.fit();
   view3d.fit();
   const count = (n: number, one: string, many = `${one}s`) => (n ? `${n} ${n === 1 ? one : many}` : '');
@@ -2424,7 +2443,12 @@ fileInput.addEventListener('change', async () => {
     // A scan kept in the file is taken out before the project is read, and shown again as the reference.
     const scan = scanFromFile(raw.scan);
     delete raw.scan;
-    store.load(parseProject(raw));
+    const filed = await unpack(raw.filed);
+    delete raw.filed;
+    const project = parseProject(raw);
+    showFiled(null);
+    store.load(project);
+    if (filed) showFiled(filed);
     if (scan) {
       plan.setUnderlay(view3d.setReferenceCloud(scan));
       $<HTMLButtonElement>('clear-rvt').disabled = false;
@@ -3414,6 +3438,43 @@ function rampProps(r: Ramp): HTMLElement[] {
   ];
 }
 
+/** The pieces of the selected element as its file drew it: frame, panes, handle. One can be lit, or shown alone. */
+let shownPieces = '';
+function renderPieces(chosen: { index: number; alone: boolean } | null = null): void {
+  const id = store.others.length ? undefined : store.selection?.id;
+  const pieces = (id && view3d.filedShapes?.kept(store.scene(), store.project).has(id) && view3d.filedShapes.piecesOf(id)) || [];
+  const key = `${id}|${pieces.length}|${chosen?.index}|${chosen?.alone}`;
+  if (key === shownPieces) return;
+  shownPieces = key;
+  if (!chosen) view3d.showPiece(null);
+  const box = $('pieces');
+  box.hidden = pieces.length < 2;
+  if (box.hidden) return box.replaceChildren();
+  const title = document.createElement('h3');
+  title.textContent = `Pieces in the file (${pieces.length})`;
+  const list = document.createElement('ul');
+  for (const piece of pieces) {
+    const [row, button, swatch] = [document.createElement('li'), document.createElement('button'), document.createElement('i')];
+    swatch.style.background = piece.color === undefined ? '#ccc' : `#${piece.color.toString(16).padStart(6, '0')}`;
+    swatch.style.opacity = String(Math.max(0.25, 1 - piece.clear / 100));
+    button.type = 'button';
+    button.append(swatch, `${piece.clear >= 20 ? 'Glass, ' : ''}${piece.size.join(' × ')} mm`);
+    button.title = 'Show this piece alone. Click again to show everything.';
+    button.setAttribute('aria-pressed', String(chosen?.index === piece.index));
+    button.addEventListener('pointerenter', () => !chosen?.alone && view3d.showPiece(piece.index));
+    button.addEventListener('pointerleave', () => !chosen?.alone && view3d.showPiece(chosen?.index ?? null));
+    button.addEventListener('click', () => {
+      const alone = !(chosen?.index === piece.index && chosen.alone);
+      view3d.showPiece(alone ? piece.index : null, alone);
+      renderPieces(alone ? { index: piece.index, alone } : null);
+    });
+    row.append(button);
+    list.append(row);
+  }
+  box.replaceChildren(title, list);
+  if (chosen) list.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
+}
+
 function renderProps(): void {
   if (store.others.length) {
     // Several elements: say how many of what, and offer what applies to all of them.
@@ -4294,6 +4355,7 @@ function render(): void {
   renderViews();
   renderBrowser();
   renderProps();
+  renderPieces();
   renderCounts();
   renderViewList();
   renderPhaseList();
@@ -4303,9 +4365,18 @@ function render(): void {
 $('core-version').textContent = `Rust core ${coreVersion}`;
 store.subscribe(render);
 render();
+view3d.onPiece = (index) => {
+  view3d.showPiece(index);
+  renderPieces({ index, alone: false });
+};
 plan.setTool('select');
 plan.fit();
 view3d.fit();
+void keptFiled().then((data) => {
+  if (!data) return;
+  showFiled(data, false);
+  view3d.fit();
+});
 
 // For debugging from the browser console in development.
 // The AI link: follow the MCP server on this machine while the switch in the status bar is on.

@@ -53,6 +53,12 @@ export function toIfc(project: Project): string {
   return wasm.toIfc(JSON.stringify(project), new Date().toISOString().slice(0, 19), seeds[0], seeds[1]);
 }
 
+/** The same, where what is still as an imported file had it keeps that file's shapes and colours. */
+export function toIfcDetailed(project: Project, pieces: { positions: Float32Array; items: object[] }): string {
+  const seeds = crypto.getRandomValues(new Uint32Array(2));
+  return wasm.toIfcDetailed(JSON.stringify(project), new Date().toISOString().slice(0, 19), seeds[0], seeds[1], pieces.positions, JSON.stringify(pieces.items));
+}
+
 /** A schedule: the model as a table of elements with their quantities. */
 export interface Schedule {
   columns: string[];

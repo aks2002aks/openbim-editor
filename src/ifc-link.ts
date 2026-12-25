@@ -7,6 +7,7 @@
  */
 
 import * as THREE from 'three';
+import type { FiledData } from './pack';
 
 /** The shapes of an IFC file as one object, in the editor's axes (metres, +Y up), and how many elements had any. */
 export async function readIfc(bytes: Uint8Array): Promise<{ root: THREE.Group; elements: number }> {
@@ -34,6 +35,22 @@ export interface IfcImport {
   project: unknown;
   made: { levels: number; walls: number; doors: number; windows: number; slabs: number; shafts: number; roofs: number; stairs: number; ramps: number; railings: number; footings: number; beams: number; columns: number; wallTypes: number; names: number };
   left: Record<string, number>;
+  /** What each element was made from: the numbers of the file's elements. */
+  sources: Record<string, number[]>;
+}
+
+/** The file as it draws itself, for what was imported from it. Null if its shapes cannot be read that way. */
+export async function readParts(bytes: Uint8Array): Promise<Pick<FiledData, 'positions' | 'items'> | null> {
+  const reader = await import('../core/pkg-ifc/bim_ifc.js');
+  await reader.default();
+  try {
+    const parts = reader.readParts(new TextDecoder().decode(bytes));
+    const out = { positions: parts.positions, items: JSON.parse(parts.items) as FiledData['items'] };
+    parts.free();
+    return out.items.length ? out : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
