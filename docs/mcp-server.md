@@ -45,7 +45,7 @@ Most clients take a block like this in their MCP settings (use full paths):
   "mcpServers": {
     "openbim-editor": {
       "command": "/full/path/to/openbim-editor/core/target/release/bim-mcp",
-      "args": ["/full/path/to/your/projects"]
+      "args": ["/full/path/to/your/projects", "--live"]
     }
   }
 }
@@ -54,14 +54,28 @@ Most clients take a block like this in their MCP settings (use full paths):
 For Claude Code:
 
 ```bash
-claude mcp add openbim-editor -- /full/path/to/openbim-editor/core/target/release/bim-mcp /full/path/to/your/projects
+claude mcp add openbim-editor -- /full/path/to/openbim-editor/core/target/release/bim-mcp /full/path/to/your/projects --live
 ```
 
 Then ask, for example: *"Open sample-house.bim.json, add a 4 m by 4 m garage against the east wall with a door into the kitchen, and save it as house-with-garage.bim.json."* Open the saved file in the editor to see the result.
 
+## Watch it happen: the AI link
+
+Start the server with `--live` (as above) and it also listens on this machine only, at `http://127.0.0.1:5186` (give another port after `--live` to change it).
+
+In the editor, click **AI link: off** in the status bar. It turns to **AI link: live**, and from then on:
+
+- each change the AI makes shows in the open editor as it is made, with no reload;
+- what you draw by hand is handed to the server about a third of a second after you stop, so the AI's next step starts from what is on screen.
+
+When the link first connects, the editor shows the server's project if the AI has already done something; otherwise it gives the server the project that is on screen.
+
+The link is refused to any page that is not served from this machine, and the server never listens on the network.
+
 ## What to know
 
-- **It works on files, not on the editor's open window.** The AI changes a `.bim.json`; you open or reopen it in the editor. Driving a live editor session is not built.
+- **One editor, one server.** The AI link joins one open editor to one running server. It is not worksharing: with two editors linked, the last to change wins.
+- **A change taken from the other side clears undo history** on the side that takes it. The AI can undo its own steps until you draw something; you can undo yours until the AI changes something.
 - **Your model goes to the AI provider.** The server itself sends nothing anywhere, but the client passes what the tools return (wall positions, room names) to whichever AI service it uses.
 - **Not every kind of element has its own tool yet.** Walls, openings, slabs, rooms, columns and stairs do. Others can be read with `list_elements` and changed with `update_element`.
 - **Check the result.** A model can misjudge geometry. `describe_project` after a change shows what is really there, and `undo` takes a step back.

@@ -23,6 +23,21 @@ pub struct Server {
     root: PathBuf,
     /// The project's file, once it has been opened or saved.
     file: Option<PathBuf>,
+    /// Counts the changes to the project, so an editor following along knows when to look again.
+    version: u64,
+    /// Who made the last change: "ai" through a tool, or "editor" through the live link.
+    source: &'static str,
+}
+
+/// The tools that only look, and so leave the project's version as it is.
+const READ_ONLY: [&str; 4] = ["describe_project", "list_elements", "save_project", "export_ifc"];
+
+/// Whether a page may use the live link: only one served from this machine.
+pub fn local_origin(origin: &str) -> bool {
+    let Some(rest) = origin.strip_prefix("http://").or_else(|| origin.strip_prefix("https://")) else { return false };
+    let host = if let Some(v6) = rest.strip_prefix('[') { v6.split(']').next().map(|h| format!("[{h}]")).unwrap_or_default() } else { rest.split(':').next().unwrap_or("").to_string() };
+    let port_ok = rest[host.len()..].strip_prefix(':').is_none_or(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())) && (rest.len() == host.len() || rest[host.len()..].starts_with(':'));
+    port_ok && matches!(host.as_str(), "localhost" | "127.0.0.1" | "[::1]")
 }
 
 type Args = Map<String, Value>;
@@ -32,7 +47,28 @@ impl Server {
         // Ids made here must differ from those of every earlier session that worked on the same file.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
         let session = format!("m{:x}", (now ^ u128::from(std::process::id())) & 0xFFFF_FFFF_FFFF);
-        Server { editor: Editor::new(&session), root, file: None }
+        Server { editor: Editor::new(&session), root, file: None, version: 0, source: "ai" }
+    }
+
+    /// Where the project stands, for an editor following along.
+    pub fn live_state(&self) -> Value {
+        json!({ "version": self.version, "source": self.source, "name": self.editor.project.name })
+    }
+
+    pub fn project_json(&self) -> String {
+        serde_json::to_string(&self.editor.project).unwrap_or_default()
+    }
+
+    /// Take the project as the editor now has it, so the next tool call works on what is on screen.
+    /// Returns the version it now stands at. The same project again changes nothing.
+    pub fn take_from_editor(&mut self, json: &str) -> Result<u64, String> {
+        let project = bim_core::parse::parse_project(json)?;
+        if project != self.editor.project {
+            self.editor.load(project);
+            self.version += 1;
+            self.source = "editor";
+        }
+        Ok(self.version)
     }
 
     /// Answer one JSON-RPC message. A notification has no answer.
@@ -58,7 +94,13 @@ impl Server {
                 let empty = Map::new();
                 let args = params.get("arguments").and_then(Value::as_object).unwrap_or(&empty);
                 Ok(match self.call(name, args) {
-                    Ok(text) => json!({ "content": [{ "type": "text", "text": text }], "isError": false }),
+                    Ok(text) => {
+                        if !READ_ONLY.contains(&name) {
+                            self.version += 1;
+                            self.source = "ai";
+                        }
+                        json!({ "content": [{ "type": "text", "text": text }], "isError": false })
+                    }
                     Err(text) => json!({ "content": [{ "type": "text", "text": text }], "isError": true }),
                 })
             }
@@ -468,6 +510,34 @@ mod tests {
         assert!(!call(&mut again, "export_ifc", json!({ "path": "room.ifc" })).1);
         assert!(std::fs::read_to_string(dir.join("room.ifc")).unwrap().contains("=IFCDOOR("));
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn an_editor_can_follow_along_and_hand_its_project_back() {
+        let mut server = Server::new(folder("live"));
+        assert_eq!(server.live_state()["version"], 0);
+        call(&mut server, "add_walls", json!({ "points": [[0, 0], [4, 0]] }));
+        assert_eq!(server.live_state()["version"], 1);
+        assert_eq!(server.live_state()["source"], "ai");
+        // Looking changes nothing.
+        call(&mut server, "describe_project", json!({}));
+        assert_eq!(server.live_state()["version"], 1);
+        // The editor hands back the same project: nothing changes. A different one: the server takes it.
+        let same = server.project_json();
+        assert_eq!(server.take_from_editor(&same).unwrap(), 1);
+        let mut other: Value = serde_json::from_str(&same).unwrap();
+        other["name"] = json!("Renamed on screen");
+        assert_eq!(server.take_from_editor(&other.to_string()).unwrap(), 2);
+        assert_eq!(server.live_state()["source"], "editor");
+        assert_eq!(server.live_state()["name"], "Renamed on screen");
+        assert!(server.take_from_editor("{}").is_err());
+        // Only a page on this machine may use the link.
+        for ok in ["http://localhost:5184", "http://127.0.0.1:5173", "http://localhost", "http://[::1]:8080"] {
+            assert!(local_origin(ok), "{ok}");
+        }
+        for no in ["https://example.com", "http://localhost.example.com", "http://127.0.0.1.evil.test:80", "null", "http://localhost:80@evil.test", ""] {
+            assert!(!local_origin(no), "{no}");
+        }
     }
 
     #[test]

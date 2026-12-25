@@ -1,12 +1,14 @@
 <h1 align="center">OpenBIM Editor</h1>
 
 <p align="center">
-  <b>An open-source BIM editor that runs in your browser.</b><br>
-  Model a building, open Revit and IFC files, and hand your work on as IFC. No install, no account, no upload: your model stays on your machine.
+  <b>The open-source BIM editor with an AI door built in.</b><br>
+  Model a building in your browser, or tell an AI what to draw and watch it appear. An MCP server ships in the box, so Claude, Gemini and any other MCP client can read and change your model through the editor's own core.<br>
+  Open Revit and IFC files, hand your work on as IFC. No install, no account, no upload.
 </p>
 
 <p align="center">
   <a href="LICENSE"><img alt="Licence: Apache-2.0" src="https://img.shields.io/badge/licence-Apache--2.0-2f6fed"></a>
+  <a href="docs/mcp-server.md"><img alt="MCP server: built in" src="https://img.shields.io/badge/MCP%20server-built%20in-12a5f4"></a>
   <img alt="Core: Rust and WebAssembly" src="https://img.shields.io/badge/core-Rust%20%2B%20WebAssembly-b7410e">
   <img alt="Interface: TypeScript" src="https://img.shields.io/badge/interface-TypeScript-3178c6">
   <a href="CONTRIBUTING.md"><img alt="Pull requests welcome" src="https://img.shields.io/badge/pull%20requests-welcome-2ea44f"></a>
@@ -15,6 +17,27 @@
 <p align="center">
   <img alt="OpenBIM Editor showing a two-storey house in plan and 3D" src="docs/screenshot.jpg" width="900">
 </p>
+
+## Draw with AI
+
+> *"Open the sample house. Add a 4 m by 5 m garage against the east wall with a 2.4 m door, and a store room behind it. Name the rooms and save."*
+
+<p align="center">
+  <img alt="A garage and a store room added to the sample house through the MCP server, with the AI link live" src="docs/ai-link.jpg" width="900">
+</p>
+
+The garage and the store in this picture were drawn that way: every wall, door, floor and room through the MCP server, with the editor open and showing each one as it arrived.
+
+| | |
+|---|---|
+| **Built in, not bolted on** | The MCP server is part of this repository and written in Rust on the same core as the editor. There is no plug-in to install into another program and nothing to license. |
+| **Real modelling, not a picture** | The AI calls the editor's own operations. Walls join, doors stay inside their walls, rooms are found from the walls around them, and every step can be undone. |
+| **Watch it live** | Turn on **AI link** in the status bar and each change shows in the open editor as it is made. What you draw by hand is handed back, so you and the AI work on the same model in turn. |
+| **Any AI, your choice** | It speaks the open Model Context Protocol, so it works with Claude, Gemini CLI, Cursor and whatever comes next. No vendor is wired in. |
+| **Stays on your machine** | The server reads and writes only the folder you start it for, and its live link listens on this machine only. |
+| **Out to Revit** | One more tool call exports IFC, which Revit and other BIM programs open. |
+
+18 tools today: open, describe, draw walls, doors, windows, floors, roofs, rooms, columns, stairs and levels, change, delete, undo, save and export. Set-up takes one line: see **[the MCP server guide](docs/mcp-server.md)**.
 
 ## What it is
 
@@ -36,7 +59,7 @@ OpenBIM Editor is an original building-modelling program for the web. It aims to
 | Open a Revit file | `.rvt` files are read in the browser into editable walls, doors, windows, floors, rooms and types |
 | Open an IFC file | IFC2x3 and IFC4 are read into editable elements |
 | Export | IFC4 with types, materials, property sets, quantities and colours; DXF; glTF; schedules as CSV |
-| Drive it with AI | An [MCP server](docs/mcp-server.md) lets Claude, Gemini and other AI clients read and change a project through the editor's own core |
+| AI (MCP server) | 18 tools for any MCP client to read and change a project, with a live link that shows each change in the open editor. See [Draw with AI](#draw-with-ai) |
 
 The full list, with the limits of each item, is in [ROADMAP.md](ROADMAP.md).
 

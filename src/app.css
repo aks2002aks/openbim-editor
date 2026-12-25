@@ -337,3 +337,11 @@ h2 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 8px; font-siz
 .viewpick button:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
 .viewpick button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
 @media (max-width: 560px) { .optionsbar, .titletext span { display: none; } }
+
+/* The AI link: a switch in the status bar that says whether the editor is following the MCP server. */
+#live-link { border: 0; border-left: 1px solid var(--line); background: transparent; cursor: pointer; flex: none; align-self: stretch; }
+#live-link:hover { background: var(--raised); }
+#live-link[data-state="live"] { color: var(--accent-ink); font-weight: 600; }
+#live-link[data-state="live"]::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--accent); }
+#live-link[data-state="waiting"] { color: var(--muted); font-style: italic; }
+

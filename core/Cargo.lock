@@ -92,6 +92,7 @@ version = "0.1.0"
 dependencies = [
  "bim-core",
  "serde_json",
+ "tiny_http",
 ]
 
 [[package]]
