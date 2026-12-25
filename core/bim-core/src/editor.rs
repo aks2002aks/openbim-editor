@@ -1012,6 +1012,8 @@ impl Editor {
             "connectionA" | "connectionB" => value.as_str().is_some_and(|k| ["endplate", "fin", "welded"].contains(&k)),
             // A duct that is flexible: round, and drawn ribbed.
             "flex" => value.as_bool() == Some(true),
+            // A note on the element, in words: it travels with the element into an IFC file.
+            "comments" => value.as_str().is_some_and(|s| !s.trim().is_empty() && s.len() <= 2000),
             "baseplate" => value.as_bool() == Some(true),
             "precast" => value.as_f64().is_some_and(|w| (0.3..=12.0).contains(&w)),
             // A wall that runs through at an end, the wall it meets stopping against it; a beam's rolled section.

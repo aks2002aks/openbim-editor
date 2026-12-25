@@ -41,6 +41,12 @@ struct Writer {
     up: String,
     world: String,
     body: String,
+    /// The context a wall's centre line is drawn in.
+    axis_context: String,
+    /// A second representation for the next shape written (a wall's centre line), used once.
+    extra: Option<String>,
+    /// Elements whose colour is their own material's and not their kind's: 0xRRGGBB and transparency 0 to 1.
+    colours: std::collections::BTreeMap<String, (u32, f64)>,
 }
 
 impl Writer {
@@ -91,7 +97,36 @@ impl Writer {
     fn shape(&mut self, items: &[String], kind: &str) -> String {
         let body = self.body.clone();
         let rep = self.add(format!("IFCSHAPEREPRESENTATION({body},'Body','{kind}',({}))", items.join(",")));
-        self.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,({rep}))"))
+        match self.extra.take() {
+            Some(axis) => self.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,({rep},{axis}))")),
+            None => self.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,({rep}))")),
+        }
+    }
+
+    /// A named set of properties on an element, as Revit and other programs list them. Each value is written
+    /// with its IFC type, such as `IFCLABEL('x')` or `IFCBOOLEAN(.T.)`.
+    fn property_set(&mut self, element: &str, name: &str, values: &[(&str, String)]) {
+        let props: Vec<String> = values.iter().map(|(n, v)| self.add(format!("IFCPROPERTYSINGLEVALUE('{n}',$,{v},$)"))).collect();
+        let id = self.guid();
+        let set = self.add(format!("IFCPROPERTYSET('{id}',$,'{name}',$,({}))", props.join(",")));
+        let id = self.guid();
+        self.add(format!("IFCRELDEFINESBYPROPERTIES('{id}',$,$,$,({element}),{set})"));
+    }
+
+    /// The note written on an element, as the "Comments" Revit keeps under Identity Data.
+    fn comments(&mut self, project: &Project, element_id: &str, element: &str) {
+        if let Some(note) = project.data.get(element_id).and_then(|d| d.get("comments")).and_then(|v| v.as_str()) {
+            self.property_set(element, "Identity Data", &[("Comments", format!("IFCTEXT({})", text(note)))]);
+        }
+    }
+
+    /// An element's measured quantities: each a kind (LENGTH, AREA or VOLUME), a name and a value.
+    fn quantities(&mut self, element: &str, name: &str, values: &[(&str, &str, f64)]) {
+        let items: Vec<String> = values.iter().map(|(kind, n, v)| self.add(format!("IFCQUANTITY{kind}('{n}',$,$,{},$)", num(*v)))).collect();
+        let id = self.guid();
+        let set = self.add(format!("IFCELEMENTQUANTITY('{id}',$,'{name}',$,$,({}))", items.join(",")));
+        let id = self.guid();
+        self.add(format!("IFCRELDEFINESBYPROPERTIES('{id}',$,$,$,({element}),{set})"));
     }
 
     /// A profile pushed straight up from the frame `at` (the world frame when none is given).
@@ -146,12 +181,28 @@ impl Writer {
 /// (`2026-01-31T12:00:00`); `seed` starts the stream of GlobalIds, so the same
 /// project, stamp and seed always give the same file.
 pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
-    let mut w = Writer { lines: Vec::new(), seed: seed | 1, up: String::new(), world: String::new(), body: String::new() };
+    let mut w = Writer {
+        lines: Vec::new(),
+        seed: seed | 1,
+        up: String::new(),
+        world: String::new(),
+        body: String::new(),
+        axis_context: String::new(),
+        extra: None,
+        colours: Default::default(),
+    };
+    // Who wrote the file and with what: Revit and other programs expect every element to say so.
+    let organization = w.add("IFCORGANIZATION($,'web-bim-editor',$,$,$)".into());
+    let person = w.add("IFCPERSON($,$,'',$,$,$,$,$)".into());
+    let author = w.add(format!("IFCPERSONANDORGANIZATION({person},{organization},$)"));
+    let application = w.add(format!("IFCAPPLICATION({organization},'0.1','Web BIM Editor','web-bim-editor')"));
+    let owner = w.add(format!("IFCOWNERHISTORY({author},{application},$,$,$,$,$,{})", seconds_since_1970(stamp)));
     w.up = w.direction(&[0.0, 0.0, 1.0]);
     w.world = w.axis(0.0, 0.0, 0.0, 1.0, 0.0);
     let world = w.world.clone();
     let context = w.add(format!("IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-5,{world},$)"));
     w.body = w.add(format!("IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,{context},$,.MODEL_VIEW.,$)"));
+    w.axis_context = w.add(format!("IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Axis','Model',*,*,*,*,{context},$,.GRAPH_VIEW.,$)"));
     let unit_refs = [
         w.add("IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.)".into()),
         w.add("IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.)".into()),
@@ -175,6 +226,8 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
     let mut levels: Vec<_> = project.levels.iter().collect();
     levels.sort_by(|a, b| a.elevation.total_cmp(&b.elevation));
     let mut storeys: Vec<String> = Vec::new();
+    // The walls of each wall type, by the type's id, to write the type once for all of them.
+    let mut typed: std::collections::BTreeMap<String, Vec<String>> = Default::default();
 
     for level in levels {
         let frame = w.axis(0.0, 0.0, level.elevation, 1.0, 0.0);
@@ -333,14 +386,55 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
                 let profile = w.rectangle((x0 + x1) / 2.0, 0.0, x1 - x0, t);
                 w.extrude(&profile, wall.height, None)
             };
+            // A straight, upright wall also carries its centre line, which is what lets Revit rebuild it as a
+            // wall of its own kind instead of a fixed solid.
+            let straight = kind == "SweptSolid" && lean == 0.0;
+            if straight {
+                let (a, b) = (w.add("IFCCARTESIANPOINT((0.,0.))".into()), w.add(format!("IFCCARTESIANPOINT(({},0.))", num(length))));
+                let line = w.add(format!("IFCPOLYLINE(({a},{b}))"));
+                let axis_context = w.axis_context.clone();
+                w.extra = Some(w.add(format!("IFCSHAPEREPRESENTATION({axis_context},'Axis','Curve2D',({line}))")));
+            }
             let wall_shape = w.shape(&[solid], kind);
-            let type_name = project.wall_type(wall).map(|t| text(&t.name)).unwrap_or_else(|| "$".into());
+            let wall_type = project.wall_type(wall);
+            let type_name = wall_type.map(|t| text(&t.name)).unwrap_or_else(|| "$".into());
             let id = w.guid();
             let wall_ref = w.add(format!(
-                "IFCWALL('{id}',$,{},$,{type_name},{wall_placement},{wall_shape},$,.NOTDEFINED.)",
-                text(&format!("Wall {}", wall_index + 1))
+                "IFCWALL('{id}',$,{},$,{type_name},{wall_placement},{wall_shape},{},.NOTDEFINED.)",
+                text(&format!("Wall {}", wall_index + 1)),
+                text(&wall.id)
             ));
             contained.push(wall_ref.clone());
+            if let Some(ty) = wall_type {
+                typed.entry(ty.id.clone()).or_default().push(wall_ref.clone());
+            }
+            // Its colour: its own material's, or that of its type's outermost layer.
+            let outer = wall.material_id.as_deref().or_else(|| wall_type.and_then(|t| t.layers.first()).map(|l| l.material_id.as_str()));
+            if let Some(m) = outer.and_then(|id| project.material(id)) {
+                w.colours.insert(wall_ref.clone(), (m.color, m.transparency / 100.0));
+            }
+            w.comments(project, &wall.id, &wall_ref);
+            let external = wall_type.is_some_and(|t| t.function.eq_ignore_ascii_case("exterior"));
+            w.property_set(
+                &wall_ref,
+                "Pset_WallCommon",
+                &[
+                    ("Reference", format!("IFCIDENTIFIER({type_name})").replace("($)", "('')")),
+                    ("IsExternal", format!("IFCBOOLEAN({})", if external { ".T." } else { ".F." })),
+                    ("LoadBearing", "IFCBOOLEAN(.F.)".into()),
+                ],
+            );
+            w.quantities(
+                &wall_ref,
+                "Qto_WallBaseQuantities",
+                &[
+                    ("LENGTH", "Length", length),
+                    ("LENGTH", "Width", t),
+                    ("LENGTH", "Height", wall.height),
+                    ("AREA", "GrossSideArea", length * wall.height),
+                    ("VOLUME", "GrossVolume", length * wall.height * t),
+                ],
+            );
             // Which type's layers it is built of, to say so once for all the walls of that type.
             if let Some(ty) = project.wall_type(wall).filter(|_| wall.material_id.is_none()) {
                 layered.entry(ty.id.clone()).or_default().push(wall_ref.clone());
@@ -387,6 +481,17 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
                 ));
                 let id = w.guid();
                 w.add(format!("IFCRELFILLSELEMENT('{id}',$,$,$,{void},{filling})"));
+                w.comments(project, &o.id, &filling);
+                w.property_set(
+                    &filling,
+                    if is_door { "Pset_DoorCommon" } else { "Pset_WindowCommon" },
+                    &[("Reference", format!("IFCIDENTIFIER('{} x {}')", (width * 1000.0).round(), (height * 1000.0).round())), ("IsExternal", "IFCBOOLEAN(.F.)".into())],
+                );
+                w.quantities(
+                    &filling,
+                    if is_door { "Qto_DoorBaseQuantities" } else { "Qto_WindowBaseQuantities" },
+                    &[("LENGTH", "Height", height), ("LENGTH", "Width", width), ("AREA", "Area", width * height)],
+                );
                 contained.push(filling);
             }
         }
@@ -755,8 +860,11 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
                 continue;
             }
             let set = w.add(format!("IFCMATERIALLAYERSET(({}),{},$)", layers.join(","), text(&ty.name)));
+            // How the layers sit on the wall's line: centred on it, as the walls here are drawn.
+            let total: f64 = ty.layers.iter().map(|l| l.thickness).sum();
+            let usage = w.add(format!("IFCMATERIALLAYERSETUSAGE({set},.AXIS2.,.POSITIVE.,{},$)", num(-total / 2.0)));
             let id = w.guid();
-            w.add(format!("IFCRELASSOCIATESMATERIAL('{id}',$,$,$,({}),{set})", elements.join(",")));
+            w.add(format!("IFCRELASSOCIATESMATERIAL('{id}',$,$,$,({}),{usage})", elements.join(",")));
         }
         if !contained.is_empty() {
             let id = w.guid();
@@ -764,6 +872,23 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
         }
     }
     w.aggregate(&building, &storeys);
+
+    // Each wall type once, with the walls that are of it: Revit lists these as its wall types.
+    for (type_id, walls) in &typed {
+        let Some(ty) = project.types.iter().find(|t| &t.id == type_id) else { continue };
+        let id = w.guid();
+        let wall_type = w.add(format!("IFCWALLTYPE('{id}',$,{},$,$,$,$,{},$,.STANDARD.)", text(&ty.name), text(&ty.id)));
+        let id = w.guid();
+        w.add(format!("IFCRELDEFINESBYTYPE('{id}',$,$,$,({}),{wall_type})", walls.join(",")));
+    }
+    colour_elements(&mut w);
+    // Every rooted entity names who wrote it.
+    for line in &mut w.lines {
+        let Some(open) = line.find("('") else { continue };
+        if line[open..].len() > 28 && line[open + 24..].starts_with("',$,") && line[..open].ends_with(char::is_alphanumeric) {
+            line.replace_range(open + 26..open + 27, &owner);
+        }
+    }
 
     let mut out = vec![
         "ISO-10303-21;".to_string(),
@@ -777,6 +902,109 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
     out.append(&mut w.lines);
     out.extend(["ENDSEC;".to_string(), "END-ISO-10303-21;".to_string(), String::new()]);
     out.join("\n")
+}
+
+/// The colour each kind of element is shown in where its material does not say: 0xRRGGBB and transparency 0 to 1.
+fn kind_colour(entity: &str) -> Option<(u32, f64)> {
+    Some(match entity {
+        "IFCWALL" | "IFCCURTAINWALL" => (0xD9D4C7, 0.0),
+        "IFCDOOR" => (0x8B5A2B, 0.0),
+        "IFCWINDOW" => (0x9FC9E8, 0.6),
+        "IFCSLAB" | "IFCRAMP" | "IFCFOOTING" => (0xB8B8B8, 0.0),
+        "IFCROOF" => (0x9C4A32, 0.0),
+        "IFCCOLUMN" | "IFCBEAM" | "IFCMEMBER" | "IFCPLATE" => (0xA3A8AD, 0.0),
+        "IFCSTAIR" => (0xC8C0B0, 0.0),
+        "IFCRAILING" => (0x4A4F55, 0.0),
+        "IFCFURNISHINGELEMENT" => (0xB08D57, 0.0),
+        "IFCGEOGRAPHICELEMENT" => (0x7BA05B, 0.0),
+        "IFCBUILDINGELEMENTPROXY" => (0xBBBBBB, 0.0),
+        _ => return None,
+    })
+}
+
+/// The `#n` references in an entity's line, in order.
+fn refs(line: &str) -> Vec<usize> {
+    let body = line.split_once('=').map_or(line, |(_, b)| b);
+    let mut out = Vec::new();
+    let bytes = body.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\'' {
+            // Skip a string; a doubled quote inside it reads as two strings end to end, which is harmless here.
+            i += 1;
+            while i < bytes.len() && bytes[i] != b'\'' {
+                i += 1;
+            }
+        } else if bytes[i] == b'#' {
+            let start = i + 1;
+            i = start;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            if let Ok(n) = body[start..i].parse() {
+                out.push(n);
+            }
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Give every element's solids a colour, so the model does not arrive all grey: the element's own where the
+/// writer noted one, else its kind's.
+fn colour_elements(w: &mut Writer) {
+    let mut styles: std::collections::BTreeMap<(u32, u64), String> = Default::default();
+    let mut styled: std::collections::BTreeSet<usize> = Default::default();
+    for index in 0..w.lines.len() {
+        let line = w.lines[index].clone();
+        let Some((_, body)) = line.split_once('=') else { continue };
+        let entity = body.split('(').next().unwrap_or("");
+        let own = w.colours.get(&format!("#{}", index + 1)).copied();
+        let Some((colour, transparency)) = own.or_else(|| kind_colour(entity)) else { continue };
+        let mut items = Vec::new();
+        for shape in refs(&line).into_iter().filter(|r| w.lines.get(r - 1).is_some_and(|l| l.contains("=IFCPRODUCTDEFINITIONSHAPE("))) {
+            for rep in refs(&w.lines[shape - 1].clone()) {
+                let rep_line = &w.lines[rep - 1];
+                if rep_line.contains(",'Body',") {
+                    items.extend(refs(rep_line).into_iter().skip(1));
+                }
+            }
+        }
+        for item in items {
+            if !styled.insert(item) {
+                continue;
+            }
+            let key = (colour, transparency.to_bits());
+            let style = match styles.get(&key) {
+                Some(s) => s.clone(),
+                None => {
+                    let channel = |shift: u32| num(f64::from((colour >> shift) & 0xFF) / 255.0);
+                    let rgb = w.add(format!("IFCCOLOURRGB($,{},{},{})", channel(16), channel(8), channel(0)));
+                    let rendering = w.add(format!("IFCSURFACESTYLERENDERING({rgb},{},$,$,$,$,$,$,.NOTDEFINED.)", num(transparency)));
+                    let s = w.add(format!("IFCSURFACESTYLE($,.BOTH.,({rendering}))"));
+                    styles.insert(key, s.clone());
+                    s
+                }
+            };
+            w.add(format!("IFCSTYLEDITEM(#{item},({style}),$)"));
+        }
+    }
+}
+
+/// Seconds from the start of 1970 to a `YYYY-MM-DDThh:mm:ss` time, which is how IFC stamps who wrote what.
+fn seconds_since_1970(stamp: &str) -> i64 {
+    let part = |from: usize, to: usize| stamp.get(from..to).and_then(|p| p.parse::<i64>().ok()).unwrap_or(0);
+    let (mut y, m, d) = (part(0, 4), part(5, 7).max(1), part(8, 10).max(1));
+    // Days from the civil date, counting years from March so the leap day falls last.
+    if m <= 2 {
+        y -= 1;
+    }
+    let era = y.div_euclid(400);
+    let year_of_era = y - era * 400;
+    let day_of_year = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let days = era * 146_097 + year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year - 719_468;
+    days * 86_400 + part(11, 13) * 3600 + part(14, 16) * 60 + part(17, 19)
 }
 
 #[cfg(test)]
@@ -856,6 +1084,37 @@ mod tests {
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), total, "GlobalIds repeat");
+    }
+
+    #[test]
+    fn carries_what_revit_writes_about_an_element() {
+        let ifc = to_ifc(&sample(), "2026-01-01T00:00:00", 42);
+        // Who wrote it, on every rooted entity.
+        assert_eq!(ifc.matches("=IFCOWNERHISTORY(").count(), 1);
+        assert!(ifc.contains(",$,$,$,$,$,1767225600)"), "the time written is counted from 1970");
+        assert!(!ifc.lines().any(|l| l.contains("=IFCWALL('") && l.contains("',$,'Wall")));
+        // A wall's centre line, type, properties, quantities and colour.
+        assert_eq!(ifc.matches("'Axis','Curve2D'").count(), 1);
+        let typed = crate::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"a","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.23,"height":3,"type":"brick230"},
+            {"id":"b","levelId":"l","ax":0,"ay":3,"bx":4,"by":3,"thickness":0.23,"height":3,"type":"brick230"}]}"#,
+        )
+        .unwrap();
+        let typed = to_ifc(&typed, "2026-01-01T00:00:00", 1);
+        assert_eq!(typed.matches("=IFCWALLTYPE(").count(), 1, "one type for the two walls of it");
+        assert_eq!(typed.matches("=IFCRELDEFINESBYTYPE(").count(), 1);
+        assert_eq!(typed.matches("=IFCMATERIALLAYERSETUSAGE(").count(), 1);
+        assert!(ifc.contains("'Pset_WallCommon'") && ifc.contains("'Qto_WallBaseQuantities'") && ifc.contains("'Pset_DoorCommon'"));
+        assert!(ifc.matches("=IFCSTYLEDITEM(").count() >= 3);
+        // A note on an element goes with it.
+        let mut noted = sample();
+        noted.data.entry("w".into()).or_default().insert("comments".into(), "Check the lintel".into());
+        let noted = to_ifc(&noted, "2026-01-01T00:00:00", 42);
+        assert!(noted.contains("'Identity Data'") && noted.contains("IFCPROPERTYSINGLEVALUE('Comments',$,IFCTEXT('Check the lintel'),$)"));
+        // Nothing points at an entity that is not there.
+        let count = ifc.lines().filter(|l| l.starts_with('#')).count();
+        assert!(ifc.lines().filter(|l| l.starts_with('#')).all(|l| refs(l).iter().all(|r| *r >= 1 && *r <= count)));
     }
 
     #[test]

@@ -3614,7 +3614,7 @@ function renderProps(): void {
     const sel = store.selection;
     const data = store.project.data?.[sel.id] ?? {};
     const item = findElement(store.project, sel) as { role?: string; family?: string } | undefined;
-    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params' | 'paintExterior' | 'paintInterior' | 'pathSweep' | 'reveal' | 'copeA' | 'copeB' | 'wrap' | 'join' | 'dormer', value: unknown) => {
+    const set = (key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params' | 'paintExterior' | 'paintInterior' | 'pathSweep' | 'reveal' | 'copeA' | 'copeB' | 'wrap' | 'join' | 'dormer' | 'comments', value: unknown) => {
       try {
         store.setData(key, value);
       } catch (err) {
@@ -3705,6 +3705,8 @@ function renderProps(): void {
         selectField('Join at end', [['', 'Mitred'], ['butt', 'Butt: this wall runs through']], at('b') ? 'butt' : '', (v) => set('butt', next('b', v === 'butt'))),
       );
     }
+    // A note on any element; it is written into an IFC file with the element, where Revit shows it again.
+    extra.push(textField('Comments', typeof (data as { comments?: unknown }).comments === 'string' ? String((data as { comments?: unknown }).comments) : '', (v) => set('comments', v.trim() ? v.trim() : null)));
     if (sel.kind === 'wall' && !(item as { curtain?: unknown }).curtain) {
       // A reveal: a groove cut along the exterior face.
       const reveal = data.reveal;

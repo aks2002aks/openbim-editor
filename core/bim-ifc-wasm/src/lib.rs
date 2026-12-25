@@ -97,8 +97,7 @@ pub fn read_elements(text: &str) -> Result<Vec<import::Element>, String> {
         let (Some(related), Some(material)) = (tie.get_refs(4), tie.get_ref(5)) else { continue };
         let Ok(mut set) = decoder.decode_by_id(material) else { continue };
         // A layer set may be given through its usage, which points at it.
-        if set.get_refs(0).is_none() {
-            let Some(inner) = set.get_ref(0) else { continue };
+        if let Some(inner) = set.get_ref(0) {
             let Ok(found) = decoder.decode_by_id(inner) else { continue };
             set = found;
         }

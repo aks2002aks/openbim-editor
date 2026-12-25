@@ -1167,7 +1167,7 @@ export class Store {
   }
 
   /** Set a piece of engineering data on everything selected; null clears it. Throws if it does not fit. */
-  setData(key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params' | 'paintExterior' | 'paintInterior' | 'pathSweep' | 'reveal' | 'copeA' | 'copeB' | 'wrap' | 'join' | 'dormer', value: unknown): void {
+  setData(key: 'system' | 'load' | 'watts' | 'rebar' | 'connectionA' | 'connectionB' | 'baseplate' | 'precast' | 'butt' | 'section' | 'rise' | 'sweep' | 'attachTo' | 'flex' | 'gridLines' | 'supports' | 'pathRebar' | 'params' | 'paintExterior' | 'paintInterior' | 'pathSweep' | 'reveal' | 'copeA' | 'copeB' | 'wrap' | 'join' | 'dormer' | 'comments', value: unknown): void {
     if (!this.selection) return;
     this.editor.setData(this.picked, key, JSON.stringify(value));
     this.changed();

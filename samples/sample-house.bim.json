@@ -1,0 +1,558 @@
+{
+ "version": 1,
+ "name": "Sample house",
+ "levels": [
+  {
+   "id": "g",
+   "name": "Ground floor",
+   "elevation": 0,
+   "height": 3.0
+  },
+  {
+   "id": "f",
+   "name": "First floor",
+   "elevation": 3.0,
+   "height": 3.0
+  }
+ ],
+ "walls": [
+  {
+   "id": "wg0",
+   "levelId": "g",
+   "ax": 0,
+   "ay": 0,
+   "bx": 10.0,
+   "by": 0,
+   "thickness": 0.23,
+   "height": 3.0,
+   "type": "brick230"
+  },
+  {
+   "id": "wg1",
+   "levelId": "g",
+   "ax": 10.0,
+   "ay": 0,
+   "bx": 10.0,
+   "by": 8.0,
+   "thickness": 0.23,
+   "height": 3.0,
+   "type": "brick230"
+  },
+  {
+   "id": "wg2",
+   "levelId": "g",
+   "ax": 10.0,
+   "ay": 8.0,
+   "bx": 0,
+   "by": 8.0,
+   "thickness": 0.23,
+   "height": 3.0,
+   "type": "brick230"
+  },
+  {
+   "id": "wg3",
+   "levelId": "g",
+   "ax": 0,
+   "ay": 8.0,
+   "bx": 0,
+   "by": 0,
+   "thickness": 0.23,
+   "height": 3.0,
+   "type": "brick230"
+  },
+  {
+   "id": "wg4",
+   "levelId": "g",
+   "ax": 4,
+   "ay": 0,
+   "bx": 4,
+   "by": 8.0,
+   "thickness": 0.115,
+   "height": 3.0,
+   "type": "brick115"
+  },
+  {
+   "id": "wg5",
+   "levelId": "g",
+   "ax": 4,
+   "ay": 4,
+   "bx": 10.0,
+   "by": 4,
+   "thickness": 0.115,
+   "height": 3.0,
+   "type": "brick115"
+  },
+  {
+   "id": "wf0",
+   "levelId": "f",
+   "ax": 0,
+   "ay": 0,
+   "bx": 10.0,
+   "by": 0,
+   "thickness": 0.23,
+   "height": 3.0,
+   "type": "brick230"
+  },
+  {
+   "id": "wf1",
+   "levelId": "f",
+   "ax": 10.0,
+   "ay": 0,
+   "bx": 10.0,
+   "by": 8.0,
+   "thickness": 0.23,
+   "height": 3.0,
+   "type": "brick230"
+  },
+  {
+   "id": "wf2",
+   "levelId": "f",
+   "ax": 10.0,
+   "ay": 8.0,
+   "bx": 0,
+   "by": 8.0,
+   "thickness": 0.23,
+   "height": 3.0,
+   "type": "brick230"
+  },
+  {
+   "id": "wf3",
+   "levelId": "f",
+   "ax": 0,
+   "ay": 8.0,
+   "bx": 0,
+   "by": 0,
+   "thickness": 0.23,
+   "height": 3.0,
+   "type": "brick230"
+  },
+  {
+   "id": "wf4",
+   "levelId": "f",
+   "ax": 4,
+   "ay": 0,
+   "bx": 4,
+   "by": 8.0,
+   "thickness": 0.115,
+   "height": 3.0,
+   "type": "brick115"
+  },
+  {
+   "id": "wf5",
+   "levelId": "f",
+   "ax": 4,
+   "ay": 4,
+   "bx": 10.0,
+   "by": 4,
+   "thickness": 0.115,
+   "height": 3.0,
+   "type": "brick115"
+  }
+ ],
+ "openings": [
+  {
+   "id": "o1",
+   "wallId": "wg2",
+   "kind": "door",
+   "offset": 2.0,
+   "width": 1.0,
+   "height": 2.1,
+   "sill": 0
+  },
+  {
+   "id": "o2",
+   "wallId": "wg0",
+   "kind": "window",
+   "offset": 2.0,
+   "width": 1.5,
+   "height": 1.2,
+   "sill": 0.9
+  },
+  {
+   "id": "o3",
+   "wallId": "wg0",
+   "kind": "window",
+   "offset": 7.0,
+   "width": 1.5,
+   "height": 1.2,
+   "sill": 0.9
+  },
+  {
+   "id": "o4",
+   "wallId": "wg1",
+   "kind": "window",
+   "offset": 2.0,
+   "width": 1.2,
+   "height": 1.2,
+   "sill": 0.9
+  },
+  {
+   "id": "o5",
+   "wallId": "wg4",
+   "kind": "door",
+   "offset": 2.0,
+   "width": 0.9,
+   "height": 2.1,
+   "sill": 0
+  },
+  {
+   "id": "o6",
+   "wallId": "wg5",
+   "kind": "door",
+   "offset": 3.0,
+   "width": 0.9,
+   "height": 2.1,
+   "sill": 0
+  },
+  {
+   "id": "o7",
+   "wallId": "wf0",
+   "kind": "window",
+   "offset": 2.0,
+   "width": 1.5,
+   "height": 1.2,
+   "sill": 0.9
+  },
+  {
+   "id": "o8",
+   "wallId": "wf0",
+   "kind": "window",
+   "offset": 7.0,
+   "width": 1.5,
+   "height": 1.2,
+   "sill": 0.9
+  },
+  {
+   "id": "o9",
+   "wallId": "wf2",
+   "kind": "window",
+   "offset": 5.0,
+   "width": 1.8,
+   "height": 1.2,
+   "sill": 0.9
+  },
+  {
+   "id": "o10",
+   "wallId": "wf4",
+   "kind": "door",
+   "offset": 6.0,
+   "width": 0.9,
+   "height": 2.1,
+   "sill": 0
+  },
+  {
+   "id": "o11",
+   "wallId": "wf5",
+   "kind": "door",
+   "offset": 3.0,
+   "width": 0.9,
+   "height": 2.1,
+   "sill": 0
+  }
+ ],
+ "slabs": [
+  {
+   "id": "sg",
+   "levelId": "g",
+   "kind": "floor",
+   "points": [
+    {
+     "x": 0,
+     "y": 0
+    },
+    {
+     "x": 10.0,
+     "y": 0
+    },
+    {
+     "x": 10.0,
+     "y": 8.0
+    },
+    {
+     "x": 0,
+     "y": 8.0
+    }
+   ],
+   "thickness": 0.15,
+   "pitch": 0,
+   "type": "slab150"
+  },
+  {
+   "id": "sf",
+   "levelId": "f",
+   "kind": "floor",
+   "points": [
+    {
+     "x": 0,
+     "y": 0
+    },
+    {
+     "x": 10,
+     "y": 0
+    },
+    {
+     "x": 10,
+     "y": 8
+    },
+    {
+     "x": 0,
+     "y": 8
+    },
+    {
+     "x": 0,
+     "y": 7.2
+    },
+    {
+     "x": 1.35,
+     "y": 7.2
+    },
+    {
+     "x": 1.35,
+     "y": 2.4
+    },
+    {
+     "x": 0,
+     "y": 2.4
+    }
+   ],
+   "thickness": 0.15,
+   "pitch": 0,
+   "type": "slab150"
+  },
+  {
+   "id": "roof",
+   "levelId": "f",
+   "kind": "roof",
+   "points": [
+    {
+     "x": 0,
+     "y": 0
+    },
+    {
+     "x": 10.0,
+     "y": 0
+    },
+    {
+     "x": 10.0,
+     "y": 8.0
+    },
+    {
+     "x": 0,
+     "y": 8.0
+    }
+   ],
+   "thickness": 0.2,
+   "pitch": 30,
+   "shape": "gable",
+   "overhang": 0.5
+  }
+ ],
+ "rooms": [
+  {
+   "id": "rg1",
+   "levelId": "g",
+   "name": "Living",
+   "points": [
+    {
+     "x": 0,
+     "y": 0
+    },
+    {
+     "x": 4,
+     "y": 0
+    },
+    {
+     "x": 4,
+     "y": 8.0
+    },
+    {
+     "x": 0,
+     "y": 8.0
+    }
+   ]
+  },
+  {
+   "id": "rg2",
+   "levelId": "g",
+   "name": "Kitchen",
+   "points": [
+    {
+     "x": 4,
+     "y": 0
+    },
+    {
+     "x": 10.0,
+     "y": 0
+    },
+    {
+     "x": 10.0,
+     "y": 4
+    },
+    {
+     "x": 4,
+     "y": 4
+    }
+   ]
+  },
+  {
+   "id": "rg3",
+   "levelId": "g",
+   "name": "Dining",
+   "points": [
+    {
+     "x": 4,
+     "y": 4
+    },
+    {
+     "x": 10.0,
+     "y": 4
+    },
+    {
+     "x": 10.0,
+     "y": 8.0
+    },
+    {
+     "x": 4,
+     "y": 8.0
+    }
+   ]
+  },
+  {
+   "id": "rf1",
+   "levelId": "f",
+   "name": "Bedroom 1",
+   "points": [
+    {
+     "x": 0,
+     "y": 0
+    },
+    {
+     "x": 4,
+     "y": 0
+    },
+    {
+     "x": 4,
+     "y": 8.0
+    },
+    {
+     "x": 0,
+     "y": 8.0
+    }
+   ]
+  },
+  {
+   "id": "rf2",
+   "levelId": "f",
+   "name": "Bedroom 2",
+   "points": [
+    {
+     "x": 4,
+     "y": 0
+    },
+    {
+     "x": 10.0,
+     "y": 0
+    },
+    {
+     "x": 10.0,
+     "y": 4
+    },
+    {
+     "x": 4,
+     "y": 4
+    }
+   ]
+  },
+  {
+   "id": "rf3",
+   "levelId": "f",
+   "name": "Bath",
+   "points": [
+    {
+     "x": 4,
+     "y": 4
+    },
+    {
+     "x": 10.0,
+     "y": 4
+    },
+    {
+     "x": 10.0,
+     "y": 8.0
+    },
+    {
+     "x": 4,
+     "y": 8.0
+    }
+   ]
+  }
+ ],
+ "columns": [
+  {
+   "id": "c1",
+   "levelId": "g",
+   "x": -2.0,
+   "y": 1.0,
+   "width": 0.3,
+   "depth": 0.3,
+   "height": 3.0,
+   "rotation": 0
+  },
+  {
+   "id": "c2",
+   "levelId": "g",
+   "x": -2.0,
+   "y": 7.0,
+   "width": 0.3,
+   "depth": 0.3,
+   "height": 3.0,
+   "rotation": 0
+  }
+ ],
+ "members": [
+  {
+   "id": "b1",
+   "levelId": "g",
+   "role": "beam",
+   "ax": -2.0,
+   "ay": 1.0,
+   "bx": -2.0,
+   "by": 7.0,
+   "width": 0.3,
+   "depth": 0.4,
+   "offset": 2.8,
+   "rise": 0
+  }
+ ],
+ "stairs": [
+  {
+   "id": "st",
+   "levelId": "g",
+   "ax": 0.8,
+   "ay": 7.0,
+   "bx": 0.8,
+   "by": 2.5,
+   "width": 1.0,
+   "railings": "right"
+  }
+ ],
+ "railings": [
+  {
+   "id": "rl",
+   "levelId": "f",
+   "ax": 1.4,
+   "ay": 2.4,
+   "bx": 1.4,
+   "by": 7.2,
+   "height": 1.0
+  }
+ ],
+ "data": {
+  "wg0": {
+   "comments": "Front wall: confirm brick bond with the site engineer"
+  },
+  "o1": {
+   "comments": "Main door: teak, to be approved"
+  }
+ }
+}
