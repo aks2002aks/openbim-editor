@@ -102,6 +102,9 @@ pub fn read_cloud(bytes: &[u8], most: usize) -> Result<(Cloud, [f64; 3]), String
     if bytes.starts_with(b"LASF") {
         return read_las(bytes, most);
     }
+    if bytes.starts_with(b"ASTM-E57") {
+        return read_e57(bytes, most);
+    }
     if bytes.starts_with(b"ply") {
         let head_end = bytes.windows(10).position(|w| w == b"end_header").map(|i| i + 10);
         let head = std::str::from_utf8(&bytes[..head_end.unwrap_or(bytes.len().min(4096))]).unwrap_or("");
@@ -114,8 +117,37 @@ pub fn read_cloud(bytes: &[u8], most: usize) -> Result<(Cloud, [f64; 3]), String
     }
     match std::str::from_utf8(bytes) {
         Ok(text) => read_points(text, most),
-        Err(_) => Err("It is not a scan this editor reads: text points, PLY or uncompressed LAS. A .laz, .e57 or .rcp file must be converted first.".into()),
+        Err(_) => Err("It is not a scan this editor reads: text points, PLY, LAS, LAZ or E57. An .rcp file must be converted first.".into()),
     }
+}
+
+/// An E57 file: one or more scans, each with its own place; their points are brought into the file's one frame.
+fn read_e57(bytes: &[u8], most: usize) -> Result<(Cloud, [f64; 3]), String> {
+    let mut reader = e57::E57Reader::new(std::io::Cursor::new(bytes)).map_err(|e| format!("This E57 file could not be read: {e}"))?;
+    let scans = reader.pointclouds();
+    let count: usize = scans.iter().map(|s| s.records as usize).sum();
+    if count == 0 {
+        return Err("This E57 file holds no points.".into());
+    }
+    let step = count.div_ceil(most.max(1)).max(1);
+    let mut all: Vec<[f64; 6]> = Vec::with_capacity(count / step + 1);
+    let mut seen = 0usize;
+    for scan in &scans {
+        let points = reader.pointcloud_simple(scan).map_err(|e| format!("A scan in this E57 file could not be read: {e}"))?;
+        for point in points {
+            let point = point.map_err(|e| format!("This E57 file is damaged {seen} points in: {e}"))?;
+            seen += 1;
+            if (seen - 1) % step != 0 {
+                continue;
+            }
+            // A point with no place (a miss, or only a direction) is left out.
+            let e57::CartesianCoordinate::Valid { x, y, z } = point.cartesian else { continue };
+            let colour = point.color.map_or([-1.0; 3], |c| [f64::from(c.red), f64::from(c.green), f64::from(c.blue)]);
+            all.push([x, y, z, colour[0], colour[1], colour[2]]);
+        }
+    }
+    let (cloud, origin) = finish(all, 1.0, usize::MAX)?;
+    Ok((Cloud { in_file: count, ..cloud }, origin))
 }
 
 /// A LAS file: a fixed header, then one fixed-size record a point, its place as whole numbers to be scaled.
@@ -126,9 +158,8 @@ fn read_las(b: &[u8], most: usize) -> Result<(Cloud, [f64; 3]), String> {
     let f64_at = |i: usize| b.get(i..i + 8).map(|v| f64::from_le_bytes(v.try_into().unwrap())).ok_or_else(short);
     let data = u32_at(96)? as usize;
     let format = *b.get(104).ok_or_else(short)? & 0x3f;
-    if *b.get(104).ok_or_else(short)? & 0x80 != 0 {
-        return Err("This is a compressed LAS file (.laz). Save it as plain .las.".into());
-    }
+    // A .laz file is a LAS file whose points are packed: the same header, the same records once unpacked.
+    let packed = *b.get(104).ok_or_else(short)? & 0x80 != 0;
     let record = u16_at(105)? as usize;
     // Version 1.4 counts its points in a wider number further on; the older count is zero there.
     let mut count = u32_at(107)? as usize;
@@ -147,16 +178,17 @@ fn read_las(b: &[u8], most: usize) -> Result<(Cloud, [f64; 3]), String> {
     if record < 12 {
         return Err("This LAS file's points are not as the format says.".into());
     }
-    let count = count.min(b.len().saturating_sub(data) / record);
+    if !packed {
+        count = count.min(b.len().saturating_sub(data) / record);
+    }
     // Thinned as it is read, so that a very large scan does not have to be held whole.
     let step = count.div_ceil(most.max(1)).max(1);
     let mut all: Vec<[f64; 6]> = Vec::with_capacity(count / step + 1);
     let mut brightest = 0u16;
-    for i in (0..count).step_by(step) {
-        let r = &b[data + i * record..data + (i + 1) * record];
+    let mut take = |r: &[u8]| {
         let whole = |k: usize| f64::from(i32::from_le_bytes([r[k], r[k + 1], r[k + 2], r[k + 3]]));
         let mut p = [whole(0) * scale[0] + offset[0], whole(4) * scale[1] + offset[1], whole(8) * scale[2] + offset[2], -1.0, -1.0, -1.0];
-        if let Some(at) = colour_at.filter(|at| at + 6 <= record) {
+        if let Some(at) = colour_at.filter(|at| at + 6 <= r.len()) {
             for k in 0..3 {
                 let v = u16::from_le_bytes([r[at + k * 2], r[at + k * 2 + 1]]);
                 brightest = brightest.max(v);
@@ -164,6 +196,44 @@ fn read_las(b: &[u8], most: usize) -> Result<(Cloud, [f64; 3]), String> {
             }
         }
         all.push(p);
+    };
+    if packed {
+        // How the points are packed is said in a record after the header, kept by the name "laszip encoded".
+        let (mut at, records) = (u16_at(94)? as usize, u32_at(100)? as usize);
+        let mut packing = None;
+        for _ in 0..records {
+            let head = b.get(at..at + 54).ok_or_else(short)?;
+            let length = u16::from_le_bytes([head[20], head[21]]) as usize;
+            let body = b.get(at + 54..at + 54 + length).ok_or_else(short)?;
+            if head[2..18].starts_with(b"laszip encoded") && u16::from_le_bytes([head[18], head[19]]) == 22204 {
+                packing = Some(laz::LazVlr::from_buffer(body).map_err(|e| format!("This .laz file's packing is not understood: {e}"))?);
+            }
+            at += 54 + length;
+        }
+        let packing = packing.ok_or("This .laz file does not say how its points are packed.")?;
+        let size = packing.items_size() as usize;
+        if size < 12 {
+            return Err("This .laz file's points are not as the format says.".into());
+        }
+        let source = std::io::Cursor::new(b.get(data..).ok_or_else(short)?);
+        let mut unpack = laz::LasZipDecompressor::new(source, packing).map_err(|e| format!("This .laz file could not be unpacked: {e}"))?;
+        // Unpacked a batch at a time: every point has to be gone through, but only the ones kept are held.
+        let mut batch = vec![0u8; size * 20_000];
+        let mut done = 0;
+        while done < count {
+            let n = (count - done).min(20_000);
+            unpack.decompress_many(&mut batch[..n * size]).map_err(|e| format!("This .laz file is damaged {done} points in: {e}"))?;
+            for i in 0..n {
+                if (done + i) % step == 0 {
+                    take(&batch[i * size..(i + 1) * size]);
+                }
+            }
+            done += n;
+        }
+    } else {
+        for i in (0..count).step_by(step) {
+            take(&b[data + i * record..data + (i + 1) * record]);
+        }
     }
     // Colours are sixteen-bit by the standard, but many files keep eight-bit ones.
     let (cloud, origin) = finish(all, if brightest > 255 { 65535.0 } else { 255.0 }, usize::MAX)?;
@@ -290,6 +360,83 @@ mod tests {
             b.extend(r);
         }
         b
+    }
+
+    #[test]
+    fn a_laz_file_is_unpacked_and_read_like_a_las_file() {
+        // A hundred points of format 2 (with colour), a millimetre to a whole number, packed with LASzip.
+        let n = 100u32;
+        let mut records = vec![];
+        for i in 0..n as i32 {
+            let mut r = vec![0u8; 26];
+            r[0..4].copy_from_slice(&(i * 100).to_le_bytes());
+            r[4..8].copy_from_slice(&(i * 50).to_le_bytes());
+            r[8..12].copy_from_slice(&(i * 10).to_le_bytes());
+            r[20..22].copy_from_slice(&255u16.to_le_bytes());
+            r[22..24].copy_from_slice(&((i * 2) as u16).to_le_bytes());
+            records.extend(r);
+        }
+        let packing = laz::LazVlr::from_laz_items(laz::LazItemRecordBuilder::default_for_point_format_id(2, 0).unwrap());
+        let mut how = vec![];
+        packing.write_to(&mut how).unwrap();
+        let mut packer = laz::LasZipCompressor::new(std::io::Cursor::new(Vec::new()), packing).unwrap();
+        packer.compress_many(&records).unwrap();
+        packer.done().unwrap();
+        let packed = packer.into_inner().into_inner();
+        let mut file = vec![0u8; 227];
+        file[0..4].copy_from_slice(b"LASF");
+        (file[24], file[25]) = (1, 2);
+        file[94..96].copy_from_slice(&227u16.to_le_bytes());
+        file[96..100].copy_from_slice(&((227 + 54 + how.len()) as u32).to_le_bytes());
+        file[100..104].copy_from_slice(&1u32.to_le_bytes());
+        file[104] = 2 | 0x80;
+        file[105..107].copy_from_slice(&26u16.to_le_bytes());
+        file[107..111].copy_from_slice(&n.to_le_bytes());
+        for k in 0..3 {
+            file[131 + k * 8..139 + k * 8].copy_from_slice(&0.001f64.to_le_bytes());
+        }
+        let mut vlr = vec![0u8; 54];
+        vlr[2..16].copy_from_slice(b"laszip encoded");
+        vlr[18..20].copy_from_slice(&22204u16.to_le_bytes());
+        vlr[20..22].copy_from_slice(&(how.len() as u16).to_le_bytes());
+        file.extend(vlr);
+        file.extend(how);
+        file.extend(packed);
+        let (cloud, _) = read_cloud(&file, 1_000_000).unwrap();
+        assert_eq!((cloud.in_file, cloud.points.len() / 6), (100, 100));
+        // The last point: 9.9 m along, 4.95 across, 0.99 up, red full and green most of the way.
+        let last = &cloud.points[99 * 6..];
+        assert!((last[0] - 9.9).abs() < 1e-5 && (last[1] - 4.95).abs() < 1e-5 && (last[2] - 0.99).abs() < 1e-5, "{last:?}");
+        assert!((last[3] - 1.0).abs() < 1e-5 && (last[4] - 198.0 / 255.0).abs() < 1e-5);
+        // Thinned as it is unpacked, when it holds more than is wanted.
+        assert_eq!(read_cloud(&file, 25).unwrap().0.points.len() / 6, 25);
+        // One cut short says so.
+        assert!(read_cloud(&file[..file.len() - 40], 1_000_000).is_err());
+    }
+
+    #[test]
+    fn an_e57_file_is_read_with_its_colours() {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        {
+            let mut writer = e57::E57Writer::new(&mut bytes, "file-guid").unwrap();
+            let prototype = vec![e57::Record::CARTESIAN_X_F64, e57::Record::CARTESIAN_Y_F64, e57::Record::CARTESIAN_Z_F64, e57::Record::COLOR_RED_U8, e57::Record::COLOR_GREEN_U8, e57::Record::COLOR_BLUE_U8];
+            let mut scan = writer.add_pointcloud("scan-guid", prototype).unwrap();
+            for i in 0..50 {
+                let f = f64::from(i);
+                scan.add_point(vec![e57::RecordValue::Double(f * 0.1), e57::RecordValue::Double(f * 0.2), e57::RecordValue::Double(f * 0.05), e57::RecordValue::Integer(255), e57::RecordValue::Integer(i64::from(i)), e57::RecordValue::Integer(0)]).unwrap();
+            }
+            scan.finalize().unwrap();
+            writer.finalize().unwrap();
+        }
+        let file = bytes.into_inner();
+        assert!(file.starts_with(b"ASTM-E57"));
+        let (cloud, _) = read_cloud(&file, 1_000_000).unwrap();
+        assert_eq!((cloud.in_file, cloud.points.len() / 6), (50, 50));
+        let last = &cloud.points[49 * 6..];
+        assert!((last[0] - 4.9).abs() < 1e-5 && (last[1] - 9.8).abs() < 1e-5 && (last[2] - 2.45).abs() < 1e-5, "{last:?}");
+        assert!((last[3] - 1.0).abs() < 1e-3 && (last[4] - 49.0 / 255.0).abs() < 1e-3 && last[5].abs() < 1e-3, "{last:?}");
+        assert_eq!(read_cloud(&file, 10).unwrap().0.points.len() / 6, 10);
+        assert!(read_cloud(&file[..file.len() / 2], 1_000_000).is_err());
     }
 
     #[test]

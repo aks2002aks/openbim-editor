@@ -233,8 +233,8 @@
             <button class="tool" id="clear-rvt" title="Remove the reference model" disabled><svg viewBox="0 0 24 24"><path d="M4 20V4h10l6 6v10zM14 4v6h6M9.5 13l5 5M14.5 13l-5 5" /></svg><span>Remove link</span></button>
             <button class="tool" id="open-dxf" title="Open a DXF drawing as line work under the plan, or an OBJ or STL model as a reference in 3D"><svg viewBox="0 0 24 24"><path d="M4 20V4h10l6 6v10zM14 4v6h6M8 17l3-4 2 2 3-4" /></svg><span>Link CAD</span></button>
             <input id="dxf-file" type="file" accept=".dxf,.obj,.stl" hidden />
-            <button class="tool" id="open-cloud" title="Open a scan (.las, .ply, or a text file of points: .xyz, .pts, .txt, .csv) as a point cloud to model against"><svg viewBox="0 0 24 24"><path d="M5 17h.01M8 12h.01M12 15h.01M11 8h.01M15 11h.01M16 6h.01M18 15h.01M7 7h.01M19 9h.01M13 19h.01" stroke-width="2.4" stroke-linecap="round" /></svg><span>Point cloud</span></button>
-            <input id="cloud-file" type="file" accept=".xyz,.pts,.txt,.csv,.ply,.asc,.las" hidden />
+            <button class="tool" id="open-cloud" title="Open a scan (.las, .laz, .e57, .ply, or a text file of points: .xyz, .pts, .txt, .csv) as a point cloud to model against"><svg viewBox="0 0 24 24"><path d="M5 17h.01M8 12h.01M12 15h.01M11 8h.01M15 11h.01M16 6h.01M18 15h.01M7 7h.01M19 9h.01M13 19h.01" stroke-width="2.4" stroke-linecap="round" /></svg><span>Point cloud</span></button>
+            <input id="cloud-file" type="file" accept=".xyz,.pts,.txt,.csv,.ply,.asc,.las,.laz,.e57" hidden />
             <button class="tool" id="open-image" title="Open a picture or a page of a PDF (a scan or a drawing) under the plan"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6" /><circle cx="8" cy="9" r="1.5" /></svg><span>Link image / PDF</span></button>
             <input id="image-file" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,application/pdf,.pdf" hidden />
             <div class="inline"><label><span data-length-label>Image width (mm)</span> <input id="image-width" type="number" min="100" step="500" value="20000" /></label>
