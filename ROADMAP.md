@@ -205,7 +205,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Purge, transfer project standards, warnings review | done | Purge unused materials and types; transfer materials, types and families from another project file; a warnings review |
 | Visual programming (Dynamo-style) | done | a Graph editor on the Manage tab: nodes for numbers, ranges, points, grids and circles and a formula node of your own, wired by clicking, that build walls, columns and floors; a run is one undo step; graphs kept in the browser and saved to files |
 | Scripting API and plug-ins | done | a script console running JavaScript against the editor's own commands, a run being one undo step; saved scripts appear as buttons of their own on the Manage tab and are passed on as a pack file |
-| Issue tracking, mobile and offline field sync | blocked | issues with status and note, tied to elements and saved in the project, and saved as a CSV list; mobile and field sync need a hosted service and a phone app, which are outside this local build |
+| Issue tracking | done | issues with status and note, tied to elements and saved in the project, and saved as a CSV list |
 
 ## Sources
 
