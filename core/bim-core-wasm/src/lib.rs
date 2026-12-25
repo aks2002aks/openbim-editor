@@ -43,6 +43,17 @@ pub fn to_ifc(project_json: &str, stamp: &str, seed_high: u32, seed_low: u32) ->
     Ok(ifc::to_ifc(&project(project_json)?, stamp, (u64::from(seed_high) << 32) | u64::from(seed_low)))
 }
 
+/// The same, with the shapes of an imported file for what is still drawn with them: `items` says in JSON what each
+/// run of `positions` is (`[{"owner", "kind", "source", "color"?, "clear", "start", "count"}]`).
+#[wasm_bindgen(js_name = toIfcDetailed)]
+pub fn to_ifc_detailed(project_json: &str, stamp: &str, seed_high: u32, seed_low: u32, positions: &[f32], items: &str) -> Result<String, JsError> {
+    let mut pieces: Vec<ifc::Detail> = serde_json::from_str(items).map_err(|e| JsError::new(&format!("the shapes could not be read: {e}")))?;
+    for piece in &mut pieces {
+        piece.points = positions.get(piece.start * 3..(piece.start + piece.count) * 3).unwrap_or_default().to_vec();
+    }
+    Ok(ifc::to_ifc_detailed(&project(project_json)?, stamp, (u64::from(seed_high) << 32) | u64::from(seed_low), pieces))
+}
+
 /// The names of the schedules, in the order to list them.
 #[wasm_bindgen(js_name = scheduleNames)]
 pub fn schedule_names() -> Vec<String> {

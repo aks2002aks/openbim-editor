@@ -496,6 +496,46 @@ mod tests {
     }
 
     #[test]
+    fn details_of_an_imported_file_are_written_and_come_back() {
+        let project = bim_core::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":1,"height":3}],
+            "walls":[{"id":"w","levelId":"l","ax":0,"ay":0,"bx":6,"by":0,"thickness":0.2,"height":3},
+                     {"id":"g","levelId":"l","ax":6,"ay":0,"bx":6,"by":4,"thickness":0.1,"height":3,"curtain":{"u":1,"v":1,"mullion":0.05}}],
+            "openings":[{"id":"d","wallId":"w","kind":"door","offset":2,"width":1,"height":2,"sill":0}]}"#,
+        )
+        .unwrap();
+        // A box in plan axes: plan x, height, plan y.
+        let piece = |owner: &str, kind: &str, source: u32, color: u32, clear: f64, a: [f32; 3], b: [f32; 3]| {
+            let c = |k: usize| [if k & 1 == 0 { a[0] } else { b[0] }, if k & 2 == 0 { a[1] } else { b[1] }, if k & 4 == 0 { a[2] } else { b[2] }];
+            let faces = [[0, 1, 3], [0, 3, 2], [4, 7, 5], [4, 6, 7], [0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6], [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]];
+            bim_core::ifc::Detail { owner: owner.into(), kind: kind.into(), source, color: Some(color), clear, points: faces.iter().flatten().flat_map(|k| c(*k)).collect(), ..Default::default() }
+        };
+        let pieces = vec![
+            piece("d", "door", 7, 0x764633, 0.0, [1.5, 1.0, -0.02], [2.5, 3.0, 0.02]),
+            piece("d", "door", 7, 0xc0c0c0, 0.0, [2.38, 2.0, 0.02], [2.42, 2.05, 0.08]),
+            piece("g", "plate", 8, 0x0080c0, 90.0, [5.99, 1.0, 0.0], [6.01, 4.0, 4.0]),
+            piece("g", "member", 9, 0x794b33, 0.0, [5.97, 1.0, 1.97], [6.03, 4.0, 2.03]),
+            piece("", "railing", 10, 0xecefef, 0.0, [0.0, 1.0, 2.0], [3.0, 2.1, 2.05]),
+        ];
+        let text = bim_core::ifc::to_ifc_detailed(&project, "2026-01-01T00:00:00", 1, pieces.clone());
+        let back = looks::read_parts(&text).unwrap();
+        for p in &pieces {
+            let range = |points: &[f32], k: usize| points.iter().skip(k).step_by(3).fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+            let found = back.iter().filter(|b| b.paint == Some((p.color.unwrap(), p.clear as u8)) && b.kind.to_lowercase() == format!("ifc{}", p.kind)).find(|b| {
+                // In the file z is up and y runs the other way.
+                let (x, h, y) = (range(&p.points, 0), range(&p.points, 1), range(&p.points, 2));
+                let (fx, fy, fz) = (range(&b.points, 0), range(&b.points, 1), range(&b.points, 2));
+                [(x.0, fx.0), (x.1, fx.1), (h.0, fz.0), (h.1, fz.1), (-y.1, fy.0), (-y.0, fy.1)].iter().all(|(a, b)| (a - b).abs() < 1e-3)
+            });
+            assert!(found.is_some_and(|b| b.points.len() == p.points.len()), "{} {:?} is not in {:?}", p.kind, p.color, back.iter().map(|b| (&b.kind, b.paint)).collect::<Vec<_>>());
+        }
+        // The glazing and the door are elements to change again, and the wall keeps its plain solid.
+        let again: serde_json::Value = serde_json::from_str(&import_ifc(&text, "t").unwrap()).unwrap();
+        assert_eq!((again["made"]["curtainWalls"].as_u64(), again["made"]["doors"].as_u64(), again["made"]["railings"].as_u64()), (Some(1), Some(1), Some(1)), "{again}");
+        assert!(text.contains("'Body','SweptSolid'"));
+    }
+
+    #[test]
     fn a_wall_that_starts_between_storeys_makes_no_storey_of_its_own() {
         let project = bim_core::parse::parse_project(
             r#"{"version":1,"name":"t","levels":[{"id":"l","name":"Ground","elevation":0.6,"height":3}],

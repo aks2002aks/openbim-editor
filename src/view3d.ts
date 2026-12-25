@@ -4,7 +4,7 @@
  */
 
 import * as THREE from 'three';
-import type { Filed, FiledPart } from './filed';
+import { carried, type Carry, type Filed, type FiledPart } from './filed';
 import type { RayScene } from './raytrace';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
@@ -244,6 +244,32 @@ export class View3D {
   style: VisualStyle = 'edges';
   /** The imported file's own shapes, for what is still as the file has it. */
   private filed: Filed | null = null;
+  /** One piece of the selected element, picked out: lit, or shown alone. */
+  private piece: { index: number; alone: boolean } | null = null;
+  private cameraBefore: number[] | null = null;
+  /** Called when a piece of the selected element is clicked in the view. */
+  onPiece: ((index: number) => void) | null = null;
+
+  /** Light one piece of the file, or show it alone and close up; null shows everything again. */
+  showPiece(index: number | null, alone = false): void {
+    const was = this.piece;
+    if (was?.index === index && was?.alone === alone) return;
+    this.piece = index === null ? null : { index, alone };
+    this.dirty = true;
+    if (alone) {
+      this.cameraBefore ??= this.cameraState();
+      this.fit();
+    } else if (was?.alone && this.cameraBefore) {
+      this.camera.near = 0.1;
+      this.camera.updateProjectionMatrix();
+      this.applyCamera(this.cameraBefore);
+      this.cameraBefore = null;
+    }
+  }
+  get filedShapes(): Filed | null {
+    return this.filed;
+  }
+
   private grid = new THREE.GridHelper(60, 60, 0xaab3bf, 0xd5dae1);
   private daylight = new THREE.HemisphereLight(0xffffff, 0xd3d6da, 2.75);
 
@@ -251,6 +277,7 @@ export class View3D {
   setFiled(filed: Filed | null): void {
     this.filed?.dispose();
     this.filed = filed;
+    this.piece = this.cameraBefore = null;
     this.grid.visible = !filed;
     this.dirty = true;
   }
@@ -383,7 +410,8 @@ export class View3D {
     this.group.traverse((obj) => !obj.userData.filed && (obj as THREE.Mesh).geometry?.dispose());
     this.group.clear();
     const { positions, items } = this.store.scene();
-    const kept = this.filed?.kept({ positions, items }) ?? new Map<string, [number, number, number]>();
+    const kept = this.filed?.kept({ positions, items }, this.store.project) ?? new Map<string, Carry>();
+    const piece = this.exporting ? null : this.piece;
     const { activeLevelId } = this.store;
     /** What each kind of thing is shaded as when it has no material of its own. */
     const roles: Record<string, THREE.Material> = {
@@ -407,19 +435,20 @@ export class View3D {
     const reinforced = new Set(!this.exporting && this.view.rebar ? items.filter((i) => i.role === 'rebar').map((i) => i.id) : []);
     // What is as the file has it comes with the file's shapes; the rest, and everything without a file, from the core.
     const first = new Map(items.map((i) => [i.id, i] as const).reverse());
-    const drawn: { item: (typeof items)[number]; part?: FiledPart; at?: [number, number, number] }[] = items.filter((i) => !kept.has(i.id)).map((item) => ({ item }));
-    for (const part of this.filed?.parts ?? []) {
-      const at = part.owner ? kept.get(part.owner) : ([0, 0, 0] as [number, number, number]);
-      if (!at) continue;
+    const drawn: { item: (typeof items)[number]; part?: FiledPart; at?: Carry; index?: number }[] = piece?.alone ? [] : items.filter((i) => !kept.has(i.id)).map((item) => ({ item }));
+    for (const [index, part] of (this.filed?.parts ?? []).entries()) {
+      const at = part.owner ? kept.get(part.owner) : ([0, 0, 0] as Carry);
+      if (!at || (piece?.alone && piece.index !== index)) continue;
       const own = part.owner ? first.get(part.owner)! : ({ kind: part.kind, id: '', levelId: '', role: 'structure', start: 0, count: 0 } as unknown as (typeof items)[number]);
-      drawn.push({ item: { ...own, color: part.color, transparency: Math.min(part.clear, 78), roughness: undefined, metalness: undefined, material: undefined }, part, at });
+      drawn.push({ item: { ...own, color: part.color, transparency: Math.min(part.clear, 78), roughness: undefined, metalness: undefined, material: undefined }, part, at, index });
     }
-    for (const { item, part, at } of drawn) {
+    for (const { item, part, at, index } of drawn) {
       const status = statuses[item.id];
       if (!this.exporting && (this.view.view3dHidden.has(sceneCategory(item)) || this.view.isHidden(item.id) || this.view.inOtherOption(this.store.project, item.id) || status === 'hidden')) continue;
       // Reinforcement shows only when asked for; then the concrete round it is seen through.
       if (item.role === 'rebar' && (!this.view.rebar || this.exporting)) continue;
-      const lit = !this.exporting && this.store.isSelected(item.id);
+      // With one piece picked out, only that one is lit; alone, it shows its own colour.
+      const lit = !this.exporting && this.store.isSelected(item.id) && (!piece || (!piece.alone && piece.index === index));
       // Walls of the other levels stand back, so the active level reads clearly.
       // An imported building is shown whole, as its file has it.
       const faded = !this.exporting && !this.filed && item.kind === 'wall' && item.levelId !== activeLevelId;
@@ -440,10 +469,12 @@ export class View3D {
           : item.color !== undefined
             ? this.shade({ color: item.color, transparency: item.transparency ?? 0, roughness: item.roughness, metalness: item.metalness, texture: item.material })
             : roles[item.role];
-      const still = part && at && !at[0] && !at[1] && !at[2];
-      const geometry = part ? (still ? part.geometry : part.geometry.clone().translate(...at!)) : new THREE.BufferGeometry();
-      if (!part) {
-        geometry.setAttribute('position', new THREE.BufferAttribute(positions.slice(item.start * 3, (item.start + item.count) * 3), 3));
+      const filedAt = part?.geometry.getAttribute('position').array as Float32Array | undefined;
+      const run = part ? carried(filedAt!, at!) : positions.slice(item.start * 3, (item.start + item.count) * 3);
+      const still = run === filedAt;
+      const geometry = still ? part!.geometry : new THREE.BufferGeometry();
+      if (!still) {
+        geometry.setAttribute('position', new THREE.BufferAttribute(run, 3));
         geometry.computeVertexNormals();
       }
       if ((material as THREE.MeshStandardMaterial).map) {
@@ -463,7 +494,8 @@ export class View3D {
       // What the file has and the project has not is there to be seen, not to be picked.
       if (item.id) mesh.userData.sel = { kind: item.kind, id: item.id };
       mesh.userData.levelId = item.levelId;
-      if (still) {
+      mesh.userData.piece = index;
+      if (still && part) {
         mesh.userData.filed = true;
         mesh.userData.edges = part.edges ??= new THREE.EdgesGeometry(part.geometry, 25);
       }
@@ -908,6 +940,8 @@ export class View3D {
     const hits = ray.intersectObjects(this.group.children, true);
     const data = hits.find((h) => (h.object as THREE.Mesh).isMesh)?.object.userData ?? {};
     const sel = (data.sel as Selection) ?? null;
+    // A second click on what is selected picks out the piece under the pointer.
+    if (sel && data.piece !== undefined && !e.shiftKey && this.store.isSelected(sel.id)) return this.onPiece?.(data.piece as number);
     if (sel && data.levelId && data.levelId !== this.store.activeLevelId) this.store.setActiveLevel(data.levelId);
     this.store.select(sel, e.shiftKey);
   }
@@ -1029,7 +1063,10 @@ export class View3D {
       this.frameOrtho();
       return;
     }
-    const distance = Math.max(sphere.radius, 2) / Math.sin((this.camera.fov * Math.PI) / 360);
+    // A single piece, such as a handle, is looked at from close by.
+    const distance = Math.max(sphere.radius, this.piece?.alone ? 0.01 : 2) / Math.sin((this.camera.fov * Math.PI) / 360);
+    this.camera.near = this.piece?.alone ? distance / 20 : 0.1;
+    this.camera.updateProjectionMatrix();
     this.camera.position
       .copy(sphere.center)
       .addScaledVector(new THREE.Vector3(1, 0.8, 1).normalize(), distance * 1.1);

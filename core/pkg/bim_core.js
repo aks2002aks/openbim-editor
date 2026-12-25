@@ -3175,6 +3175,50 @@ export function toIfc(project_json, stamp, seed_high, seed_low) {
         wasm.__wbindgen_export3(deferred4_0, deferred4_1, 1);
     }
 }
+
+/**
+ * The same, with the shapes of an imported file for what is still drawn with them: `items` says in JSON what each
+ * run of `positions` is (`[{"owner", "kind", "source", "color"?, "clear", "start", "count"}]`).
+ * @param {string} project_json
+ * @param {string} stamp
+ * @param {number} seed_high
+ * @param {number} seed_low
+ * @param {Float32Array} positions
+ * @param {string} items
+ * @returns {string}
+ */
+export function toIfcDetailed(project_json, stamp, seed_high, seed_low, positions, items) {
+    let deferred6_0;
+    let deferred6_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(project_json, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(stamp, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArrayF32ToWasm0(positions, wasm.__wbindgen_export);
+        const len2 = WASM_VECTOR_LEN;
+        const ptr3 = passStringToWasm0(items, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len3 = WASM_VECTOR_LEN;
+        wasm.toIfcDetailed(retptr, ptr0, len0, ptr1, len1, seed_high, seed_low, ptr2, len2, ptr3, len3);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr5 = r0;
+        var len5 = r1;
+        if (r3) {
+            ptr5 = 0; len5 = 0;
+            throw takeObject(r2);
+        }
+        deferred6_0 = ptr5;
+        deferred6_1 = len5;
+        return getStringFromWasm0(ptr5, len5);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export3(deferred6_0, deferred6_1, 1);
+    }
+}
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,

@@ -54,7 +54,7 @@ import { MarkTool, paintMarks, ViewMarks, follow } from './marks';
 import { changeLocks, fetchLocks, heldByOther, Locks } from './share';
 import { currentUnit, feetInches, fromUnit, lengthText, lengthWithUnit, parseFeetInches, parseLength, setUnit, toUnit, Unit, UNIT_NAMES, unitLabel, unitStep } from './units';
 import { beamSystem, modifyTool, PlanView, Tool, topoTool } from './plan';
-import { buildSchedule, coreVersion, planDxf, scheduleCsv, SCHEDULES, toIfc } from './core';
+import { buildSchedule, coreVersion, planDxf, scheduleCsv, SCHEDULES, toIfc, toIfcDetailed } from './core';
 import { startLive } from './live';
 import { View3D, ViewName, VisualStyle } from './view3d';
 
@@ -2197,8 +2197,9 @@ $('export-ifc').addEventListener('click', () => {
       note = ' Every phase is in it: the model could not be cut down to the phase shown.';
     }
   }
-  download(toIfc(project), 'ifc', 'application/x-step');
-  status(`Exported IFC4.${note}`);
+  const shapes = view3d.filedShapes?.forExport(store.scene(), store.project);
+  download(shapes ? toIfcDetailed(project, shapes) : toIfc(project), 'ifc', 'application/x-step');
+  status(`Exported IFC4${shapes ? ', with the shapes and colours of the imported file for what still has them' : ''}.${note}`);
 });
 
 $('export-glb').addEventListener('click', async () => {
@@ -3430,6 +3431,43 @@ function rampProps(r: Ramp): HTMLElement[] {
   ];
 }
 
+/** The pieces of the selected element as its file drew it: frame, panes, handle. One can be lit, or shown alone. */
+let shownPieces = '';
+function renderPieces(chosen: { index: number; alone: boolean } | null = null): void {
+  const id = store.others.length ? undefined : store.selection?.id;
+  const pieces = (id && view3d.filedShapes?.kept(store.scene(), store.project).has(id) && view3d.filedShapes.piecesOf(id)) || [];
+  const key = `${id}|${pieces.length}|${chosen?.index}|${chosen?.alone}`;
+  if (key === shownPieces) return;
+  shownPieces = key;
+  if (!chosen) view3d.showPiece(null);
+  const box = $('pieces');
+  box.hidden = pieces.length < 2;
+  if (box.hidden) return box.replaceChildren();
+  const title = document.createElement('h3');
+  title.textContent = `Pieces in the file (${pieces.length})`;
+  const list = document.createElement('ul');
+  for (const piece of pieces) {
+    const [row, button, swatch] = [document.createElement('li'), document.createElement('button'), document.createElement('i')];
+    swatch.style.background = piece.color === undefined ? '#ccc' : `#${piece.color.toString(16).padStart(6, '0')}`;
+    swatch.style.opacity = String(Math.max(0.25, 1 - piece.clear / 100));
+    button.type = 'button';
+    button.append(swatch, `${piece.clear >= 20 ? 'Glass, ' : ''}${piece.size.join(' × ')} mm`);
+    button.title = 'Show this piece alone. Click again to show everything.';
+    button.setAttribute('aria-pressed', String(chosen?.index === piece.index));
+    button.addEventListener('pointerenter', () => !chosen?.alone && view3d.showPiece(piece.index));
+    button.addEventListener('pointerleave', () => !chosen?.alone && view3d.showPiece(chosen?.index ?? null));
+    button.addEventListener('click', () => {
+      const alone = !(chosen?.index === piece.index && chosen.alone);
+      view3d.showPiece(alone ? piece.index : null, alone);
+      renderPieces(alone ? { index: piece.index, alone } : null);
+    });
+    row.append(button);
+    list.append(row);
+  }
+  box.replaceChildren(title, list);
+  if (chosen) list.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
+}
+
 function renderProps(): void {
   if (store.others.length) {
     // Several elements: say how many of what, and offer what applies to all of them.
@@ -4310,6 +4348,7 @@ function render(): void {
   renderViews();
   renderBrowser();
   renderProps();
+  renderPieces();
   renderCounts();
   renderViewList();
   renderPhaseList();
@@ -4319,6 +4358,10 @@ function render(): void {
 $('core-version').textContent = `Rust core ${coreVersion}`;
 store.subscribe(render);
 render();
+view3d.onPiece = (index) => {
+  view3d.showPiece(index);
+  renderPieces({ index, alone: false });
+};
 plan.setTool('select');
 plan.fit();
 view3d.fit();

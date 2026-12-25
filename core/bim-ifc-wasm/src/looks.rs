@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 /// A surface colour: 0xRRGGBB, and how clear it is from 0 to 100.
 pub type Paint = (u32, u8);
 
-/// The part of an element that has one colour.
+/// One piece of an element: a solid or a mesh of its own in the file, in one colour.
 pub struct Part {
     /// The element's number in the file, and its IFC type.
     pub id: u32,
@@ -113,7 +113,7 @@ pub fn read_parts(text: &str) -> Result<Vec<Part>, String> {
         }
         let Ok(element) = decoder.decode_at(start, end) else { continue };
         let own = material.get(&element.id).and_then(|m| material_paint.get(m)).copied();
-        let mut looks: BTreeMap<Option<Paint>, Vec<f32>> = BTreeMap::new();
+        let mut looks: Vec<(Option<Paint>, Vec<f32>)> = vec![];
         // The library answers for elements with openings by one call and for those without by another.
         let cut = router.process_element_with_styled_submeshes_and_voids(&element, &mut decoder, &voids).ok().filter(|parts| !parts.is_empty());
         if let Some(parts) = cut.or_else(|| router.process_element_with_styled_submeshes_textured(&element, &mut decoder, &Default::default()).ok()) {
@@ -125,14 +125,14 @@ pub fn read_parts(text: &str) -> Result<Vec<Part>, String> {
                     let mut find = |id: u32| *known.entry(id).or_insert_with(|| item_paint(&mut decoder, id));
                     find(sub.geometry_id).or_else(|| within.iter().rev().find_map(|id| find(*id)))
                 };
-                add(looks.entry(paint.or(own)).or_default(), &sub.mesh);
+                looks.push((paint.or(own), corners(&sub.mesh)));
             }
         }
         // A shape the library gives only as a whole is still drawn, in its material's colour.
-        if looks.values().all(Vec::is_empty) {
+        if looks.iter().all(|(_, points)| points.is_empty()) {
             let Ok(parts) = router.process_element_with_voids_parts(&element, &mut decoder, &voids) else { continue };
             for mesh in parts {
-                add(looks.entry(own).or_default(), &mesh);
+                looks.push((own, corners(&mesh)));
             }
         }
         out.extend(looks.into_iter().filter(|(_, points)| !points.is_empty()).map(|(paint, points)| Part { id: element.id, kind: type_name.to_string(), paint, points }));
@@ -140,11 +140,13 @@ pub fn read_parts(text: &str) -> Result<Vec<Part>, String> {
     Ok(out)
 }
 
-fn add(points: &mut Vec<f32>, mesh: &ifc_lite_geometry::Mesh) {
+fn corners(mesh: &ifc_lite_geometry::Mesh) -> Vec<f32> {
+    let mut points = Vec::with_capacity(mesh.indices.len() * 3);
     for triangle in mesh.indices.chunks_exact(3) {
         let corner = |i: u32| mesh.positions.get(i as usize * 3..i as usize * 3 + 3).map(|p| [0, 1, 2].map(|k| (f64::from(p[k]) + mesh.origin[k]) as f32));
         if let (Some(a), Some(b), Some(c)) = (corner(triangle[0]), corner(triangle[1]), corner(triangle[2])) {
             points.extend([a, b, c].concat());
         }
     }
+    points
 }

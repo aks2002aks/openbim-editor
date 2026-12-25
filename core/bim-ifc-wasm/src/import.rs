@@ -994,7 +994,13 @@ pub fn build(elements: &[Element], storeys: &[(String, f64)], project_name: &str
     // A glazed wall was made from every panel and mullion on it.
     for e in elements.iter().filter(|e| in_glazing.contains(&e.id)) {
         let (x, y, z) = centre(&e.points);
-        if let Some(i) = walls.iter().position(|w| w.glazed.is_some() && on_wall(w, x, y, z)) {
+        // At a corner it can be near two: it belongs to the one whose line it is closest to, and never to a second.
+        let off = |w: &WallFit| (-(x - w.a.0) * (w.b.1 - w.a.1) + (y - w.a.1) * (w.b.0 - w.a.0)).abs() / (w.b.0 - w.a.0).hypot(w.b.1 - w.a.1).max(1e-9);
+        if sources.values().any(|from| from.contains(&e.id)) {
+            continue;
+        }
+        let near = walls.iter().enumerate().filter(|(_, w)| w.glazed.is_some() && on_wall(w, x, y, z)).min_by(|a, b| off(a.1).total_cmp(&off(b.1)));
+        if let Some((i, _)) = near {
             let from = sources.entry(format!("ifc-wall-{}", i + 1)).or_default();
             if !from.contains(&e.id) {
                 from.push(e.id);
