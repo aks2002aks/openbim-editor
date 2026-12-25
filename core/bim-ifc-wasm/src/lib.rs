@@ -340,9 +340,42 @@ mod tests {
     }
 
     #[test]
+    fn loose_glass_panels_become_one_curtain_wall() {
+        // Two storeys-high rows of three panels in one plane, a mullion between them, and one panel far away.
+        let panel = |id: u32, x0: f64, x1: f64, y: f64, z0: f64, z1: f64, kind: &str| import::Element {
+            kind: kind.into(), name: String::new(), type_name: String::new(), id, layers: vec![],
+            points: (0..8).map(|i| [if i & 1 == 0 { x0 } else { x1 }, if i & 2 == 0 { y } else { y + 0.02 }, if i & 4 == 0 { z0 } else { z1 }]).collect(),
+        };
+        let mut parts = vec![];
+        for i in 0..3u32 {
+            for j in 0..2u32 {
+                let (x, z) = (f64::from(i) * 1.05, f64::from(j) * 1.25);
+                parts.push(panel(10 + i * 2 + j, x, x + 1.0, 5.0, z, z + 1.2, "IFCPLATE"));
+            }
+        }
+        parts.push(panel(20, 1.0, 1.05, 5.0, 0.0, 2.45, "IFCMEMBER"));
+        parts.push(panel(21, 30.0, 31.0, 5.0, 0.0, 2.0, "IFCPLATE"));
+        let made: serde_json::Value = serde_json::from_str(&import::build(&parts, "Glass")).unwrap();
+        assert_eq!(made["made"]["curtainWalls"], 2);
+        assert_eq!(made["left"], serde_json::json!({}));
+        let wall = &made["project"]["walls"][0];
+        let long = (wall["bx"].as_f64().unwrap() - wall["ax"].as_f64().unwrap()).abs();
+        assert!((long - 3.1).abs() < 0.01 && (wall["height"].as_f64().unwrap() - 2.45).abs() < 0.01, "{wall}");
+        assert!((wall["curtain"]["u"].as_f64().unwrap() - 1.05).abs() < 0.01);
+        bim_core::parse::parse_project(&made["project"].to_string()).unwrap();
+        // A door between two glazed runs gets a frame of its own.
+        let with_door = [panel(1, 0.0, 1.0, 0.0, 0.0, 2.3, "IFCPLATE"), panel(2, 2.2, 3.2, 0.0, 0.0, 2.3, "IFCPLATE"), panel(3, 1.05, 2.15, 0.0, 0.0, 2.3, "IFCDOOR")];
+        let made: serde_json::Value = serde_json::from_str(&import::build(&with_door, "Entrance")).unwrap();
+        assert_eq!((&made["made"]["doors"], &made["made"]["curtainWalls"], &made["left"]), (&1.into(), &3.into(), &serde_json::json!({})), "{made}");
+        let frame = made["project"]["openings"][0]["wallId"].as_str().unwrap();
+        let wall = made["project"]["walls"].as_array().unwrap().iter().find(|w| w["id"] == frame).unwrap();
+        assert!((wall["ax"].as_f64().unwrap() - 1.0).abs() < 0.01 && (wall["bx"].as_f64().unwrap() - 2.2).abs() < 0.01, "{wall}");
+    }
+
+    #[test]
     fn an_export_comes_back_as_the_elements_it_was_made_from() {
         let made: serde_json::Value = serde_json::from_str(&import_ifc(&sample(), "Back").unwrap()).unwrap();
-        assert_eq!(made["made"], serde_json::json!({ "levels": 1, "walls": 4, "doors": 1, "windows": 0, "slabs": 1, "shafts": 0, "roofs": 0, "stairs": 0, "ramps": 0, "railings": 0, "footings": 0, "beams": 0, "columns": 0, "wallTypes": 1, "names": 6 }));
+        assert_eq!(made["made"], serde_json::json!({ "levels": 1, "walls": 4, "curtainWalls": 0, "doors": 1, "windows": 0, "slabs": 1, "shafts": 0, "roofs": 0, "stairs": 0, "ramps": 0, "railings": 0, "footings": 0, "beams": 0, "columns": 0, "wallTypes": 1, "names": 6 }));
         // It is a sound project, and the editor reads it.
         let project = bim_core::parse::parse_project(&made["project"].to_string()).unwrap();
         assert_eq!((project.walls.len(), project.openings.len(), project.slabs.len()), (4, 1, 1));

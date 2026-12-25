@@ -154,11 +154,15 @@ export function applyRvtModel(project: Project, model: RvtModel): RvtMapped {
     if ((e.ifc_type === 'IFCWALL' || e.ifc_type === 'IFCWALLSTANDARDCASE') && e.extrusion && e.extrusion.width_feet > 0.05) {
       // A straight wall: the middle of its body, the way it runs, and its length, thickness and height.
       const [cx, cy, cz] = e.location_feet.map((v) => v * FOOT);
-      const turn = e.rotation_radians ?? 0;
+      // The reader gives some walls no rotation and says instead that they are thin across and long in depth: those run
+      // along the other axis.
+      const deep = !e.extrusion.profile_override && e.extrusion.depth_feet > e.extrusion.width_feet;
+      const [long, thick] = deep ? [e.extrusion.depth_feet, e.extrusion.width_feet] : [e.extrusion.width_feet, e.extrusion.depth_feet];
+      const turn = (e.rotation_radians ?? 0) + (deep ? Math.PI / 2 : 0);
       // Its two ends along its own line, from the point it is placed at: half its length each way, or for a
       // wall with an outline of its own (cut at a join, say) the middle of that outline's end at each side.
       const own = e.extrusion.profile_override?.ArbitraryClosed?.points?.map((q) => q[0]).sort((x, y) => x - y);
-      const [from, to] = own && own.length >= 4 ? [((own[0] + own[1]) / 2) * FOOT, ((own[own.length - 1] + own[own.length - 2]) / 2) * FOOT] : [(-e.extrusion.width_feet * FOOT) / 2, (e.extrusion.width_feet * FOOT) / 2];
+      const [from, to] = own && own.length >= 4 ? [((own[0] + own[1]) / 2) * FOOT, ((own[own.length - 1] + own[own.length - 2]) / 2) * FOOT] : [(-long * FOOT) / 2, (long * FOOT) / 2];
       const [ux, uy] = [Math.cos(turn), Math.sin(turn)];
       startOf.set(index, from);
       const type = typeId(e.material_layer_set_index);
@@ -171,7 +175,7 @@ export function applyRvtModel(project: Project, model: RvtModel): RvtMapped {
         ay: round(-(cy + uy * from)),
         bx: round(cx + ux * to),
         by: round(-(cy + uy * to)),
-        thickness: round(layered ? layered.layers.reduce((t, l) => t + l.thickness, 0) : e.extrusion.depth_feet * FOOT),
+        thickness: round(layered ? layered.layers.reduce((t, l) => t + l.thickness, 0) : thick * FOOT),
         height: round(e.extrusion.height_feet * FOOT),
         ...(type ? { type } : {}),
       };
@@ -272,7 +276,9 @@ export function applyRvtModel(project: Project, model: RvtModel): RvtMapped {
     if (!host) return;
     const length = Math.hypot(host.bx - host.ax, host.by - host.ay) || 1;
     const [x, y, z] = [e.location_feet[0] * FOOT, -e.location_feet[1] * FOOT, e.location_feet[2] * FOOT];
-    const width = Math.min(e.extrusion.width_feet * FOOT, length - 0.02);
+    // Measured along the wall: a door given without a rotation in a wall along the other axis has its width in its depth.
+    const facing = Math.abs(Math.cos(e.rotation_radians ?? 0) * (host.bx - host.ax) - Math.sin(e.rotation_radians ?? 0) * (host.by - host.ay)) / length;
+    const width = Math.min((facing < 0.5 ? e.extrusion.depth_feet : e.extrusion.width_feet) * FOOT, length - 0.02);
     const offset = Math.min(length - width / 2, Math.max(width / 2, ((x - host.ax) * (host.bx - host.ax) + (y - host.ay) * (host.by - host.ay)) / length));
     const sill = Math.max(0, z - elevationOf(host.levelId) - (host.baseOffset ?? 0));
     const height = Math.min(e.extrusion.height_feet * FOOT, host.height - sill);
