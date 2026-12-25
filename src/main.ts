@@ -54,6 +54,7 @@ import { changeLocks, fetchLocks, heldByOther, Locks } from './share';
 import { currentUnit, feetInches, fromUnit, lengthText, lengthWithUnit, parseFeetInches, parseLength, setUnit, toUnit, Unit, UNIT_NAMES, unitLabel, unitStep } from './units';
 import { beamSystem, modifyTool, PlanView, Tool, topoTool } from './plan';
 import { buildSchedule, coreVersion, planDxf, scheduleCsv, SCHEDULES, toIfc } from './core';
+import { startLive } from './live';
 import { View3D, ViewName, VisualStyle } from './view3d';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -4307,6 +4308,16 @@ plan.fit();
 view3d.fit();
 
 // For debugging from the browser console in development.
+// The AI link: follow the MCP server on this machine while the switch in the status bar is on.
+startLive(
+  {
+    project: () => store.project,
+    load: (raw) => store.load(parseProject(raw)),
+    subscribe: (fn) => store.subscribe(fn),
+  },
+  $('live-link'),
+);
+
 if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
   Object.assign(window, { bim: { workshare, checkOuts, store, plan, view3d, view, openRvt, openIfc, importIfcFile, importRvtFile, openCloud, runGraph, readGraph, showPlanView, loadGroupFile, openDxf, openPdf, toIfc, parseProject } });
 }

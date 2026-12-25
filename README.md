@@ -36,7 +36,7 @@ OpenBIM Editor is an original building-modelling program for the web. It aims to
 | Open a Revit file | `.rvt` files are read in the browser into editable walls, doors, windows, floors, rooms and types |
 | Open an IFC file | IFC2x3 and IFC4 are read into editable elements |
 | Export | IFC4 with types, materials, property sets, quantities and colours; DXF; glTF; schedules as CSV |
-| Drive it with AI | An [MCP server](docs/mcp-server.md) lets Claude, Gemini and other AI clients read and change a project through the editor's own core |
+| Drive it with AI | An [MCP server](docs/mcp-server.md) lets Claude, Gemini and other AI clients read and change a project through the editor's own core, and the editor shows each change as it is made |
 
 The full list, with the limits of each item, is in [ROADMAP.md](ROADMAP.md).
 
