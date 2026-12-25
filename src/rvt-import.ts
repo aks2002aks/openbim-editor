@@ -31,6 +31,9 @@ interface RvtElement {
   material_layer_set_index?: number | null;
   whole?: number;
   parts?: number[];
+  /** On an opening cut in a wall: the wall it is cut in, and its outline in that wall's own frame (along the wall from where the wall is placed, and up from its base). */
+  host?: number;
+  outline_feet?: [number, number][];
 }
 
 /** The reader's model of a Revit file, as far as this file uses it. */
@@ -49,6 +52,7 @@ export interface RvtMapped {
   curtainWalls: number;
   doors: number;
   windows: number;
+  wallOpenings: number;
   wallTypes: number;
   materials: number;
   floors: number;
@@ -69,7 +73,7 @@ const colour = (packed: number | undefined) => {
  * The project is changed in place and should be read again by the core afterwards, which checks it.
  */
 export function applyRvtModel(project: Project, model: RvtModel): RvtMapped {
-  const made: RvtMapped = { levels: 0, walls: 0, curtainWalls: 0, doors: 0, windows: 0, wallTypes: 0, materials: 0, floors: 0, rooms: 0, components: 0 };
+  const made: RvtMapped = { levels: 0, walls: 0, curtainWalls: 0, doors: 0, windows: 0, wallOpenings: 0, wallTypes: 0, materials: 0, floors: 0, rooms: 0, components: 0 };
   const entities = model.entities ?? [];
   if (model.project_name) project.name = model.project_name;
 
@@ -137,6 +141,8 @@ export function applyRvtModel(project: Project, model: RvtModel): RvtMapped {
   };
 
   const walls = new Map<number, Wall>();
+  /** For each wall, how far its start is along it from the point Revit places it at, in metres. */
+  const startOf = new Map<number, number>();
   const add = (index: number, e: RvtElement, wall: Wall) => {
     walls.set(index, wall);
     named(wall.id, e);
@@ -149,18 +155,22 @@ export function applyRvtModel(project: Project, model: RvtModel): RvtMapped {
       // A straight wall: the middle of its body, the way it runs, and its length, thickness and height.
       const [cx, cy, cz] = e.location_feet.map((v) => v * FOOT);
       const turn = e.rotation_radians ?? 0;
-      const half = (e.extrusion.width_feet * FOOT) / 2;
-      const [dx, dy] = [Math.cos(turn) * half, Math.sin(turn) * half];
+      // Its two ends along its own line, from the point it is placed at: half its length each way, or for a
+      // wall with an outline of its own (cut at a join, say) the middle of that outline's end at each side.
+      const own = e.extrusion.profile_override?.ArbitraryClosed?.points?.map((q) => q[0]).sort((x, y) => x - y);
+      const [from, to] = own && own.length >= 4 ? [((own[0] + own[1]) / 2) * FOOT, ((own[own.length - 1] + own[own.length - 2]) / 2) * FOOT] : [(-e.extrusion.width_feet * FOOT) / 2, (e.extrusion.width_feet * FOOT) / 2];
+      const [ux, uy] = [Math.cos(turn), Math.sin(turn)];
+      startOf.set(index, from);
       const type = typeId(e.material_layer_set_index);
       const layered = project.types.find((t) => t.id === type);
       const wall: Wall = {
         id: `rvt-wall-${e.type_guid ?? index}`,
         levelId,
         // Revit's y runs up the plan; ours runs down it.
-        ax: round(cx - dx),
-        ay: round(-(cy - dy)),
-        bx: round(cx + dx),
-        by: round(-(cy + dy)),
+        ax: round(cx + ux * from),
+        ay: round(-(cy + uy * from)),
+        bx: round(cx + ux * to),
+        by: round(-(cy + uy * to)),
         thickness: round(layered ? layered.layers.reduce((t, l) => t + l.thickness, 0) : e.extrusion.depth_feet * FOOT),
         height: round(e.extrusion.height_feet * FOOT),
         ...(type ? { type } : {}),
@@ -273,6 +283,25 @@ export function applyRvtModel(project: Project, model: RvtModel): RvtMapped {
     named(opening.id, e);
     if (kind === 'door') made.doors++;
     else made.windows++;
+  });
+
+  // An opening cut in a wall with no door or window in it: its outline is given in the wall's own frame.
+  entities.forEach((e, index) => {
+    if (e.kind !== 'WallCutOpening' || e.host === undefined || !e.outline_feet?.length) return;
+    const host = walls.get(e.host);
+    const start = startOf.get(e.host);
+    if (!host || start === undefined) return;
+    const xs = e.outline_feet.map((q) => q[0] * FOOT);
+    const zs = e.outline_feet.map((q) => q[1] * FOOT);
+    const length = Math.hypot(host.bx - host.ax, host.by - host.ay);
+    const [x0, x1] = [Math.max(0, Math.min(...xs) - start), Math.min(length, Math.max(...xs) - start)];
+    const [sill, top] = [Math.max(0, Math.min(...zs)), Math.min(host.height, Math.max(...zs))];
+    if (x1 - x0 < 0.05 || top - sill < 0.05) return;
+    // From the floor up it is a doorway; with a sill, a hole in the wall. Both are types with nothing in them.
+    const kind = sill < 0.02 ? 'door' : 'window';
+    const type = (project.openingTypes ?? []).find((t) => t.kind === kind && t.style === 'void')?.id;
+    openings.push({ id: `rvt-opening-${e.host}-${index}`, wallId: host.id, kind, offset: round((x0 + x1) / 2), width: round(x1 - x0), height: round(top - sill), sill: round(sill), ...(type ? { type } : {}) } as Opening);
+    made.wallOpenings++;
   });
 
   // What was mapped directly takes the place of the same element measured from its shape.

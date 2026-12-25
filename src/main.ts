@@ -2304,7 +2304,7 @@ function importRvtFile(bytes: Uint8Array, fileName: string): Promise<string> {
           plan.fit();
           view3d.fit();
           const count = (n: number, one: string, many = `${one}s`) => (n ? `${n} ${n === 1 ? one : many}` : '');
-          const direct = [count(mapped.walls, 'wall'), count(mapped.curtainWalls, 'curtain wall'), count(mapped.doors, 'door'), count(mapped.windows, 'window'), count(mapped.floors, 'floor'), count(mapped.rooms, 'room'), count(mapped.components, 'component'), count(mapped.wallTypes, 'wall type'), count(mapped.materials, 'material')].filter(Boolean).join(', ');
+          const direct = [count(mapped.walls, 'wall'), count(mapped.curtainWalls, 'curtain wall'), count(mapped.doors, 'door'), count(mapped.windows, 'window'), count(mapped.wallOpenings, 'wall opening'), count(mapped.floors, 'floor'), count(mapped.rooms, 'room'), count(mapped.components, 'component'), count(mapped.wallTypes, 'wall type'), count(mapped.materials, 'material')].filter(Boolean).join(', ');
           const fitted = [count(read.slabs.length - mapped.floors, 'floor or roof', 'floors and roofs'), count(read.columns.length, 'column'), count(read.stairs.length, 'stair'), count(read.members.length, 'beam')].filter(Boolean).join(', ');
           // What the shapes left out, less what was mapped from the model instead: curtain walls with their panels, and placed families.
           let placed = mapped.components;
