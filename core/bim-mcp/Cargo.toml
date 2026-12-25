@@ -1,0 +1,11 @@
+[package]
+name = "bim-mcp"
+description = "An MCP server for OpenBIM Editor: lets an AI client read and change a project file through the editor's own core."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+bim-core = { path = "../bim-core" }
+serde_json = "1"
