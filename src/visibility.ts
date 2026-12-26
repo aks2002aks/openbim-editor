@@ -6,7 +6,7 @@
  */
 
 import type { PlanItem, SceneItem } from './core';
-import type { Project, Selection } from './model';
+import type { Member, Project, Selection } from './model';
 import { Filter, filterColours, filterLines, readFilters } from './filters';
 
 /** The categories a view can turn off, with the names shown for them. */
@@ -22,6 +22,25 @@ export const CATEGORIES_3D = new Set([
   'wall', 'door', 'window', 'floor', 'roof', 'ceiling', 'column', 'stair', 'railing', 'ramp', 'component',
   'structure', 'services', 'extrusion', 'topo',
 ]);
+
+/** The trades whose runs a view can leave out: what each is called, and what its runs are. */
+export type Trade = 'mechanical' | 'electrical' | 'plumbing';
+export const TRADES: [id: Trade, name: string, runs: string][] = [
+  ['mechanical', 'Mechanical', 'ducts, refrigerant and heating pipes'],
+  ['electrical', 'Electrical', 'conduits and cable trays'],
+  ['plumbing', 'Plumbing', 'water, waste and rainwater pipes'],
+];
+
+/** The trade a run belongs to; null for what is no service, such as a beam. */
+export function tradeOf(p: Project, m: Member): Trade | null {
+  if (m.role === 'conduit' || m.role === 'tray') return 'electrical';
+  if (m.role === 'duct') return 'mechanical';
+  if (m.role !== 'pipe') return null;
+  // A pipe is plumbing, unless what it is made of or its system says that it heats or cools the air.
+  const system = p.systems?.find((s) => s.id === p.data?.[m.id]?.system);
+  const material = p.materials.find((x) => x.id === m.materialId)?.name ?? '';
+  return /refrigerant|chilled|condenser|heating|\b(hvac|air|ac)\b/i.test(`${system?.kind ?? ''} ${system?.name ?? ''} ${material}`) ? 'mechanical' : 'plumbing';
+}
 
 const STORAGE_KEY = 'web-bim-editor.view';
 
@@ -76,12 +95,23 @@ export class ViewSettings {
     return !same;
   }
 
+  /** The trades whose runs are left out of the plan and of 3D. */
+  tradesHidden = new Set<Trade>();
+  private tradeHidden = new Set<string>();
+  /** Work out which runs that leaves out of a project. Returns whether that is different now. */
+  applyTrades(project: Project): boolean {
+    const next = new Set(this.tradesHidden.size ? project.members.filter((m) => this.tradesHidden.has(tradeOf(project, m)!)).map((m) => m.id) : []);
+    const same = next.size === this.tradeHidden.size && [...next].every((id) => this.tradeHidden.has(id));
+    this.tradeHidden = next;
+    return !same;
+  }
+
   /** The elements a rule hides. */
   filterHidden = new Set<string>();
 
-  /** Whether an element is left out of the views: hidden by itself, or by a rule. */
+  /** Whether an element is left out of the views: hidden by itself, by a rule, or with its trade. */
   isHidden(id: string): boolean {
-    return this.hiddenIds.has(id) || this.filterHidden.has(id);
+    return this.hiddenIds.has(id) || this.filterHidden.has(id) || this.tradeHidden.has(id);
   }
 
   /** The colour an element is drawn in, if it has one of its own or a rule gives it one. */
@@ -146,6 +176,7 @@ export class ViewSettings {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}');
       this.planHidden = new Set(saved.planHidden ?? []);
       this.view3dHidden = new Set(saved.view3dHidden ?? []);
+      this.tradesHidden = new Set(saved.tradesHidden ?? []);
     } catch {
       // Unreadable settings: start with everything shown.
     }
@@ -158,7 +189,7 @@ export class ViewSettings {
   /** Tell the views something changed, and remember the category settings. */
   changed(): void {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ planHidden: [...this.planHidden], view3dHidden: [...this.view3dHidden] }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ planHidden: [...this.planHidden], view3dHidden: [...this.view3dHidden], tradesHidden: [...this.tradesHidden] }));
     } catch {
       // The settings still apply for this session.
     }

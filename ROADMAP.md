@@ -167,6 +167,7 @@ Build the core with `npm run build:core` (needs a Rust toolchain with the `wasm3
 | Graphic overrides per element, view templates, filters | done | a colour per element in the views (per session); view templates saved in the browser; view filters that colour, hide, dash or thicken elements by rule, in plan and 3D |
 | View range, crop region, scale, detail level | done | plan cut plane height; view depth; a drawing scale on screen, kept with a saved view; coarse, medium and fine detail; crop to the model or to a callout |
 | Section box | done | six sliders cut into the 3D model from each side; the whole building or one floor by itself, without its ceilings or the roof over it, also for linked `.rvt` and IFC files by the storeys they name |
+| Services by trade | done | mechanical, electrical and plumbing runs each shown or hidden in the plan and 3D with a box in the Project Browser; fixtures and equipment stay |
 | Rendering, sun and shadows | done | sun shadows for a latitude, date and hour; a ray-traced render of the 3D view, drawn in the page a pass at a time and saved as a PNG: sunlight with true shadows, light from the sky and thrown back once from nearby surfaces, and glass that lets light through; plain colours only (no surface pictures, mirror reflections or artificial lights) |
 
 ## Modify tab

@@ -47,7 +47,7 @@ import { importIfc, readIfc, readParts } from './ifc-link';
 import { openGraph, readGraph, runGraph } from './graph';
 import { openFilters } from './filters';
 import { readCloud } from './points-link';
-import { fillLegend, PLAN_TYPES, ViewSettings } from './visibility';
+import { fillLegend, PLAN_TYPES, tradeOf, TRADES, ViewSettings } from './visibility';
 import { readDxf } from './dxf';
 import { readPdfPage } from './pdf-link';
 import { fetchCentral, merge, readLink, sendCentral, watchCentral, writeLink } from './share';
@@ -1653,8 +1653,10 @@ $('open-templates').addEventListener('click', () => openViewTemplates(view, stat
 $('open-filters').addEventListener('click', () => openFilters(view, () => store.project, status));
 // The rules' colours follow the model: worked out again when it changes.
 view.applyFilters(store.project);
+view.applyTrades(store.project);
 store.subscribe(() => {
-  if (view.applyFilters(store.project)) view.changed();
+  const [rules, trades] = [view.applyFilters(store.project), view.applyTrades(store.project)];
+  if (rules || trades) view.changed();
 });
 $('open-view-props').addEventListener('click', () => openViewProperties(store, view));
 
@@ -2746,6 +2748,41 @@ function branch(text: string, sub = false): HTMLElement {
   return el;
 }
 
+/** A box for each trade the project has runs of, to show them or leave them out of the plan and 3D. */
+function tradeRows(query: string, rows: HTMLElement[]): void {
+  const { project } = store;
+  const found = TRADES.map(([id, name, runs]) => ({ id, name, runs, count: project.members.filter((m) => tradeOf(project, m) === id).length }));
+  if (!found.some((t) => t.count)) return;
+  const matching = found.filter((t) => !query || `${t.name} lines`.toLowerCase().includes(query));
+  if (!matching.length) return;
+  rows.push(branch('Show service lines', true));
+  for (const { id, name, runs, count } of matching) {
+    const row = document.createElement('label');
+    row.className = 'trade';
+    row.title = `${name}: ${runs}`;
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.id = `trade-${id}`;
+    box.checked = !view.tradesHidden.has(id);
+    box.disabled = !count;
+    box.addEventListener('change', () => {
+      if (box.checked) view.tradesHidden.delete(id);
+      else view.tradesHidden.add(id);
+      view.applyTrades(store.project);
+      // What is left out cannot stay selected.
+      if (store.selection && view.isHidden(store.selection.id)) store.select(null);
+      view.changed();
+      renderBrowser();
+      document.getElementById(`trade-${id}`)?.focus();
+      status(`${name} lines are ${view.tradesHidden.has(id) ? 'hidden in the plan and in 3D. They are still in the project and in what you export' : 'shown'}.`);
+    });
+    const small = document.createElement('small');
+    small.textContent = count ? String(count) : 'none';
+    row.append(box, name, small);
+    rows.push(row);
+  }
+}
+
 function renderBrowser(): void {
   const { project, selection } = store;
   const query = $<HTMLInputElement>('browser-search').value.trim().toLowerCase();
@@ -2768,6 +2805,7 @@ function renderBrowser(): void {
       () => openView(planView(l.id)),
     ]),
   );
+  tradeRows(query, rows);
   // Plan views kept under a name: a click shows one, a Shift-click removes it.
   if (project.planViews?.length) {
     group(
