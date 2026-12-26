@@ -155,6 +155,37 @@ impl Editor {
         Ok(())
     }
 
+    // Working together: see bim_core::patch.
+
+    /// Take the project as it stands as what the server has.
+    pub fn share(&mut self) {
+        self.inner.share();
+    }
+    /// Stop measuring against the server's copy.
+    pub fn unshare(&mut self) {
+        self.inner.unshare();
+    }
+    /// What was changed here and is not at the server yet, as a patch in JSON. Undefined when nothing was.
+    #[wasm_bindgen(js_name = localChanges)]
+    pub fn local_changes(&self) -> Option<String> {
+        self.inner.local_changes().and_then(|p| serde_json::to_string(&p).ok())
+    }
+    /// A patch the server has accepted: `own` when it was made here.
+    pub fn accept(&mut self, patch: &str, own: bool) -> Result<bool, JsError> {
+        let patch = serde_json::from_str(patch).map_err(|e| JsError::new(&e.to_string()))?;
+        self.inner.accept(&patch, own).map_err(refused)
+    }
+    /// Take in the server's whole copy, keeping what was done here since.
+    #[wasm_bindgen(js_name = catchUp)]
+    pub fn catch_up(&mut self, json: &str) -> Result<(), JsError> {
+        self.inner.catch_up(parse::parse_project(json).map_err(refused)?).map_err(refused)
+    }
+    /// Go back to what the server has: a change made here was refused.
+    #[wasm_bindgen(js_name = giveWay)]
+    pub fn give_way(&mut self) -> Result<(), JsError> {
+        self.inner.give_way().map_err(refused)
+    }
+
     /// Start over with an empty project.
     pub fn reset(&mut self) {
         self.inner.reset();

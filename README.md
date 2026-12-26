@@ -55,7 +55,7 @@ OpenBIM Editor is an original building-modelling program for the web. It aims to
 | Structure | Columns, beams, braces, footings, reinforcement, steel connections, a plane-frame solver |
 | Systems | Ducts, pipes, cable trays, fittings, systems and loads |
 | Documentation | Plans, sections, elevations, 3D views, dimensions, tags, schedules, sheets, PDF and DXF |
-| Collaboration | Worksharing against a small server you run yourself (`npm run share`) |
+| Collaboration | An [organisation server](docs/organisation-server.md) you run yourself (`npm run server`): sign-in with a code to your work email, sharing, and live collaboration in which changing an element borrows it. Also worksharing by hand against a central copy (`npm run share`) |
 | Open a Revit file | `.rvt` files are read in the browser into editable walls, doors, windows, floors, rooms and types |
 | Open an IFC file | IFC2x3 and IFC4 are read into editable elements |
 | Export | IFC4 with types, materials, property sets, quantities and colours; DXF; glTF; schedules as CSV |
@@ -99,6 +99,7 @@ core/bim-core/       The model and every operation on it (Rust, with tests besid
 core/bim-core-wasm/  The core's WebAssembly bindings        -> core/pkg
 core/bim-ifc-wasm/   IFC reader                             -> core/pkg-ifc
 core/bim-pdf-wasm/   PDF reader for linked drawings         -> core/pkg-pdf
+core/bim-server/     Organisation server: sign-in, projects, sharing, live collaboration, MCP online
 core/bim-share/      Worksharing server
 core/bim-mcp/        MCP server: lets an AI client read and change a project
 vendor/              The Revit file reader (rvt-rs, built to WebAssembly)

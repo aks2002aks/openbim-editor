@@ -4,6 +4,7 @@
  * which click of which tool means what.
  */
 
+import { onPaper } from './theme';
 import { type Host, type PlanItem, regularPolygon } from './core';
 import { FAMILIES } from './library';
 import { allFamilies, OpeningKind, Part, Point, Selection, SlabKind, Store } from './model';
@@ -103,6 +104,13 @@ export class PlanView {
   onToolChange: () => void = () => {};
   /** Called with the cursor's plan position in metres. */
   onCursor: (x: number, y: number) => void = () => {};
+  /** Called when the plan on screen has been drawn, for what floats above it. */
+  onDrawn: () => void = () => {};
+  /** Where a point of the plan is on the canvas, in pixels from its corner. */
+  screenAt(p: Point): { x: number; y: number } {
+    const [x, y] = this.toScreen(p.x, p.y);
+    return { x, y };
+  }
   /** Called when the plan is zoomed, with the zoom in percent (100 is 60 px to a metre). */
   onZoom: (percent: number) => void = () => {};
   /** Called when a text note has just been placed, so its words can be typed. */
@@ -221,7 +229,7 @@ export class PlanView {
     this.cx = (b.minX + b.maxX) / 2;
     this.cy = (b.minY + b.maxY) / 2;
     try {
-      this.draw();
+      onPaper(() => this.draw());
     } finally {
       this.paper = null;
       this.store.activeLevelId = level;
@@ -666,6 +674,11 @@ export class PlanView {
   // ---- painting ---------------------------------------------------------
 
   draw(): void {
+    this.redraw();
+    if (!this.paper) this.onDrawn();
+  }
+
+  private redraw(): void {
     const ctx = this.ctx;
     const w = this.viewW;
     const h = this.viewH;

@@ -68,6 +68,8 @@ pub struct Editor {
     clipboard_level: String,
     pastes: u32,
     drag: Option<Drag>,
+    /// The project as the server last had it, while it is being worked on together with others.
+    shared: Option<Project>,
 }
 
 /// Keep an opening inside its wall.
@@ -274,6 +276,7 @@ impl Editor {
             clipboard_level: String::new(),
             pastes: 0,
             drag: None,
+            shared: None,
         };
         editor.reset();
         editor
@@ -296,6 +299,86 @@ impl Editor {
         self.undo.clear();
         self.redo.clear();
         self.drag = None;
+        self.shared = None;
+    }
+
+    // ---- working together ---------------------------------------------
+
+    /// Take in what somebody else changed. It goes into every step of the history too, so that undo takes back
+    /// only what was done here and never their work.
+    pub fn apply_remote(&mut self, patch: &crate::patch::Patch) -> Result<(), String> {
+        let mut copies: Vec<&mut Project> = std::iter::once(&mut self.project).chain(self.undo.iter_mut()).chain(self.redo.iter_mut()).collect();
+        crate::patch::apply_all(&mut copies, patch)?;
+        copies.into_iter().for_each(crate::patch::tidy);
+        Ok(())
+    }
+
+    /// Take the project as it stands as what the server has.
+    pub fn share(&mut self) {
+        self.shared = Some(self.project.clone());
+    }
+
+    /// Stop measuring against the server's copy.
+    pub fn unshare(&mut self) {
+        self.shared = None;
+    }
+
+    /// What was changed here and is not at the server yet. None when nothing was, or nothing is shared.
+    pub fn local_changes(&self) -> Option<crate::patch::Patch> {
+        let patch = crate::patch::diff(self.shared.as_ref()?, &self.project);
+        (!patch.is_empty()).then_some(patch)
+    }
+
+    /// A change the server has accepted. One made here is on screen already; anybody else's is taken in.
+    /// Returns whether what is on screen has to be drawn again.
+    pub fn accept(&mut self, patch: &crate::patch::Patch, own: bool) -> Result<bool, String> {
+        if let Some(shared) = self.shared.as_mut() {
+            crate::patch::apply_all(&mut [shared], patch)?;
+        }
+        if !own {
+            self.apply_remote(patch)?;
+        }
+        // With nothing left to send, take the server's own order of things too: elements are named by their
+        // place in the list, and "Wall 3" has to be the same wall in every window.
+        let settled = self.local_changes().is_none() && self.shared.as_ref().is_some_and(|s| *s != self.project);
+        if settled {
+            self.project = self.shared.clone().unwrap_or_else(|| self.project.clone());
+        }
+        Ok(!own || settled)
+    }
+
+    /// The server's whole copy, after a pause in the connection: what others did meanwhile is taken in, and
+    /// what was done here since stays, to be sent.
+    pub fn catch_up(&mut self, server: Project) -> Result<(), String> {
+        let missed = crate::patch::diff(self.shared.as_ref().unwrap_or(&self.project), &server);
+        self.apply_remote(&missed)?;
+        self.shared = Some(server);
+        if self.local_changes().is_none() {
+            self.project = self.shared.clone().unwrap_or_else(|| self.project.clone());
+        }
+        Ok(())
+    }
+
+    /// Go back to what the server has: a change made here was refused.
+    pub fn give_way(&mut self) -> Result<(), String> {
+        let Some(shared) = self.shared.clone() else { return Ok(()) };
+        let back = crate::patch::diff(&self.project, &shared);
+        self.apply_remote(&back)?;
+        self.project = shared;
+        self.drop_empty_steps();
+        Ok(())
+    }
+
+    /// Forget the last steps of undo that would change nothing, as after a change that was put back.
+    pub fn drop_empty_steps(&mut self) {
+        while self.undo.last().is_some_and(|before| crate::patch::diff(before, &self.project).is_empty()) {
+            self.undo.pop();
+        }
+    }
+
+    /// How many steps undo can take back.
+    pub fn undo_steps(&self) -> usize {
+        self.undo.len()
     }
 
     // ---- history ------------------------------------------------------
@@ -323,6 +406,8 @@ impl Editor {
     }
 
     pub fn undo(&mut self) -> bool {
+        // A step whose work others have since taken further has nothing left to take back.
+        self.drop_empty_steps();
         match self.undo.pop() {
             Some(before) => {
                 self.redo.push(std::mem::replace(&mut self.project, before));

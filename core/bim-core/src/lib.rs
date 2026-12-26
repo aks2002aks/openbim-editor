@@ -16,6 +16,7 @@ pub mod library;
 pub mod mesh;
 pub mod model;
 pub mod parse;
+pub mod patch;
 pub mod plan;
 pub mod points;
 pub mod query;

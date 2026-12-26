@@ -24,6 +24,8 @@ Every change goes through the same Rust core the editor's interface uses. A wall
 
 Lengths are metres. Plan positions are `[x, y]`, x to the right and y down the page, as the editor draws.
 
+This page is about the server you run on your own computer, for files there. If your organisation runs the [organisation server](organisation-server.md), you need none of it: open Settings, Connect AI in the editor and follow the three steps.
+
 ## Build it
 
 You need a Rust toolchain.

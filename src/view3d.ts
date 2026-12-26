@@ -3,6 +3,7 @@
  * them, lights them, and handles the camera, picking and visual styles.
  */
 
+import { isDark, onTheme } from './theme';
 import * as THREE from 'three';
 import { carried, type Carry, type Filed, type FiledPart } from './filed';
 import type { RayScene } from './raytrace';
@@ -357,6 +358,8 @@ export class View3D {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.scene.background = backdrop();
+    onTheme(() => this.wearTheme());
+    this.wearTheme();
     this.camera.position.set(12, 10, 14);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
@@ -594,6 +597,18 @@ export class View3D {
     const corner = (x: number, y: number) => new THREE.Vector3(x, y, 0.5).unproject(camera).toArray() as [number, number, number];
     const toSun = this.sun.position.clone().sub(this.sun.target.position).normalize();
     return { triangles, colours, alphas, eye: camera.position.toArray() as [number, number, number], corners: [corner(-1, 1), corner(1, 1), corner(-1, -1), corner(1, -1)], sun: this.sun.castShadow && toSun.y > 0.02 ? (toSun.toArray() as [number, number, number]) : null };
+  }
+
+  /** The backdrop, the ground's grid and the edge lines, for a light or a dark screen. */
+  private wearTheme(): void {
+    const dark = isDark();
+    this.scene.background = backdrop(dark);
+    const lines = this.grid.material as THREE.LineBasicMaterial;
+    // The grid's two greys are in its corners' colours; on dark they are turned down together.
+    lines.color.setHex(dark ? 0x4a5164 : 0xffffff);
+    this.edgeMaterial.color.setHex(dark ? 0x0c0f16 : 0x1d2530);
+    this.wireMaterial.color.setHex(dark ? 0xaeb7c8 : 0x33404d);
+    this.dirty = true;
   }
 
   snapshot(name: ViewName, wPx: number, hPx: number): string {
@@ -1076,14 +1091,14 @@ export class View3D {
 
 /** A material that draws nothing but counts in the stencil: one face of a solid, up or down. */
 /** A pale backdrop, cool above and warm below. */
-function backdrop(): THREE.CanvasTexture {
+function backdrop(dark = false): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   [canvas.width, canvas.height] = [4, 256];
   const paint = canvas.getContext('2d')!;
   const fade = paint.createLinearGradient(0, 0, 0, 256);
-  fade.addColorStop(0, '#e3e8f1');
-  fade.addColorStop(0.5, '#eef1f0');
-  fade.addColorStop(1, '#ece8e1');
+  fade.addColorStop(0, dark ? '#232a3a' : '#e3e8f1');
+  fade.addColorStop(0.5, dark ? '#1b202c' : '#eef1f0');
+  fade.addColorStop(1, dark ? '#14171f' : '#ece8e1');
   paint.fillStyle = fade;
   paint.fillRect(0, 0, 4, 256);
   const texture = new THREE.CanvasTexture(canvas);

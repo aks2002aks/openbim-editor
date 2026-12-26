@@ -5,6 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>OpenBIM Editor</title>
     <link rel="stylesheet" href="/src/app.css" />
+    <script>
+      // The colours chosen, before anything is drawn: see src/theme.ts.
+      try {
+        const t = localStorage.getItem('openbim-editor.theme');
+        if (t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.dataset.theme = 'dark';
+      } catch {}
+    </script>
   </head>
   <body>
     <!-- Quick-access bar: our mark, then the commands used all the time. -->
@@ -26,6 +33,7 @@
         <button id="quick-3d" title="Show the 3D view"><svg viewBox="0 0 24 24"><path d="M4 20V10l8-6 8 6v10h-5v-6H9v6z" /></svg></button>
         <button id="quick-tile" title="Tile plan and 3D side by side"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM12 5v14" /></svg></button>
         <input id="file" type="file" accept=".json,application/json" hidden />
+        <button id="open-file" hidden></button><button id="save-file" hidden></button>
       </div>
       <div class="titletext" title="Program, project and the view in front">
         <span>OpenBIM Editor -</span>
@@ -33,6 +41,11 @@
         <span id="title-view"></span>
       </div>
       <div class="quick right">
+        <span id="people-here" class="people-here" hidden></span>
+        <button id="collaborate" class="wide" title="Collaborate: work on this project at the same time as others" hidden>Collaborate</button>
+        <button id="share" class="wide" title="Share this project with people in your organisation" hidden>Share</button>
+        <button id="theme" title="Dark mode"><svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 019.5 4a8.5 8.5 0 1010.5 10.5z" /></svg></button>
+        <button id="open-settings" title="Settings: units, your account, the organisation, the MCP server and connecting an AI client"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg></button>
         <a class="iconlink" href="https://github.com/aks2002aks/openbim-editor#readme" target="_blank" rel="noopener" title="Help: the project's guide"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 115 0c0 1.7-2.5 2-2.5 4M12 17v.5" /></svg></a>
       </div>
     </header>
@@ -57,6 +70,9 @@
           <button role="menuitem" data-press="new">New</button>
           <button role="menuitem" data-press="open">Open</button>
           <button role="menuitem" data-press="save">Save</button>
+          <button role="menuitem" data-press="open-file" id="menu-open-file" hidden>Open a file</button>
+          <button role="menuitem" data-press="save-file" id="menu-save-file" hidden>Save a copy as a file</button>
+          <button role="menuitem" data-press="open-settings">Settings</button>
           <strong>Print</strong>
           <button role="menuitem" data-press="open-sheet">Sheet of this plan</button>
         </div>

@@ -16,10 +16,17 @@ interface Host {
 const PORT_KEY = 'openbim-editor.live-port';
 const ON_KEY = 'openbim-editor.live-on';
 
-export function startLive(host: Host, button: HTMLElement): void {
+/** The AI link, for Settings to turn on and off and to move to another port. */
+export interface LiveLink {
+  readonly on: boolean;
+  readonly port: number;
+  set(on: boolean, port?: number): void;
+}
+
+export function startLive(host: Host, button: HTMLElement): LiveLink {
   const asked = new URLSearchParams(location.search).get('live');
-  const port = Number(asked ?? localStorage.getItem(PORT_KEY) ?? 5186) || 5186;
-  const base = `http://127.0.0.1:${port}`;
+  let port = Number(asked ?? localStorage.getItem(PORT_KEY) ?? 5186) || 5186;
+  let base = `http://127.0.0.1:${port}`;
   let on = false;
   let timer = 0;
   /** The server's version this editor is level with; -1 before the first word from it. */
@@ -98,4 +105,18 @@ export function startLive(host: Host, button: HTMLElement): void {
   button.addEventListener('click', () => set(!on));
   if (asked) localStorage.setItem(PORT_KEY, String(port));
   set(asked !== null || localStorage.getItem(ON_KEY) === '1');
+  return {
+    get on() {
+      return on;
+    },
+    get port() {
+      return port;
+    },
+    set(next, at = port) {
+      port = at;
+      base = `http://127.0.0.1:${port}`;
+      localStorage.setItem(PORT_KEY, String(port));
+      set(next);
+    },
+  };
 }
