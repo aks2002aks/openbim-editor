@@ -55,7 +55,7 @@ OpenBIM Editor is an original building-modelling program for the web. It aims to
 | Structure | Columns, beams, braces, footings, reinforcement, steel connections, a plane-frame solver |
 | Systems | Ducts, pipes, cable trays, fittings, systems and loads |
 | Documentation | Plans, sections, elevations, 3D views, dimensions, tags, schedules, sheets, PDF and DXF |
-| Families | Over 500, in the folders and under the names of Autodesk's library index: furniture, casework, plumbing, lighting, equipment, site, doors and windows, each built here from its size, with a picture to pick by (Insert, Load family). Cast-in-place, precast and assembled stairs, and five railing types |
+| Families | Over 800, in the folders and under the names of Autodesk's library index: furniture, casework, plumbing, lighting, equipment, laboratory, kitchen and shop fittings, site, people, flat symbols, and doors and windows (arched, round, bay and corner ones too), each built here from its size, with a picture to pick by (Insert, Load family). Cast-in-place, precast and assembled stairs, and five railing types with a choice of eleven balusters |
 | Collaboration | An [organisation server](docs/organisation-server.md) you run yourself (`npm run server`): sign-in with a code to your work email, sharing, and live collaboration in which changing an element borrows it. Also worksharing by hand against a central copy (`npm run share`) |
 | Open a Revit file | `.rvt` files are read in the browser into editable walls, doors, windows, floors, rooms and types |
 | Open an IFC file | IFC2x3 and IFC4 are read into editable elements |

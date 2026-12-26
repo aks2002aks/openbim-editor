@@ -1050,7 +1050,7 @@ mod tests {
 
     #[test]
     fn a_winder_stair_turns_on_three_treads_that_fill_the_corner() {
-        let stair = crate::model::Stair { kind: None, railing_type: None, shape: Some("winder".into()), ..serde_json::from_str(r#"{"id":"s","levelId":"l","ax":0,"ay":0,"bx":2,"by":0,"width":1.0}"#).unwrap() };
+        let stair = crate::model::Stair { kind: None, railing_type: None, baluster: None, shape: Some("winder".into()), ..serde_json::from_str(r#"{"id":"s","levelId":"l","ax":0,"ay":0,"bx":2,"by":0,"width":1.0}"#).unwrap() };
         let (blocks, _) = stair_shape(&stair, 3.0);
         let winders: Vec<&StairBlock> = blocks.iter().filter(|b| b.outline.is_some()).collect();
         assert_eq!(winders.len(), 3);
@@ -1144,7 +1144,7 @@ mod tests {
     fn stairs_with_landings_and_turns_still_climb_the_whole_rise() {
         let stair = |shape: Option<&str>| crate::model::Stair {
             id: "s".into(), level_id: "l".into(), ax: 0.0, ay: 0.0, bx: 3.0, by: 0.0, width: 1.0,
-            kind: None, railing_type: None, shape: shape.map(str::to_string), path: None, turn: None, railings: Some("both".into()), material_id: None,
+            kind: None, railing_type: None, baluster: None, shape: shape.map(str::to_string), path: None, turn: None, railings: Some("both".into()), material_id: None,
         };
         for shape in [None, Some("landing"), Some("l"), Some("u")] {
             let (blocks, rails) = stair_shape(&stair(shape), 3.0);
@@ -1252,7 +1252,7 @@ fn hip_roofs_on_any_outline() {
 
     #[test]
     fn a_spiral_stair_turns_once_round_its_post() {
-        let stair = crate::model::Stair { id: "s".into(), level_id: "l".into(), ax: 0.0, ay: 0.0, bx: 1.5, by: 0.0, width: 1.1, kind: None, railing_type: None, shape: Some("spiral".into()), path: None, turn: None, railings: None, material_id: None };
+        let stair = crate::model::Stair { id: "s".into(), level_id: "l".into(), ax: 0.0, ay: 0.0, bx: 1.5, by: 0.0, width: 1.1, kind: None, railing_type: None, baluster: None, shape: Some("spiral".into()), path: None, turn: None, railings: None, material_id: None };
         let (blocks, rails) = stair_shape(&stair, 3.06);
         // Eighteen risers of 170 mm, and the post.
         assert_eq!((blocks.len(), rails.len()), (19, 0));

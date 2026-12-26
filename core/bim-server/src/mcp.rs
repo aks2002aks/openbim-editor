@@ -133,7 +133,7 @@ fn call(app: &App, agent: &mut Agent, key: &Key, name: &str, args: &Map<String, 
                 return Err(if found.is_empty() { format!("There is no project \"{wanted}\" you may open. See list_projects.") } else { format!("{} projects are called \"{wanted}\". Give the id instead.", found.len()) });
             };
             let id = p["id"].as_str().unwrap_or("").to_string();
-            open(app, agent, &id)?;
+            open(app, agent, me, &id)?;
             return Ok(format!("Opened \"{}\". {}", p["name"].as_str().unwrap_or(""), counts(agent)));
         }
         "create_project" => {
@@ -145,7 +145,7 @@ fn call(app: &App, agent: &mut Agent, key: &Key, name: &str, args: &Map<String, 
             project.name = title.chars().filter(|c| !c.is_control()).take(120).collect();
             let made = app.create(me, &serde_json::to_string(&project).map_err(|e| e.to_string())?).map_err(said)?;
             let id = made["id"].as_str().unwrap_or("").to_string();
-            open(app, agent, &id)?;
+            open(app, agent, me, &id)?;
             return Ok(format!("Made \"{title}\" (id {id}) and opened it. {}", counts(agent)));
         }
         _ => {}
@@ -153,7 +153,7 @@ fn call(app: &App, agent: &mut Agent, key: &Key, name: &str, args: &Map<String, 
     // A key for one project has it open from the start.
     if agent.project.is_none() {
         if let Some(only) = &key.project {
-            open(app, agent, only)?;
+            open(app, agent, me, only)?;
         }
     }
     let id = agent.project.clone().ok_or("Open a project first: see list_projects and open_project.")?;
@@ -163,6 +163,9 @@ fn call(app: &App, agent: &mut Agent, key: &Key, name: &str, args: &Map<String, 
         return Err("You may only read this project. Its owner can let you edit it.".into());
     }
     let room = app.room(&id).map_err(said)?;
+    // Said first and let go of, so that everyone sees it while the tool is at work.
+    let by = format!("{} (AI)", app.read(|d| d.name_of(me)));
+    hold(&room).say_agent(&by, name, looks);
     let mut room = hold(&room);
     // Start from the project as everyone now has it.
     let since = diff(&agent.tools.editor().project, &room.project);
@@ -173,7 +176,6 @@ fn call(app: &App, agent: &mut Agent, key: &Key, name: &str, args: &Map<String, 
     }
     agent.tools.editor().refresh_rooms();
     let change = diff(&room.project, &agent.tools.editor().project);
-    let by = format!("{} (AI)", app.read(|d| d.name_of(me)));
     let taken = room.change(me, None, &by, &change, now(), |e| app.read(|d| d.name_of(e)));
     // What was put right, or put back, is so here too.
     let after = diff(&agent.tools.editor().project, &room.project);
@@ -185,9 +187,14 @@ fn call(app: &App, agent: &mut Agent, key: &Key, name: &str, args: &Map<String, 
     out
 }
 
-fn open(app: &App, agent: &mut Agent, id: &str) -> Result<(), String> {
+fn open(app: &App, agent: &mut Agent, me: &str, id: &str) -> Result<(), String> {
     let room = app.room(id).map_err(|f| f.1)?;
-    let project = hold(&room).project.clone();
+    let by = format!("{} (AI)", app.read(|d| d.name_of(me)));
+    let project = {
+        let mut room = hold(&room);
+        room.say_agent(&by, "open_project", true);
+        room.project.clone()
+    };
     agent.tools.editor().load(project);
     agent.project = Some(id.to_string());
     Ok(())

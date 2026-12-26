@@ -6,7 +6,7 @@
  */
 
 import type { PlanItem, SceneItem } from './core';
-import type { Project, Selection } from './model';
+import { allFamilies, type Component, type Member, type Project, type Selection } from './model';
 import { Filter, filterColours, filterLines, readFilters } from './filters';
 
 /** The categories a view can turn off, with the names shown for them. */
@@ -22,6 +22,59 @@ export const CATEGORIES_3D = new Set([
   'wall', 'door', 'window', 'floor', 'roof', 'ceiling', 'column', 'stair', 'railing', 'ramp', 'component',
   'structure', 'services', 'extrusion', 'topo',
 ]);
+
+/** The trades a view can leave out: what each is called, and what is part of it. */
+export type Trade = 'mechanical' | 'electrical' | 'plumbing';
+export const TRADES: [id: Trade, name: string, parts: string][] = [
+  ['mechanical', 'Mechanical', 'ducts, refrigerant and heating pipes, air conditioners, fans, boilers and radiators'],
+  ['electrical', 'Electrical', 'conduits, cable trays, lights, ceiling fans, sockets, switches, panels and alarms'],
+  ['plumbing', 'Plumbing', 'water, waste and rainwater pipes, toilets, sinks, showers, water heaters, tanks and water pumps'],
+];
+
+const AIR = /refrigerant|chilled|condenser|heating|\b(hvac|air|ac)\b/i;
+const WATER = /water|rain|drain|sewage|septic|sewer|sanitary|waste|sprinkler|borewell/i;
+const FOLDERS: Record<string, Trade> = {
+  'Mechanical equipment': 'mechanical', 'Air terminals': 'mechanical', 'Duct accessories': 'mechanical',
+  'Electrical equipment': 'electrical', 'Electrical fixtures': 'electrical', 'Lighting fixtures': 'electrical',
+  'Plumbing fixtures': 'plumbing', 'Pipe accessories': 'plumbing',
+};
+
+/** The trade a run belongs to; null for what is no service, such as a beam. */
+export function tradeOfRun(p: Project, m: Member): Trade | null {
+  if (m.role === 'conduit' || m.role === 'tray') return 'electrical';
+  if (m.role === 'duct') return 'mechanical';
+  if (m.role !== 'pipe') return null;
+  // A pipe is plumbing, unless what it is made of or its system says that it heats or cools the air.
+  const system = p.systems?.find((s) => s.id === p.data?.[m.id]?.system);
+  const material = p.materials.find((x) => x.id === m.materialId)?.name ?? '';
+  return AIR.test(`${system?.kind ?? ''} ${system?.name ?? ''} ${material}`) ? 'mechanical' : 'plumbing';
+}
+
+/** The trade a component belongs to; null for furniture and the like. `family` is its own. */
+export function tradeOfComponent(c: Component, family: { name: string; category: string } | undefined): Trade | null {
+  if (!family) return null;
+  const folder = FOLDERS[family.category];
+  // A tank or a pump is for whatever its mark says: the library has one shape for oil, water and the rest.
+  if (folder === 'mechanical') return WATER.test(c.mark ?? '') && !AIR.test(c.mark ?? '') ? 'plumbing' : 'mechanical';
+  if (folder) return folder;
+  if (/smoke detector|exit sign|fire alarm|outlet annotation|switch annotation/i.test(family.name)) return 'electrical';
+  return /^(sprinkler|floor drain)/i.test(family.name) ? 'plumbing' : null;
+}
+
+/** What each trade has in a project: its runs, and its fixtures and equipment, by element id. */
+export function tradesOf(p: Project): Record<Trade, { runs: string[]; items: string[] }> {
+  const out = { mechanical: { runs: [], items: [] }, electrical: { runs: [], items: [] }, plumbing: { runs: [], items: [] } } as Record<Trade, { runs: string[]; items: string[] }>;
+  for (const m of p.members) {
+    const trade = tradeOfRun(p, m);
+    if (trade) out[trade].runs.push(m.id);
+  }
+  const families = new Map(allFamilies(p).map((f) => [f.id, f]));
+  for (const c of p.components) {
+    const trade = tradeOfComponent(c, families.get(c.family));
+    if (trade) out[trade].items.push(c.id);
+  }
+  return out;
+}
 
 const STORAGE_KEY = 'web-bim-editor.view';
 
@@ -76,12 +129,26 @@ export class ViewSettings {
     return !same;
   }
 
+  /** The trades left out of the plan and of 3D. */
+  tradesHidden = new Set<Trade>();
+  /** Whether only their lines are left out, and their fixtures and equipment stay. */
+  linesOnly = false;
+  private tradeHidden = new Set<string>();
+  /** Work out what that leaves out of a project. Returns whether that is different now. */
+  applyTrades(project: Project): boolean {
+    const all = this.tradesHidden.size ? tradesOf(project) : null;
+    const next = new Set(all ? [...this.tradesHidden].flatMap((t) => (this.linesOnly ? all[t].runs : [...all[t].runs, ...all[t].items])) : []);
+    const same = next.size === this.tradeHidden.size && [...next].every((id) => this.tradeHidden.has(id));
+    this.tradeHidden = next;
+    return !same;
+  }
+
   /** The elements a rule hides. */
   filterHidden = new Set<string>();
 
-  /** Whether an element is left out of the views: hidden by itself, or by a rule. */
+  /** Whether an element is left out of the views: hidden by itself, by a rule, or with its trade. */
   isHidden(id: string): boolean {
-    return this.hiddenIds.has(id) || this.filterHidden.has(id);
+    return this.hiddenIds.has(id) || this.filterHidden.has(id) || this.tradeHidden.has(id);
   }
 
   /** The colour an element is drawn in, if it has one of its own or a rule gives it one. */
@@ -146,6 +213,8 @@ export class ViewSettings {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}');
       this.planHidden = new Set(saved.planHidden ?? []);
       this.view3dHidden = new Set(saved.view3dHidden ?? []);
+      this.tradesHidden = new Set(saved.tradesHidden ?? []);
+      this.linesOnly = saved.linesOnly === true;
     } catch {
       // Unreadable settings: start with everything shown.
     }
@@ -158,7 +227,7 @@ export class ViewSettings {
   /** Tell the views something changed, and remember the category settings. */
   changed(): void {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ planHidden: [...this.planHidden], view3dHidden: [...this.view3dHidden] }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ planHidden: [...this.planHidden], view3dHidden: [...this.view3dHidden], tradesHidden: [...this.tradesHidden], linesOnly: this.linesOnly }));
     } catch {
       // The settings still apply for this session.
     }

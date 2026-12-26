@@ -33,6 +33,7 @@ type Event_ =
   | { t: 'pointer'; conn: string; level: string; x: number; y: number }
   | { t: 'ask'; id: string; email: string; name: string }
   | { t: 'answer'; id: string; name: string; yes: boolean }
+  | { t: 'agent'; by: string; tool: string; looks: boolean }
   | { t: 'shapes' }
   | { t: 'gone' };
 
@@ -54,6 +55,18 @@ export class Together {
 
   /** Called when a project has just been opened, shapes and all. */
   onOpened: () => void = () => {};
+
+  /** Called when an AI client has taken up a tool on this project. */
+  onAgent: (tool: string, looks: boolean, by: string) => void = () => {};
+
+  /** How what was changed here stands with the server; null when no project of it is open to change. */
+  saving: 'saving' | 'saved' | 'away' | null = null;
+  onSaving: () => void = () => {};
+  private mark(state: Together['saving']): void {
+    if (state === this.saving) return;
+    this.saving = state;
+    this.onSaving();
+  }
 
   private source: EventSource | null = null;
   private waiting: Event_[] = [];
@@ -155,6 +168,7 @@ export class Together {
     this.inFlight = this.seen = this.known = '';
     this.pointers.clear();
     window.clearTimeout(this.sending);
+    this.mark(null);
     this.store.unshare();
     this.store.keepHere = true;
     history.replaceState(null, '', location.pathname);
@@ -181,6 +195,7 @@ export class Together {
     source.onerror = () => {
       this.connected = false;
       this.inFlight = '';
+      this.later(); // to say so if something is not sent
       this.tell();
       if (source.readyState !== EventSource.CLOSED || this.source !== source) return;
       // The server said no, or is away: find out which.
@@ -274,6 +289,9 @@ export class Together {
       case 'answer':
         this.say(event.yes ? `${event.name} let you have ${this.label(event.id)}.` : `${event.name} still needs ${this.label(event.id)}.`, !event.yes);
         break;
+      case 'agent':
+        this.onAgent(event.tool, event.looks, event.by);
+        break;
       case 'shapes':
         void this.onShapes(this.project.id);
         break;
@@ -297,26 +315,32 @@ export class Together {
   }
 
   private async send(): Promise<void> {
-    if (!this.project || !this.connected || this.inFlight) return;
+    if (!this.project || this.inFlight) return;
+    if (!this.connected) {
+      if (this.role !== 'view' && this.store.localChanges()) this.mark('away');
+      return;
+    }
     if (this.store.isDragging) return this.later();
     this.catchUp();
     const patch = this.store.localChanges();
-    if (!patch) return;
+    if (!patch) return this.mark(this.role === 'view' ? null : 'saved');
     const why = this.whyNot();
     if (why) {
       this.store.giveWay();
       return this.say(why, true);
     }
     this.inFlight = patch;
+    this.mark('saving');
     try {
       await this.call('change', { patch: JSON.parse(patch) });
     } catch (err) {
       const { status, message } = err as ServerError;
       this.inFlight = '';
       // Not reached: it is kept, and goes once the line is back.
-      if (status === 0 || status === 410 || status >= 500) return;
+      if (status === 0 || status === 410 || status >= 500) return this.mark('away');
       if (status === 401) return this.onSignedOut();
       this.store.giveWay();
+      this.mark('saved');
       this.say(message, true);
     }
   }

@@ -63,6 +63,67 @@ pub const RAILING_KINDS: [(&str, &str); 5] = [
     ("glass", "Glass Panel - Bottom Fill"),
 ];
 
+/// The balusters Revit's library has, each as the shape it is turned to: how far up it (0 to 100) and how thick there
+/// (0 to 100 of its half width). Those marked square are square bars where they are given so.
+pub const BALUSTERS: [(&str, &str); 11] = [
+    ("square", "Baluster - Square"),
+    ("round", "Baluster - Round"),
+    ("colonial", "Baluster - Colonial"),
+    ("custom1", "Baluster - Custom1"),
+    ("custom2", "Baluster - Custom2"),
+    ("custom3", "Baluster - Custom3"),
+    ("custom4", "Baluster - Custom4"),
+    ("scurve", "Baluster - SCurve"),
+    ("post-round", "Post - Round"),
+    ("newel", "Post - Newel"),
+    ("post-ball", "Post - Square w Ball"),
+];
+
+/// One baluster about x = 0 and z = 0, from `y0` to `y1`, `r` being half its width.
+pub fn baluster(kind: &str, y0: f64, y1: f64, r: f64) -> Vec<Form> {
+    let h = y1 - y0;
+    let block = |a: f64, b: f64, g: f64| Form::Box([-r * g, r * g, y0 + h * a, y0 + h * b, -r * g, r * g]);
+    let turned = |shape: &[(f64, f64)]| shape.windows(2).map(|s| Form::Bar([0.0, y0 + h * s[0].0, 0.0], [0.0, y0 + h * s[1].0, 0.0], r * s[0].1, r * s[1].1)).collect::<Vec<_>>();
+    let mut out = vec![];
+    match kind {
+        "round" | "post-round" => out.extend(turned(&[(0.0, 1.0), (1.0, 1.0)])),
+        "colonial" => {
+            out.extend([block(0.0, 0.22, 1.0), block(0.86, 1.0, 1.0)]);
+            out.extend(turned(&[(0.22, 0.7), (0.25, 1.0), (0.28, 0.6), (0.36, 0.95), (0.44, 0.8), (0.8, 0.5), (0.83, 0.9), (0.86, 0.65)]));
+        }
+        "custom1" => out.extend(turned(&[(0.0, 0.8), (0.1, 0.8), (0.14, 0.45), (0.35, 1.0), (0.55, 0.5), (0.86, 0.45), (0.9, 0.8), (1.0, 0.8)])),
+        "custom2" => {
+            out.extend([block(0.0, 0.12, 1.0), block(0.88, 1.0, 1.0)]);
+            // The same above and below its middle.
+            out.extend(turned(&[(0.12, 0.5), (0.3, 1.0), (0.46, 0.45), (0.48, 0.8), (0.52, 0.8), (0.54, 0.45), (0.7, 1.0), (0.88, 0.5)]));
+        }
+        "custom3" => {
+            out.push(block(0.0, 1.0, 0.45));
+            out.extend([block(0.3, 0.34, 1.0), block(0.48, 0.52, 1.0), block(0.66, 0.7, 1.0)]);
+        }
+        "custom4" => {
+            out.push(Form::Bar([0.0, y0, 0.0], [0.0, y1, 0.0], r * 0.4, r * 0.4));
+            out.push(Form::Ball([0.0, y0 + h * 0.5, 0.0], [r, h * 0.09, r]));
+        }
+        "scurve" => {
+            // A flat bar leaning out and back, in short straight pieces.
+            let at = |t: f64| r * 2.0 * (std::f64::consts::TAU * t).sin();
+            out.extend((0..12).map(|i| (f64::from(i) / 12.0, f64::from(i + 1) / 12.0)).map(|(a, b)| Form::Bar([0.0, y0 + h * a, at(a)], [0.0, y0 + h * b, at(b)], r * 0.6, r * 0.6)));
+        }
+        "newel" => {
+            out.extend([block(0.0, 0.3, 1.0), block(0.7, 0.92, 1.0)]);
+            out.extend(turned(&[(0.3, 0.75), (0.34, 0.95), (0.4, 0.6), (0.6, 0.6), (0.66, 0.95), (0.7, 0.75)]));
+            out.extend(turned(&[(0.92, 1.2), (0.95, 1.2), (1.0, 0.3)]));
+        }
+        "post-ball" => {
+            out.extend([block(0.0, 0.88, 1.0), block(0.88, 0.9, 1.2)]);
+            out.push(Form::Ball([0.0, y0 + h * 0.95, 0.0], [r, h * 0.05, r]));
+        }
+        _ => out.push(block(0.0, 1.0, 1.0)),
+    }
+    out
+}
+
 /// Depth of a monolithic run, square to its slope.
 const RUN_DEPTH: f64 = 0.15;
 const LANDING: f64 = 0.3;
@@ -168,7 +229,7 @@ fn finish(mut out: Vec<Solid>, rails: Vec<crate::geometry::StairRail>, stair: &S
         let slope = (rail.y1 - rail.y0) / run;
         // On a slope Revit measures the height from the noses of the steps, not from the line behind them.
         let base = rail.y0 - rail.x0 * slope + if slope.abs() > 1e-6 { 0.05 } else { 0.0 };
-        out.extend(railing(kind, 0.9, run, slope != 0.0).into_iter().map(|(form, look)| Solid { origin: rail.origin, angle: rail.angle, slope, base, form: form.moved(rail.x0, 0.0, rail.z), look }));
+        out.extend(railing(kind, stair.baluster.as_deref(), 0.9, run, slope != 0.0).into_iter().map(|(form, look)| Solid { origin: rail.origin, angle: rail.angle, slope, base, form: form.moved(rail.x0, 0.0, rail.z), look }));
     }
     out
 }
@@ -205,7 +266,7 @@ fn above_floor(side: &[(f64, f64)]) -> Vec<(f64, f64)> {
 }
 
 /// A railing `length` long and `h` high along x, its pieces about z = 0.
-pub fn railing(kind: &str, h: f64, length: f64, sloped: bool) -> Vec<(Form, Look)> {
+pub fn railing(kind: &str, balusters: Option<&str>, h: f64, length: f64, sloped: bool) -> Vec<(Form, Look)> {
     let mut out = vec![];
     // Uprights evenly spaced, no further apart than `most`, the first and last just inside the ends.
     let places = |most: f64, inset: f64| -> Vec<f64> {
@@ -248,7 +309,10 @@ pub fn railing(kind: &str, h: f64, length: f64, sloped: bool) -> Vec<(Form, Look
                 // Square balusters between a bottom rail and the top one.
                 out.push((Form::Box([0.0, length, 0.08, 0.12, -0.02, 0.02]), Look::Own));
                 for x in places(0.12, 0.06) {
-                    out.push((Form::Box([x - 0.01, x + 0.01, 0.12, h - 0.05, -0.01, 0.01]), Look::Own));
+                    match balusters {
+                        Some(b) if b != "square" => out.extend(baluster(b, 0.12, h - 0.05, 0.02).into_iter().map(|f| (f.moved(x, 0.0, 0.0), Look::Own))),
+                        _ => out.push((Form::Box([x - 0.01, x + 0.01, 0.12, h - 0.05, -0.01, 0.01]), Look::Own)),
+                    }
                 }
             }
         }
@@ -286,10 +350,10 @@ mod tests {
             }
         }
         for kind in RAILING_KINDS {
-            assert!(railing(kind.0, 0.9, 4.0, false).len() > 4);
+            assert!(railing(kind.0, None, 0.9, 4.0, false).len() > 4);
         }
         // Uprights every 800, glass between: as measured.
-        let glass = railing("glass", 0.9, 1.612, false);
+        let glass = railing("glass", None, 0.9, 1.612, false);
         assert_eq!(glass.iter().filter(|p| p.1 == GLASS).count(), 2);
     }
 }

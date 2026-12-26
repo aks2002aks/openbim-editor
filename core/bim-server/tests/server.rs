@@ -240,7 +240,11 @@ fn an_organisation_from_setup_to_working_together() {
     assert!(!tool("add_column", json!({ "at": [1, 1] })).0, "no project is open");
     assert!(tool("list_projects", json!({})).1.contains(&id));
     assert!(tool("open_project", json!({ "project": "untitled house" })).0);
+    // Everyone who has the project open is told that an AI is at work, and on what, before it is done.
+    let opens = wait(&hears_b, "agent");
+    assert_eq!((opens["tool"].as_str(), opens["looks"].as_bool(), opens["by"].as_str()), (Some("open_project"), Some(true), Some("Asha (AI)")));
     let (fine, said) = tool("add_window", json!({ "wall": a, "offset": 2.5 }));
+    assert_eq!(wait(&hears_b, "agent")["tool"], "add_window");
     assert!(fine, "{said}");
     let seen = loop {
         let e = wait(&hears_b, "patch");
