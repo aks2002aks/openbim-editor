@@ -939,6 +939,10 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
             let id = w.guid();
             contained.push(w.add(format!("{entity}('{id}',$,{name},$,$,{member_placement},{member_shape},$,{kind})")));
             w.comments(project, &m.id, &contained[contained.len() - 1]);
+            // In the colour of what it is made of, so that water, waste and power read apart.
+            if let Some(made) = m.material_id.as_deref().and_then(|id| project.material(id)) {
+                w.colours.insert(contained[contained.len() - 1].clone(), (made.color, made.transparency / 100.0));
+            }
         }
 
         // Steel connections: each plate as a plate of its own, named with its bolts.
@@ -1124,6 +1128,9 @@ fn kind_colour(entity: &str) -> Option<(u32, f64)> {
         "IFCSTAIR" => (0xC8C0B0, 0.0),
         "IFCRAILING" => (0x4A4F55, 0.0),
         "IFCFURNISHINGELEMENT" => (0xB08D57, 0.0),
+        "IFCPIPESEGMENT" => (0x1E78D2, 0.0),
+        "IFCCABLECARRIERSEGMENT" => (0xF08A1D, 0.0),
+        "IFCDUCTSEGMENT" => (0x12A5B8, 0.0),
         "IFCGEOGRAPHICELEMENT" => (0x7BA05B, 0.0),
         "IFCBUILDINGELEMENTPROXY" => (0xBBBBBB, 0.0),
         _ => return None,
@@ -1381,5 +1388,19 @@ mod tests {
         }
         let count = ifc.lines().filter(|l| l.starts_with('#')).count();
         assert!(ifc.lines().filter(|l| l.starts_with('#')).all(|l| refs(l).iter().all(|r| *r >= 1 && *r <= count)));
+    }
+
+    #[test]
+    fn pipes_and_conduits_keep_the_colour_of_their_material() {
+        let p = crate::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],"walls":[],
+            "materials":[{"id":"hot","name":"Pipe, hot water","category":"Plastic","color":14692401}],
+            "members":[{"id":"p","levelId":"l","role":"pipe","ax":0,"ay":0,"bx":4,"by":0,"width":0.05,"depth":0.05,"offset":2.6,"materialId":"hot"},
+            {"id":"c","levelId":"l","role":"conduit","ax":0,"ay":1,"bx":4,"by":1,"width":0.02,"depth":0.02,"offset":2.6}]}"#,
+        )
+        .unwrap();
+        let ifc = to_ifc(&p, "2026-01-01T00:00:00", 1);
+        assert!(ifc.contains("IFCCOLOURRGB($,0.878431,0.188235,0.192157)"), "the pipe's red");
+        assert_eq!(ifc.matches("=IFCSTYLEDITEM(").count(), 2, "the conduit without a material has the colour of its kind");
     }
 }
