@@ -15,6 +15,8 @@ npm run server
 
 It prints a link with a setup code in it. Open that link. Only somebody with the code can set the server up.
 
+While you work on the editor's own code, `npm run dev` uses this server too, so its page shows the same projects.
+
 ## Set it up
 
 The first page asks who will use the installation.

@@ -2,7 +2,6 @@
 
 import { action, copyButton, mailboxFields, openSetup } from './account';
 import { dialog, el, field, select } from './dialogs';
-import type { LiveLink } from './live';
 import type { Store } from './model';
 import { ago, get, post, refreshStatus, remove, server, type ProjectRow } from './server';
 import { setTheme, theme, type Theme } from './theme';
@@ -29,7 +28,7 @@ interface KeyRow {
 
 export type Tab = 'general' | 'account' | 'organisation' | 'people' | 'mcp' | 'connect';
 
-export function openSettings(store: Store, together: Together, link: LiveLink, signOut: (everywhere: boolean) => Promise<void>, start: Tab = 'general'): void {
+export function openSettings(store: Store, together: Together, signOut: (everywhere: boolean) => Promise<void>, start: Tab = 'general'): void {
   const { box, body, foot } = dialog('Settings', true);
   box.classList.add('settings');
   const state = server();
@@ -148,23 +147,7 @@ export function openSettings(store: Store, together: Together, link: LiveLink, s
     },
 
     mcp: () => {
-      if (!state) {
-        const port = el('input', { type: 'number', min: '1024', max: '65535', value: String(link.port) });
-        const on = select([['', 'Off'], ['1', 'On']], link.on ? '1' : '', () => undefined);
-        page.replaceChildren(
-          note('An MCP server lets an AI client such as Claude, Codex or Gemini read and draw in your model. Here it runs on this computer, started by the AI client itself. See Connect AI for how.'),
-          field('AI link', on),
-          field('Port', port),
-          el('div', { class: 'row end' }, run('Save', async () => {
-            const at = Number(port.value);
-            if (!(at >= 1024 && at <= 65535)) throw new Error('A port is a number from 1024 to 65535.');
-            link.set(on.value === '1', at);
-            return on.value ? `The AI link is on, at port ${at}. What the AI draws shows here as it draws it.` : 'The AI link is off.';
-          }, true)),
-          note('The port has to be the one the server was started with: 5186, unless --live was given another.'),
-        );
-        return;
-      }
+      if (!state) return needsServer();
       const mcp = state.mcp;
       const intro = note('The MCP server lets an AI client on anyone\'s computer, such as Claude, Codex or Gemini, read and draw in their projects. Each person connects with an access key of their own, and the AI can do only what that person can.');
       if (!admin) {
@@ -191,7 +174,7 @@ export function openSettings(store: Store, together: Together, link: LiveLink, s
       );
     },
 
-    connect: () => (state ? connectOnline() : connectHere()),
+    connect: () => (state ? connect() : needsServer()),
   };
 
   /** Commands and texts to copy, one client at a time. */
@@ -213,40 +196,27 @@ export function openSettings(store: Store, together: Together, link: LiveLink, s
   const code = (text: string): HTMLElement => el('div', { class: 'snippet' }, el('pre', { textContent: text }), copyButton(() => text));
 
   /** What to tell the AI: how the tools work and how to go about it. It carries no key. */
-  const prompt = (online: boolean): string => {
-    const here = online && together.project ? `Work on the project "${together.project.name}" (id ${together.project.id}).` : online ? 'Ask me which project to work on, after you have called list_projects.' : 'Ask me which project file to work on.';
-    return `You are connected to OpenBIM Editor, a building modelling program, through the MCP server called "openbim". Use its tools to read and change my building model.
+  const prompt = (): string => `You are connected to OpenBIM Editor, a building modelling program, through the MCP server called "openbim". Use its tools to read and change my building model.
 
-${here}
+${together.project ? `Work on the project "${together.project.name}" (id ${together.project.id}).` : 'Ask me which project to work on, after you have called list_projects.'}
 
 How to work:
-${online ? '1. Call list_projects, then open_project with the project\'s id.' : '1. Call open_project with the project\'s file, or new_project to start one.'}
+1. Call list_projects, then open_project with the project's id. Use create_project to start a new one. Projects are on the server, not in files on this computer: do not look for them there.
 2. Call describe_project before you change anything. It lists the levels, walls, doors, windows, rooms and floors with their ids and positions.
 3. Make the change with the tools: add_level, add_walls, add_door, add_window, add_slab (floor, roof or ceiling), add_room, add_column, add_stair, update_element, delete_elements.
-4. Call describe_project again and check that the result is what I asked for. Use undo if it is not.${online ? '' : '\n5. Call save_project when you are done.'}
+4. Call describe_project again and check that the result is what I asked for. Use undo if it is not.
 
 Good to know:
 - Lengths are in metres. A plan position is [x, y]: x goes right, y goes down the page.
 - Walls that share an end point join. To close a room, pass closed: true to add_walls.
 - A door or window sits in a wall, at a distance (offset) from the wall's start to its own centre. Keep it clear of the corners.
 - list_elements shows every field of one kind of element; update_element can set any of them.
-${online ? '- Every change is saved at once and others may have the project open. If a change is refused because somebody is working on that element, leave it alone and tell me.\n' : ''}- Ask me before you delete anything I did not ask you to delete.
+- Every change is saved on the server at once and others may have the project open. If a change is refused because somebody is working on that element, leave it alone and tell me.
+- Ask me before you delete anything I did not ask you to delete.
 
 Start by telling me what is in the project.`;
-  };
 
-  function steps(commands: HTMLElement, online: boolean): Node[] {
-    const text = prompt(online);
-    return [
-      heading(online ? '2. Connect your AI client' : '1. Connect your AI client'),
-      commands,
-      heading(online ? '3. Tell it how to work' : '2. Tell it how to work'),
-      note('Paste this to the AI at the start of a conversation. It has no key in it.'),
-      code(text),
-    ];
-  }
-
-  async function connectOnline(): Promise<void> {
+  async function connect(): Promise<void> {
     const mcp = state?.mcp;
     if (!mcp?.enabled) {
       page.replaceChildren(
@@ -256,7 +226,7 @@ Start by telling me what is in the project.`;
               await post('admin/mcp', { enabled: true, port: mcp?.port ?? null });
               await refreshStatus();
               if (state) state.mcp = server()?.mcp;
-              await connectOnline();
+              await connect();
               return 'The MCP server is on.';
             }, true))
           : note('Ask an administrator to turn it on in Settings, MCP server.'),
@@ -318,25 +288,23 @@ Start by telling me what is in the project.`;
       }, true)),
       shown,
       list,
-      ...steps(commands, true),
+      heading('2. Connect your AI client'),
+      commands,
+      heading('3. Tell it how to work'),
+      note('Paste this to the AI at the start of a conversation. It has no key in it.'),
+      code(prompt()),
     );
   }
 
-  function connectHere(): void {
-    const program = '/full/path/to/openbim-editor/core/target/release/bim-mcp';
-    const folder = '/full/path/to/your/projects';
-    const args = `${folder} --live ${link.port}`;
-    const commands = el('div', {},
-      note('Build the server once, in the editor\'s folder: cd core && cargo build --release -p bim-mcp. Then connect your client, with your own folders in place of these.'),
-      clients([
-        ['Claude Code', [code(`claude mcp add --scope user openbim -- ${program} ${args}`)]],
-        ['Codex', [code(`codex mcp add openbim -- ${program} ${args}`)]],
-        ['Gemini (Antigravity)', [code(`agy mcp add openbim -- ${program} ${args}`)]],
-        ['Other', [code(JSON.stringify({ mcpServers: { openbim: { command: program, args: args.split(' ') } } }, null, 2))]],
-      ]),
-      note('Turn the AI link on in MCP server to watch the changes here as they are made.'),
+  /** Projects, and so the AI's way to them, are on the server: without one there is nothing to connect to. */
+  function needsServer(): void {
+    page.replaceChildren(
+      note('AI clients work on the projects kept on the server, and this page is not connected to one.'),
+      heading('Start the server'),
+      note('In the editor\'s folder, run:'),
+      code('npm run server'),
+      note('Then open the address it prints. Your projects are saved there, and this tab gives you a command with everything already filled in.'),
     );
-    page.replaceChildren(note('Let an AI client on this computer read and draw in your model. No key is needed: it stays on this computer.'), ...steps(commands, false));
   }
 
   const show = (tab: Tab) => {

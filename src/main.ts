@@ -4498,7 +4498,7 @@ together.subscribe(() => {
 $('share').addEventListener('click', () => together.project && void openShare(together.project.id, status).catch((err) => status((err as Error).message, true)));
 $('collaborate').addEventListener('click', () => openCollaborate(store, together));
 $('people-here').addEventListener('click', () => openCollaborate(store, together));
-$('open-settings').addEventListener('click', () => openSettings(store, together, aiLink, signOut));
+$('open-settings').addEventListener('click', () => openSettings(store, together, signOut));
 void refreshStatus().then(async (state) => {
   if (!state) return showServer();
   // The AI link is for an AI client on this computer without a server; here clients come through the server.
