@@ -163,6 +163,10 @@ export interface Stair {
   shape?: 'landing' | 'l' | 'u' | 'spiral' | 'winder';
   /** Which way an L or U stair turns: 'left', otherwise right. */
   turn?: 'left';
+  /** Which of Revit's stairs it is; cast in place unless given. */
+  kind?: string;
+  /** The type of its railings; a glass panel unless given. */
+  railingType?: string;
   /** Handrails on its flights. */
   railings?: 'left' | 'right' | 'both';
   materialId?: string;
@@ -233,6 +237,8 @@ export interface Railing {
   bx: number;
   by: number;
   height: number;
+  /** Its type; a rectangular guardrail unless given. */
+  kind?: string;
   materialId?: string;
 }
 
@@ -409,6 +415,8 @@ export interface OpeningType {
   /** One leaf or two. */
   leaves: number;
   style: 'swing' | 'sliding' | 'fixed' | 'void';
+  /** The family it is of: how its leaves, panels and glass look. */
+  family?: string;
 }
 
 /** An in-place extrusion (a solid, a void that cuts the slabs it passes, or a conceptual mass): a boundary pushed up from `start` to `end` above its level. */
@@ -737,7 +745,10 @@ export class Store {
     // What someone else has checked out stays as it was. A drag is judged when it is let go.
     if (back && !this.dragging) this.guard(back);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.project));
+      if (this.keepHere) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(this.project));
+        this.onKept?.();
+      }
     } catch {
       // Storage full or unavailable: the project is still in memory and can be saved to a file.
     }
@@ -750,8 +761,11 @@ export class Store {
 
   // ---- history, and the project as a whole --------------------------------
 
-  undo(): void {
-    if (this.editor.undo()) this.changed(() => this.editor.redo());
+  /** Take back the last change made here. False when there was nothing to take back. */
+  undo(): boolean {
+    if (!this.editor.undo()) return false;
+    this.changed(() => this.editor.redo());
+    return true;
   }
   redo(): void {
     if (this.editor.redo()) this.changed(() => this.editor.undo());
@@ -765,12 +779,60 @@ export class Store {
 
   /** Replace the whole project and clear the history. Throws if it is not a project. */
   load(project: Project): void {
+    this.onReplaced?.();
     this.editor.load(JSON.stringify(project));
     this.selection = null;
     this.others = [];
     this.keptFresh = false;
     this.changed(null);
     this.acceptHeld();
+  }
+
+  // ---- working on a project of the server ----------------------------------
+
+  /** Told just before another project takes this one's place. */
+  onReplaced: (() => void) | null = null;
+  /** Why nothing can be changed at the moment; null when it can. */
+  readOnly: string | null = null;
+  /** Told when the project has just been kept in this browser. */
+  onKept: (() => void) | null = null;
+  /** Whether the project is kept in this browser. One of the server's is not: the server keeps it. */
+  keepHere = true;
+
+  /** Whether an element is being dragged: what others do waits until it is let go. */
+  get isDragging(): boolean {
+    return this.dragging;
+  }
+  /** Open the server's copy: what is changed from here on is measured against it. */
+  loadShared(project: unknown): void {
+    this.load(core.parseProject(project));
+    this.editor.share();
+  }
+  unshare(): void {
+    this.editor.unshare();
+  }
+  /** What was changed here and is not at the server yet, as JSON; null when nothing was. */
+  localChanges(): string | null {
+    return this.editor.localChanges() ?? null;
+  }
+  /** Take in a change the server has accepted: `own` when it was made here and so shows already. */
+  accept(patch: unknown, own: boolean): void {
+    if (this.editor.accept(JSON.stringify(patch), own)) this.fromServer();
+  }
+  /** Take in the server's whole copy after a pause in the connection, keeping what was done here since. */
+  catchUp(project: unknown): void {
+    this.editor.catchUp(JSON.stringify(project));
+    this.fromServer();
+  }
+  /** Go back to what the server has, after it refused a change. */
+  giveWay(): void {
+    this.editor.giveWay();
+    this.fromServer();
+  }
+  private fromServer(): void {
+    this.refresh();
+    this.acceptHeld();
+    this.notify();
   }
 
   rename(name: string): void {
@@ -1325,7 +1387,8 @@ export class Store {
     if (!this.heldBy) return out;
     for (const kind of Object.keys(LISTS) as SelectionKind[]) {
       for (const item of this.project[LISTS[kind]] as { id: string }[]) {
-        if (this.heldBy(item.id)) out.set(item.id, JSON.stringify(item));
+        // A room's outline follows its walls by itself, so that alone is nobody's change to the room.
+        if (this.heldBy(item.id)) out.set(item.id, JSON.stringify(kind === 'room' ? { ...item, points: null } : item));
       }
     }
     return out;
@@ -1342,6 +1405,12 @@ export class Store {
    * change just made. Returns true if it was put back.
    */
   private guard(back: () => void): boolean {
+    if (this.readOnly) {
+      back();
+      this.refresh();
+      this.onRefused?.(this.readOnly);
+      return true;
+    }
     if (!this.heldBy || !this.keptFresh) {
       this.acceptHeld();
       return false;

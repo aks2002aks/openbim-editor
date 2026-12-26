@@ -67,7 +67,7 @@ pub fn read_elements(text: &str) -> Result<Vec<import::Element>, String> {
     let router = GeometryRouter::with_units(text, &mut decoder);
     // What each opening is cut into, for those that no door or window fills.
     let mut cut: std::collections::BTreeMap<u32, u32> = Default::default();
-    let mut filled = vec![];
+    let mut filled: std::collections::BTreeMap<u32, u32> = Default::default();
     let mut scanner = EntityScanner::new(text);
     while let Some((_, type_name, start, end)) = scanner.next_entity() {
         if !matches!(type_name, "IFCRELVOIDSELEMENT" | "IFCRELFILLSELEMENT") {
@@ -78,10 +78,11 @@ pub fn read_elements(text: &str) -> Result<Vec<import::Element>, String> {
         if type_name == "IFCRELVOIDSELEMENT" {
             cut.insert(b, a);
         } else {
-            filled.push(a);
+            filled.insert(a, b);
         }
     }
-    cut.retain(|opening, _| !filled.contains(opening));
+    cut.retain(|opening, _| !filled.contains_key(opening));
+    let mut holes: std::collections::BTreeMap<u32, Vec<import::P3>> = Default::default();
     let mut scanner = EntityScanner::new(text);
     let mut out = vec![];
     while let Some((_, type_name, start, end)) = scanner.next_entity() {
@@ -89,7 +90,7 @@ pub fn read_elements(text: &str) -> Result<Vec<import::Element>, String> {
             continue;
         }
         let Ok(element) = decoder.decode_at(start, end) else { continue };
-        if type_name == "IFCOPENINGELEMENT" && !cut.contains_key(&element.id) {
+        if type_name == "IFCOPENINGELEMENT" && !cut.contains_key(&element.id) && !filled.contains_key(&element.id) {
             continue;
         }
         let Ok(parts) = router.process_element_parts(&element, &mut decoder) else { continue };
@@ -102,13 +103,20 @@ pub fn read_elements(text: &str) -> Result<Vec<import::Element>, String> {
                 }
             }
         }
+        if let Some(filler) = filled.get(&element.id).filter(|_| type_name == "IFCOPENINGELEMENT") {
+            holes.insert(*filler, points);
+            continue;
+        }
         if !points.is_empty() {
             // An element's name is its third attribute and its type's name its fifth, in every kind of element.
             let word = |i: usize| element.get_string(i).unwrap_or("").to_string();
             // A space's third attribute is often only its number; what the room is called is its eighth.
             let name = Some(word(7)).filter(|long| type_name == "IFCSPACE" && !long.trim().is_empty()).unwrap_or_else(|| word(2));
-            out.push(import::Element { kind: type_name.to_string(), name, type_name: word(4), points, id: element.id, layers: vec![], cut_into: cut.get(&element.id).copied() });
+            out.push(import::Element { kind: type_name.to_string(), name, type_name: word(4), points, id: element.id, layers: vec![], cut_into: cut.get(&element.id).copied(), hole: vec![] });
         }
+    }
+    for e in &mut out {
+        e.hole = holes.remove(&e.id).unwrap_or_default();
     }
     // What each element is built of, where the file says: its layers, each a material's name and a thickness in metres.
     let scale = router.unit_scale();
@@ -248,8 +256,8 @@ mod tests {
         assert_eq!(shapes.elements, 6);
         let bounds = |k: usize| shapes.positions.iter().skip(k).step_by(3).fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
         let (x, y, z) = (bounds(0), bounds(1), bounds(2));
-        // 6 by 4 metres to the walls' centre lines, so 6.2 by 4.2 over their faces; from under the floor to the wall tops.
-        assert!((x.1 - x.0 - 6.2).abs() < 0.01 && (y.1 - y.0 - 4.2).abs() < 0.01, "{x:?} {y:?}");
+        // 6 by 4 metres to the walls' centre lines, so 6.2 by 4.2 over their faces, and the door's trim 20 mm beyond; from under the floor to the wall tops.
+        assert!((x.1 - x.0 - 6.2).abs() < 0.01 && (y.1 - y.0 - 4.22).abs() < 0.01, "{x:?} {y:?}");
         assert!((z.0 + 0.2).abs() < 0.01 && (z.1 - 3.0).abs() < 0.01, "{z:?}");
         // The door is cut out of its wall, and the wall is mitred with the two it meets: its outer face is
         // 6.2 by 3 and its inner face 5.8 by 3, each less the 0.9 by 2.1 opening.
@@ -259,7 +267,9 @@ mod tests {
             .filter(|t| [t[1], t[4], t[7]].iter().all(|y| (y - 0.1).abs() < 1e-3) || [t[1], t[4], t[7]].iter().all(|y| (y + 0.1).abs() < 1e-3))
             .map(|t| (((t[3] - t[0]) * (t[8] - t[2]) - (t[5] - t[2]) * (t[6] - t[0])) / 2.0).abs())
             .sum();
-        assert!((face - ((6.2 + 5.8) * 3.0 - 2.0 * 0.9 * 2.1)).abs() < 0.01, "{face}");
+        // On both of them lies the back of the door's trim, 75 wide round its sides and head.
+        let trim = 2.0 * (2.0 * 0.075 * 2.175 + 0.9 * 0.075);
+        assert!((face - ((6.2 + 5.8) * 3.0 - 2.0 * 0.9 * 2.1 + trim)).abs() < 0.01, "{face}");
     }
 
     #[test]
@@ -423,7 +433,7 @@ mod tests {
     fn loose_glass_panels_become_one_curtain_wall() {
         // Two storeys-high rows of three panels in one plane, a mullion between them, and one panel far away.
         let panel = |id: u32, x0: f64, x1: f64, y: f64, z0: f64, z1: f64, kind: &str| import::Element {
-            kind: kind.into(), name: String::new(), type_name: String::new(), id, cut_into: None, layers: vec![],
+            kind: kind.into(), name: String::new(), type_name: String::new(), id, cut_into: None, hole: vec![], layers: vec![],
             points: (0..8).map(|i| [if i & 1 == 0 { x0 } else { x1 }, if i & 2 == 0 { y } else { y + 0.02 }, if i & 4 == 0 { z0 } else { z1 }]).collect(),
         };
         let mut parts = vec![];
@@ -488,7 +498,8 @@ mod tests {
         lines.insert(end, format!("#900004=IFCPRESENTATIONSTYLEASSIGNMENT(({style}));"));
         let parts = looks::read_parts(&lines.join("\n")).unwrap();
         let painted: Vec<&str> = parts.iter().filter(|p| p.paint == Some((0xff8000, 90))).map(|p| p.kind.as_str()).collect();
-        assert_eq!(painted, ["IFCWALL"; 4], "{:?}", parts.iter().map(|p| (&p.kind, p.paint)).collect::<Vec<_>>());
+        // The first colour the file gives is that of the door's trim.
+        assert_eq!(painted, ["IFCDOOR"], "{:?}", parts.iter().map(|p| (&p.kind, p.paint)).collect::<Vec<_>>());
         assert!(parts.iter().all(|p| p.paint.is_some()));
         // Four walls, a door and a floor, each with triangles.
         assert_eq!(parts.iter().map(|p| p.id).collect::<std::collections::BTreeSet<_>>().len(), 6);

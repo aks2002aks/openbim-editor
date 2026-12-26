@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-type P3 = [f64; 3];
+pub type P3 = [f64; 3];
 
 /// One element of the file: its IFC type and its triangles' corners, in the plan's axes.
 pub struct Element {
@@ -21,6 +21,8 @@ pub struct Element {
     pub layers: Vec<(String, f64)>,
     /// For a hole cut into something and filled by no door or window: the number of what it is cut into.
     pub cut_into: Option<u32>,
+    /// For a door or window: the corners of the hole it fills. Its own shape has trim and a sill beyond it.
+    pub hole: Vec<P3>,
 }
 
 struct WallFit {
@@ -312,10 +314,16 @@ fn fit_turning_stair(points: &[P3]) -> Option<(Vec<(f64, f64)>, f64, f64)> {
     let (z0, _) = range(points.iter().map(|p| p[2]));
     // Each tread: the level faces at one height, with their middle and their corners.
     let mut treads: BTreeMap<i64, (f64, f64, f64, Vec<(f64, f64)>)> = BTreeMap::new();
+    // Where the file says which way faces look, only those that look up are trodden on: a landing has an underside.
+    let level = |up: bool| points.chunks_exact(3).map(normal).filter(|(n, a)| *a > 1e-9 && n[2].abs() > 1.98 * a && (n[2] > 0.0) == up).map(|f| f.1).sum::<f64>();
+    let (up, down) = (level(true), level(false));
+    let told = up > 0.0 && down > 0.0;
+    // The plan's y runs the other way from the file's, which turns every face over.
+    let faces_up = |n: f64| !told || n < 0.0;
     for t in points.chunks_exact(3) {
         let (n, area) = normal(t);
         let z = (t[0][2] + t[1][2] + t[2][2]) / 3.0;
-        if area < 1e-9 || n[2].abs() < 0.99 * 2.0 * area || z < z0 + 0.02 {
+        if !faces_up(n[2]) || area < 1e-9 || n[2].abs() < 0.99 * 2.0 * area || z < z0 + 0.02 {
             continue;
         }
         let tread = treads.entry((z * 1000.0).round() as i64).or_insert((0.0, 0.0, 0.0, vec![]));
@@ -768,7 +776,8 @@ pub fn build(elements: &[Element], storeys: &[(String, f64)], project_name: &str
     let mut openings: Vec<serde_json::Value> = vec![];
     let (mut doors, mut windows) = (0, 0);
     for e in elements.iter().filter(|e| matches!(e.kind.as_str(), "IFCDOOR" | "IFCWINDOW")) {
-        let (z0, z1) = range(e.points.iter().map(|p| p[2]));
+        let size = if e.hole.is_empty() { &e.points } else { &e.hole };
+        let (z0, z1) = range(size.iter().map(|p| p[2]));
         let mut host: Option<(f64, usize, f64, (f64, f64))> = None;
         for (i, w) in walls.iter().enumerate() {
             if let Some((across, along, d)) = host_at(w, e).filter(|h| host.as_ref().is_none_or(|best| h.0 < best.0)) {
@@ -781,7 +790,9 @@ pub fn build(elements: &[Element], storeys: &[(String, f64)], project_name: &str
         };
         let w = &walls[i];
         let len = (w.b.0 - w.a.0).hypot(w.b.1 - w.a.1);
-        let (u0, u1) = range(e.points.iter().map(|p| p[0] * d.0 + p[1] * d.1));
+        let (u0, u1) = range(size.iter().map(|p| p[0] * d.0 + p[1] * d.1));
+        // Where the hole is; the wall's line is in the same axes.
+        let along = if e.hole.is_empty() || w.bulge.is_some() { along } else { (u0 + u1) / 2.0 - (w.a.0 * d.0 + w.a.1 * d.1) };
         let width = (u1 - u0).min(len - 0.02);
         let sill = (z0 - w.base).max(0.0);
         let height = (z1 - z0).min(w.height - sill);

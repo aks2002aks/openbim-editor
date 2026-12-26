@@ -16,6 +16,29 @@ export class Editor {
         wasm.__wbg_editor_free(ptr, 0);
     }
     /**
+     * A patch the server has accepted: `own` when it was made here.
+     * @param {string} patch
+     * @param {boolean} own
+     * @returns {boolean}
+     */
+    accept(patch, own) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(patch, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_accept(retptr, this.__wbg_ptr, ptr0, len0, own);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            if (r2) {
+                throw takeObject(r1);
+            }
+            return r0 !== 0;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * Fill the box around a boundary with beams. Returns how many were made.
      * @param {string} level
      * @param {Float64Array} boundary
@@ -905,6 +928,25 @@ export class Editor {
         return ret !== 0;
     }
     /**
+     * Take in the server's whole copy, keeping what was done here since.
+     * @param {string} json
+     */
+    catchUp(json) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(json, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.editor_catchUp(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeObject(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * @param {string} selection
      */
     clearEqualSpacing(selection) {
@@ -1240,6 +1282,22 @@ export class Editor {
         wasm.editor_flipWall(this.__wbg_ptr, ptr0, len0);
     }
     /**
+     * Go back to what the server has: a change made here was refused.
+     */
+    giveWay() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            wasm.editor_giveWay(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeObject(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * Grade the ground inside an outline (x, y pairs) to a height above the level. Returns how many toposurfaces changed.
      * @param {string} level
      * @param {Float64Array} xy
@@ -1500,6 +1558,26 @@ export class Editor {
             if (r1) {
                 throw takeObject(r0);
             }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * What was changed here and is not at the server yet, as a patch in JSON. Undefined when nothing was.
+     * @returns {string | undefined}
+     */
+    localChanges() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            wasm.editor_localChanges(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            let v1;
+            if (r0 !== 0) {
+                v1 = getStringFromWasm0(r0, r1).slice();
+                wasm.__wbindgen_export3(r0, r1 * 1, 1);
+            }
+            return v1;
         } finally {
             wasm.__wbindgen_add_to_stack_pointer(16);
         }
@@ -2409,6 +2487,12 @@ export class Editor {
         }
     }
     /**
+     * Take the project as it stands as what the server has.
+     */
+    share() {
+        wasm.editor_share(this.__wbg_ptr);
+    }
+    /**
      * Snap a point, as `[x, y]`. See `Project::snap`.
      * @param {string} level
      * @param {number} x
@@ -2604,6 +2688,12 @@ export class Editor {
         } finally {
             wasm.__wbindgen_add_to_stack_pointer(16);
         }
+    }
+    /**
+     * Stop measuring against the server's copy.
+     */
+    unshare() {
+        wasm.editor_unshare(this.__wbg_ptr);
     }
     /**
      * The id of the wall under a point.

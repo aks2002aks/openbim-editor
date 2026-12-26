@@ -3,7 +3,6 @@
 //! copies of the materials and types, so editing them never changes these.
 
 use crate::model::{AssemblyType, Layer, Material, OpeningType};
-use serde::Serialize;
 
 /// How a material's cut or surface is drawn in plan.
 pub const PATTERNS: &[&str] = &["solid", "none", "diagonal", "crosshatch", "horizontal", "vertical", "dots"];
@@ -101,84 +100,36 @@ pub fn default_types() -> Vec<AssemblyType> {
     ]
 }
 
-/// A family of placeable components: its category and the size a new one starts at.
-#[derive(Debug, Clone, Copy, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Family {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub category: &'static str,
-    pub width: f64,
-    pub depth: f64,
-    pub height: f64,
-    pub material_id: &'static str,
-}
-
-const fn fam(id: &'static str, name: &'static str, category: &'static str, width: f64, depth: f64, height: f64, material_id: &'static str) -> Family {
-    Family { id, name, category, width, depth, height, material_id }
-}
-
-pub const FAMILIES: &[Family] = &[
-    fam("table", "Dining table", "Furniture", 1.6, 0.9, 0.75, "hardwood"),
-    fam("chair", "Chair", "Furniture", 0.45, 0.45, 0.9, "softwood"),
-    fam("desk", "Desk", "Furniture", 1.4, 0.7, 0.75, "plywood"),
-    fam("bed", "Bed, double", "Furniture", 1.5, 2.0, 0.55, "fabric"),
-    fam("sofa", "Sofa, three seat", "Furniture", 2.1, 0.9, 0.8, "fabric"),
-    fam("wardrobe", "Wardrobe", "Casework", 1.2, 0.6, 2.1, "plywood"),
-    fam("counter", "Kitchen counter", "Casework", 2.0, 0.6, 0.9, "marble"),
-    fam("wc", "Water closet", "Plumbing fixtures", 0.4, 0.7, 0.8, "ceramic"),
-    fam("basin", "Wash basin", "Plumbing fixtures", 0.55, 0.45, 0.85, "ceramic"),
-    fam("fridge", "Refrigerator", "Specialty equipment", 0.7, 0.7, 1.8, "steel"),
-    // Services. For what hangs from a ceiling or sits on a wall, the height is where it is mounted.
-    fam("diffuser", "Supply diffuser", "Air terminals", 0.6, 0.6, 2.7, "aluminium"),
-    fam("ahu", "Air handling unit", "Mechanical equipment", 2.0, 1.0, 1.4, "steel"),
-    fam("sprinkler", "Sprinkler head", "Sprinklers", 0.08, 0.08, 2.75, "steel"),
-    fam("light", "Ceiling light", "Lighting fixtures", 0.6, 0.6, 2.7, "aluminium"),
-    fam("panel", "Panelboard", "Electrical equipment", 0.6, 0.15, 1.8, "steel"),
-    fam("socket", "Socket outlet", "Electrical fixtures", 0.09, 0.03, 0.35, "plaster"),
-    fam("switch", "Light switch", "Lighting devices", 0.09, 0.03, 1.2, "plaster"),
-    fam("valve", "Valve", "Pipe accessories", 0.25, 0.12, 2.5, "steel"),
-    fam("pump", "Pump", "Mechanical equipment", 0.6, 0.4, 0.5, "steel"),
-    fam("damper", "Damper", "Duct accessories", 0.4, 0.2, 2.5, "aluminium"),
-    fam("fan", "Extract fan", "Mechanical equipment", 0.5, 0.5, 2.6, "steel"),
-    // Site.
-    fam("site-bench", "Bench", "Site", 1.8, 0.5, 0.45, "hardwood"),
-    fam("lamp", "Lamp post", "Site", 0.15, 0.15, 4.0, "steel"),
-    fam("bollard", "Bollard", "Site", 0.15, 0.15, 0.9, "steel"),
-    fam("bikes", "Cycle stand", "Site", 0.8, 0.05, 0.8, "steel"),
-    fam("tree", "Tree", "Planting", 3.0, 3.0, 5.0, "softwood"),
-    fam("car", "Car", "Site", 1.8, 4.4, 1.5, "steel"),
-    fam("parking", "Parking space", "Parking", 2.5, 5.0, 0.02, "screed"),
-];
-
 fn opening(id: &str, kind: &str, name: &str, width: f64, height: f64, sill: f64, leaves: u8, style: &str) -> OpeningType {
-    OpeningType { id: id.into(), kind: kind.into(), name: name.into(), width, height, sill, leaves, style: style.into() }
+    OpeningType { id: id.into(), kind: kind.into(), name: name.into(), width, height, sill, leaves, style: style.into(), family: None }
 }
 
 /// The door and window types a new project starts with. The first of each
 /// kind is what a new door or window is unless another is chosen.
 pub fn default_opening_types() -> Vec<OpeningType> {
+    let named = |mut t: OpeningType, family: &str| {
+        t.family = Some(family.into());
+        t
+    };
     vec![
-        opening("door-900", "door", "Single flush 900 × 2100", 0.9, 2.1, 0.0, 1, "swing"),
-        opening("door-800", "door", "Single flush 800 × 2100", 0.8, 2.1, 0.0, 1, "swing"),
-        opening("door-750", "door", "Single flush 750 × 2000", 0.75, 2.0, 0.0, 1, "swing"),
-        opening("door-double-1500", "door", "Double flush 1500 × 2100", 1.5, 2.1, 0.0, 2, "swing"),
-        opening("door-double-1800", "door", "Double glass 1800 × 2400", 1.8, 2.4, 0.0, 2, "swing"),
-        opening("door-sliding-1800", "door", "Sliding 1800 × 2100", 1.8, 2.1, 0.0, 2, "sliding"),
+        named(opening("door-900", "door", "Single-Flush 900 × 2100", 0.9, 2.1, 0.0, 1, "swing"), "Single-Flush"),
+        named(opening("door-800", "door", "Single-Flush 800 × 2100", 0.8, 2.1, 0.0, 1, "swing"), "Single-Flush"),
+        named(opening("door-750", "door", "Single-Flush 750 × 2000", 0.75, 2.0, 0.0, 1, "swing"), "Single-Flush"),
+        named(opening("door-double-1500", "door", "Double-Flush 1500 × 2100", 1.5, 2.1, 0.0, 2, "swing"), "Double-Flush"),
+        named(opening("door-double-1800", "door", "Double-Glass 1 1800 × 2400", 1.8, 2.4, 0.0, 2, "swing"), "Double-Glass 1"),
+        named(opening("door-sliding-1800", "door", "Sliding-2 panel 1800 × 2100", 1.8, 2.1, 0.0, 2, "sliding"), "Sliding-2 panel"),
         // An opening with nothing in it.
-        opening("door-opening-1000", "door", "Opening 1000 × 2100", 1.0, 2.1, 0.0, 1, "void"),
-        opening("window-1200", "window", "Fixed 1200 × 1200", 1.2, 1.2, 0.9, 1, "fixed"),
-        opening("window-600", "window", "Fixed 600 × 600", 0.6, 0.6, 1.5, 1, "fixed"),
-        opening("window-casement-1200", "window", "Casement 1200 × 1500", 1.2, 1.5, 0.75, 2, "swing"),
-        opening("window-sliding-1800", "window", "Sliding 1800 × 1200", 1.8, 1.2, 0.9, 2, "sliding"),
-        opening("window-full-1500", "window", "Full height 1500 × 2400", 1.5, 2.4, 0.0, 1, "fixed"),
-        opening("window-opening-1000", "window", "Wall opening 1000 × 1000", 1.0, 1.0, 1.0, 1, "void"),
+        named(opening("door-opening-1000", "door", "Opening - Square 1000 × 2100", 1.0, 2.1, 0.0, 1, "void"), "Opening - Square"),
+        named(opening("window-1200", "window", "Fixed 1200 × 1200", 1.2, 1.2, 0.9, 1, "fixed"), "Fixed"),
+        named(opening("window-600", "window", "Fixed 600 × 600", 0.6, 0.6, 1.5, 1, "fixed"), "Fixed"),
+        named(opening("window-casement-1200", "window", "Casement Double 1200 × 1500", 1.2, 1.5, 0.75, 2, "swing"), "Casement Double"),
+        named(opening("window-sliding-1800", "window", "Gliding 1800 × 1200", 1.8, 1.2, 0.9, 2, "sliding"), "Gliding"),
+        named(opening("window-full-1500", "window", "Fixed 1500 × 2400", 1.5, 2.4, 0.0, 1, "fixed"), "Fixed"),
+        named(opening("window-opening-1000", "window", "Opening 1000 × 1000", 1.0, 1.0, 1.0, 1, "void"), "Opening"),
     ]
 }
 
-pub fn family(id: &str) -> Option<&'static Family> {
-    FAMILIES.iter().find(|f| f.id == id)
-}
+pub use crate::families::{family, FAMILIES};
 
 /// Everything the interface lists from the library, as one JSON document.
 pub fn library_json() -> String {
@@ -189,7 +140,10 @@ pub fn library_json() -> String {
         "wallFunctions": WALL_FUNCTIONS,
         "structuralUsages": STRUCTURAL_USAGES,
         "locationLines": LOCATION_LINES,
-        "families": FAMILIES,
+        "families": &*FAMILIES,
+        "openingFamilies": crate::openings::library(),
+        "stairKinds": crate::solids::STAIR_KINDS,
+        "railingKinds": crate::solids::RAILING_KINDS,
     })
     .to_string()
 }

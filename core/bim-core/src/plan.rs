@@ -31,7 +31,7 @@ pub enum Draw {
     /// `landing` is where a level landing begins and ends along it, if it has one.
     Ramp { id: String, ax: f64, ay: f64, bx: f64, by: f64, width: f64, landing: Vec<f64> },
     Railing { id: String, ax: f64, ay: f64, bx: f64, by: f64 },
-    Component { id: String, x: f64, y: f64, rotation: f64, width: f64, depth: f64, label: String },
+    Component { id: String, x: f64, y: f64, rotation: f64, width: f64, depth: f64, label: String, lines: Vec<Vec<[f64; 2]>> },
     /// A beam, duct or pipe: `role` says which.
     Member { id: String, role: String, ax: f64, ay: f64, bx: f64, by: f64, width: f64 },
     /// Where runs of services meet: `kind` is "elbow", "coupling", "tee" or "cross".
@@ -218,7 +218,7 @@ impl Project {
         for c in self.components.iter().filter(|c| here(&c.level_id)) {
             // The family's short name: "Bed" for "Bed, double".
             let label = self.family_info(&c.family).map_or(String::new(), |f| f.name.split(',').next().unwrap_or("").to_string());
-            out.push(Draw::Component { id: c.id.clone(), x: c.x, y: c.y, rotation: c.rotation, width: c.width, depth: c.depth, label: label.into() });
+            out.push(Draw::Component { id: c.id.clone(), x: c.x, y: c.y, rotation: c.rotation, width: c.width, depth: c.depth, label, lines: self.component_outlines(c) });
         }
         for c in self.columns.iter().filter(|c| here(&c.level_id)) {
             out.push(Draw::Column { id: c.id.clone(), x: c.x, y: c.y, width: c.width, depth: c.depth, rotation: c.rotation });

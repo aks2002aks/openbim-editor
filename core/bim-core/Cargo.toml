@@ -9,4 +9,5 @@ license.workspace = true
 e57 = { version = "0.11", default-features = false }
 laz = { version = "0.14", default-features = false }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# Every number has to come back from JSON exactly as it went, or two copies of a project never agree.
+serde_json = { version = "1", features = ["float_roundtrip"] }

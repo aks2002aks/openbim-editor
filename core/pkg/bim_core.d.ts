@@ -9,6 +9,10 @@ export class Editor {
     free(): void;
     [Symbol.dispose](): void;
     /**
+     * A patch the server has accepted: `own` when it was made here.
+     */
+    accept(patch: string, own: boolean): boolean;
+    /**
      * Fill the box around a boundary with beams. Returns how many were made.
      */
     addBeamSystem(level: string, boundary: Float64Array, spacing: number): number;
@@ -85,6 +89,10 @@ export class Editor {
     buildFromMass(id: string, what: string): number;
     canRedo(): boolean;
     canUndo(): boolean;
+    /**
+     * Take in the server's whole copy, keeping what was done here since.
+     */
+    catchUp(json: string): void;
     clearEqualSpacing(selection: string): void;
     clipboardExport(): string;
     clipboardImport(json: string): number;
@@ -123,6 +131,10 @@ export class Editor {
      */
     extendWall(wall: string, boundary: string): void;
     flipWall(id: string): void;
+    /**
+     * Go back to what the server has: a change made here was refused.
+     */
+    giveWay(): void;
     /**
      * Grade the ground inside an outline (x, y pairs) to a height above the level. Returns how many toposurfaces changed.
      */
@@ -163,6 +175,10 @@ export class Editor {
      * Open a saved project. Clears the history. The error says why a file cannot be opened.
      */
     load(json: string): void;
+    /**
+     * What was changed here and is not at the server yet, as a patch in JSON. Undefined when nothing was.
+     */
+    localChanges(): string | undefined;
     makeSymbol(selection: string, name: string): string;
     /**
      * The material an element shows, as JSON.
@@ -271,6 +287,10 @@ export class Editor {
     setValue(selection: string, parameter: string, json: string): void;
     setWorkset(selection: string, workset?: string | null): void;
     /**
+     * Take the project as it stands as what the server has.
+     */
+    share(): void;
+    /**
      * Snap a point, as `[x, y]`. See `Project::snap`.
      */
     snap(level: string, x: number, y: number, free: boolean, from_x: number | null | undefined, from_y: number | null | undefined, reach: number): Float64Array;
@@ -292,6 +312,10 @@ export class Editor {
     typeUses(id: string): number;
     undo(): boolean;
     ungroup(selection: string): number;
+    /**
+     * Stop measuring against the server's copy.
+     */
+    unshare(): void;
     /**
      * The id of the wall under a point.
      */
@@ -426,6 +450,7 @@ export interface InitOutput {
     readonly buildSchedule: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly componentParts: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly coreVersion: (a: number) => void;
+    readonly editor_accept: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly editor_addBeamSystem: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly editor_addColumn: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_addComponent: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
@@ -463,6 +488,7 @@ export interface InitOutput {
     readonly editor_buildFromMass: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly editor_canRedo: (a: number) => number;
     readonly editor_canUndo: (a: number) => number;
+    readonly editor_catchUp: (a: number, b: number, c: number, d: number) => void;
     readonly editor_clearEqualSpacing: (a: number, b: number, c: number, d: number) => void;
     readonly editor_clipboardExport: (a: number, b: number) => void;
     readonly editor_clipboardImport: (a: number, b: number, c: number, d: number) => void;
@@ -482,6 +508,7 @@ export interface InitOutput {
     readonly editor_extendLine: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_extendWall: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_flipWall: (a: number, b: number, c: number) => void;
+    readonly editor_giveWay: (a: number, b: number) => void;
     readonly editor_gradeGround: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly editor_group: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_handleAt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
@@ -493,6 +520,7 @@ export interface InitOutput {
     readonly editor_json: (a: number, b: number) => void;
     readonly editor_label: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_load: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_localChanges: (a: number, b: number) => void;
     readonly editor_makeSymbol: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_material: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_materialUses: (a: number, b: number, c: number, d: number) => void;
@@ -539,6 +567,7 @@ export interface InitOutput {
     readonly editor_setPinned: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly editor_setValue: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly editor_setWorkset: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly editor_share: (a: number) => void;
     readonly editor_snap: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => void;
     readonly editor_solveConstraints: (a: number) => number;
     readonly editor_splitRun: (a: number, b: number, c: number, d: number) => void;
@@ -549,6 +578,7 @@ export interface InitOutput {
     readonly editor_typeUses: (a: number, b: number, c: number) => number;
     readonly editor_undo: (a: number) => number;
     readonly editor_ungroup: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_unshare: (a: number) => void;
     readonly editor_wallAt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly library: (a: number) => void;
     readonly newProject: (a: number, b: number, c: number) => void;

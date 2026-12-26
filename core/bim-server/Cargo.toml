@@ -1,0 +1,19 @@
+[package]
+name = "bim-server"
+description = "The organisation server: serves the editor, signs people in by email, keeps and shares projects, runs live collaboration and answers AI clients."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+bim-core = { path = "../bim-core" }
+bim-mcp = { path = "../bim-mcp" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+tiny_http = { version = "0.12", default-features = false }
+httpdate = "1"
+base64 = "0.22"
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"

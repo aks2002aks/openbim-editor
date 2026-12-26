@@ -10,6 +10,7 @@
     "build:core": "sh scripts/build-core.sh",
     "test:core": "sh scripts/build-core.sh --offline",
     "share": "sh scripts/share.sh",
+    "server": "sh scripts/server.sh",
     "mcp": "cd core && cargo run --quiet --release -p bim-mcp --"
   },
   "dependencies": {

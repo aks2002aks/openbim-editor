@@ -14,7 +14,7 @@ use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
 /// The protocol versions this server can speak, newest first.
-const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
+pub const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// One client's session: the project in hand and where it is kept.
 pub struct Server {
@@ -27,10 +27,14 @@ pub struct Server {
     version: u64,
     /// Who made the last change: "ai" through a tool, or "editor" through the live link.
     source: &'static str,
+    /// Whether it works on a project of the organisation's server, where there are no files to open or save.
+    hosted: bool,
 }
 
+/// The tools that work on files, which a hosted project does not have.
+pub const FILE_TOOLS: [&str; 4] = ["new_project", "open_project", "save_project", "export_ifc"];
 /// The tools that only look, and so leave the project's version as it is.
-const READ_ONLY: [&str; 4] = ["describe_project", "list_elements", "save_project", "export_ifc"];
+pub const READ_ONLY: [&str; 4] = ["describe_project", "list_elements", "save_project", "export_ifc"];
 
 /// Whether a page may use the live link: only one served from this machine.
 pub fn local_origin(origin: &str) -> bool {
@@ -47,7 +51,25 @@ impl Server {
         // Ids made here must differ from those of every earlier session that worked on the same file.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
         let session = format!("m{:x}", (now ^ u128::from(std::process::id())) & 0xFFFF_FFFF_FFFF);
-        Server { editor: Editor::new(&session), root, file: None, version: 0, source: "ai" }
+        Server { editor: Editor::new(&session), root, file: None, version: 0, source: "ai", hosted: false }
+    }
+
+    /// The same tools on a project that is kept elsewhere: no tool touches a file.
+    pub fn hosted() -> Self {
+        Server { hosted: true, ..Server::new(PathBuf::new()) }
+    }
+
+    /// The project in hand, for the server that keeps it.
+    pub fn editor(&mut self) -> &mut Editor {
+        &mut self.editor
+    }
+
+    /// Run one tool: what it says back, or why it could not.
+    pub fn run(&mut self, name: &str, args: &Map<String, Value>) -> Result<String, String> {
+        if self.hosted && FILE_TOOLS.contains(&name) {
+            return Err(format!("There is no tool called {name}."));
+        }
+        self.call(name, args)
     }
 
     /// Where the project stands, for an editor following along.

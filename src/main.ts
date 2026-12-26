@@ -55,8 +55,14 @@ import { MarkTool, paintMarks, ViewMarks, follow } from './marks';
 import { changeLocks, fetchLocks, heldByOther, Locks } from './share';
 import { currentUnit, feetInches, fromUnit, lengthText, lengthWithUnit, parseFeetInches, parseLength, setUnit, toUnit, Unit, UNIT_NAMES, unitLabel, unitStep } from './units';
 import { beamSystem, modifyTool, PlanView, Tool, topoTool } from './plan';
-import { buildSchedule, coreVersion, planDxf, scheduleCsv, SCHEDULES, toIfc, toIfcDetailed } from './core';
+import { openLibrary } from './family-library';
+import { buildSchedule, coreVersion, library, planDxf, scheduleCsv, SCHEDULES, toIfc, toIfcDetailed } from './core';
 import { startLive } from './live';
+import { isDark, onTheme, setTheme } from './theme';
+import { addProject, badge, openCollaborate, openProjects, openSetup, openShare, openSignIn } from './account';
+import { get, post, refreshStatus, server } from './server';
+import { openSettings } from './settings';
+import { Together } from './together';
 import { View3D, ViewName, VisualStyle } from './view3d';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -346,6 +352,7 @@ $('show-rebar').addEventListener('click', (e) => {
   const count = Object.values(store.project.data ?? {}).filter((d) => d.rebar).length;
   status(view.rebar ? (count ? `Reinforcement shown in ${count} element${count === 1 ? '' : 's'}; their concrete is seen through.` : 'Nothing is reinforced yet: select a column, beam or wall foundation and tick Reinforced in Properties.') : 'Reinforcement hidden.');
 });
+$('load-family').addEventListener('click', () => openLibrary(store, 'component', (tool) => plan.setTool(tool)));
 $('open-families').addEventListener('click', () => openFamilies(store, status, (text, fileName) => {
   // Under its own name, not the project's: the file is for other projects too.
   const link = document.createElement('a');
@@ -354,6 +361,11 @@ $('open-families').addEventListener('click', () => openFamilies(store, status, (
   link.click();
   URL.revokeObjectURL(link.href);
 }));
+
+// ---- the organisation server ----------------------------------------------
+
+/** The project of the server that is open, if one is: see together.ts. */
+const together = new Together(store, plan, $('plan'), status, () => void signedOut());
 
 // ---- worksharing ----------------------------------------------------------
 
@@ -388,7 +400,7 @@ async function refreshLocks(): Promise<Locks> {
   return locks;
 }
 // What someone else holds cannot be changed here: the store puts such a change back and says why.
-store.heldBy = (id) => heldByOther(store.project, locks, readLink().user, id);
+store.heldBy = (id) => (together.project ? together.heldBy(id) : heldByOther(store.project, locks, readLink().user, id));
 store.onRefused = (message) => status(message, true);
 const checkOuts = {
   locks: () => locks,
@@ -471,7 +483,7 @@ const workshare = {
     throw new Error('Others kept synchronising at the same moment. Try again.');
   },
 };
-$('open-share').addEventListener('click', () => openWorksharing(workshare, status, store, checkOuts));
+$('open-share').addEventListener('click', () => together.project ? openCollaborate(store, together) : openWorksharing(workshare, status, store, checkOuts));
 watchLink();
 $('open-script').addEventListener('click', () => openScriptConsole(store, status, renderMyTools));
 /** Saved scripts as buttons of their own on the Manage tab: a click runs one, as one undo step. */
@@ -2096,11 +2108,18 @@ splitter('split-views', (x) => {
 });
 applySizes();
 
-$('undo').addEventListener('click', () => store.undo());
+const undo = (): void => {
+  if (!store.undo() && together.project) status('There is nothing of yours left to undo: others have worked on it since.');
+  render();
+};
+$('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', () => store.redo());
 $('fit').addEventListener('click', () => view3d.fit());
 $('add-level').addEventListener('click', () => store.addLevel());
-plan.onCursor = (x, y) => ($('coords').textContent = `X ${lengthText(x)}  Y ${lengthWithUnit(-y)}`);
+plan.onCursor = (x, y) => {
+  $('coords').textContent = `X ${lengthText(x)}  Y ${lengthWithUnit(-y)}`;
+  together.pointer(x, y);
+};
 
 // ---- project ------------------------------------------------------------
 
@@ -2111,7 +2130,7 @@ nameInput.addEventListener('change', () => {
 });
 
 $('new').addEventListener('click', () => {
-  if (store.project.walls.length && !confirm('Start a new project? The current one will be replaced.')) return;
+  if (!together.project && store.project.walls.length && !confirm('Start a new project? The current one will be replaced.')) return;
   showFiled(null);
   store.load(emptyProject());
 });
@@ -2151,14 +2170,34 @@ function scanFromFile(scan: unknown): Float32Array | null {
   }
 }
 
-$('save').addEventListener('click', async () => {
+/** Save: on the server when there is one, or else to a file. */
+$('save').addEventListener('click', () => {
+  if (!server()?.me) return void saveFile();
+  void (async () => {
+    try {
+      if (together.project) {
+        status('Saving…');
+        await together.flush();
+        return status(`"${store.project.name}" is saved on the server.`);
+      }
+      const made = await toServer(store.project);
+      status(`"${made}" is saved on the server. From now on it is saved as you change it.`);
+    } catch (err) {
+      status((err as Error).message, true);
+    }
+  })();
+});
+$('save-file').addEventListener('click', () => void saveFile());
+
+/** Save the project to a file on this computer. */
+async function saveFile(): Promise<void> {
   // A scan that is on show is kept in the file with the project, thinned; the editor's own state does not hold it.
   const scan = view3d.cloud ? scanForFile(view3d.cloud) : null;
   // So are the shapes of the file it was imported from, for what is still drawn with them.
   const filed = view3d.filedShapes && (await pack(view3d.filedShapes.data));
   download(JSON.stringify({ ...store.project, ...(scan && { scan }), ...(filed && { filed }) }, null, 2), 'bim.json', 'application/json');
   if (scan) status(`Saved, with ${scan.points.toLocaleString()} points of the scan kept in the file.`);
-});
+}
 
 // ---- exchange -----------------------------------------------------------
 
@@ -2385,6 +2424,28 @@ function showFiled(data: FiledData | null, keep = true): void {
   if (keep) void keepFiled(data);
 }
 
+/** The shapes of the server's project that is open: kept in this browser only if the project comes to be. */
+let borrowedShapes = false;
+together.onShapes = async (id) => {
+  const found = await get<unknown>(`projects/${id}/shapes`).catch(() => null);
+  const data = found ? await unpack(found) : null;
+  // Another project may have been opened meanwhile.
+  if (together.project?.id !== id) return;
+  showFiled(data, false);
+  borrowedShapes = true;
+};
+together.onOpened = () => view3d.fit();
+store.onKept = () => {
+  if (!borrowedShapes) return;
+  borrowedShapes = false;
+  void keepFiled(view3d.filedShapes?.data ?? null);
+};
+/** Put the project on screen on the server, with the exact shapes of the file it came from. Returns its name. */
+async function toServer(project: Project): Promise<string> {
+  const shapes = view3d.filedShapes && (await pack(view3d.filedShapes.data));
+  return addProject(project, together, shapes);
+}
+
 /** Read an IFC file as an editable project and open it. Resolves with a line about what was made and what was left out. */
 async function importIfcFile(bytes: Uint8Array, fileName: string): Promise<string> {
   const [result, parts] = [await importIfc(bytes, fileName.replace(/\.ifc$/i, '')), await readParts(bytes)];
@@ -2433,7 +2494,8 @@ $('clear-rvt').addEventListener('click', () => {
 });
 
 const fileInput = $<HTMLInputElement>('file');
-$('open').addEventListener('click', () => fileInput.click());
+$('open').addEventListener('click', () => (server()?.me ? openProjects(store, together, status, emptyProject, toServer) : fileInput.click()));
+$('open-file').addEventListener('click', () => fileInput.click());
 fileInput.addEventListener('change', async () => {
   const file = fileInput.files?.[0];
   fileInput.value = '';
@@ -2534,7 +2596,7 @@ window.addEventListener('keydown', (e) => {
   if (mod && key === 'z') {
     e.preventDefault();
     if (e.shiftKey) store.redo();
-    else store.undo();
+    else undo();
   } else if (mod && key === 'y') {
     e.preventDefault();
     store.redo();
@@ -3147,6 +3209,7 @@ function stairProps(stair: Stair): HTMLElement[] {
         t.by = t.ay + (t.by - t.ay) * k;
       }),
     ),
+    selectField('Type', library.stairKinds, stair.kind ?? 'cast', (v) => edit((t) => (t.kind = v))),
     selectField('Shape', [['', 'Straight'], ['landing', 'Straight with a landing'], ['l', 'L: quarter turn round a landing'], ['winder', 'Winder: quarter turn on three treads'], ['u', 'U: half turn'], ['spiral', 'Spiral: once round a post, the line its radius']], stair.shape ?? '', (v) =>
       edit((t) => {
         if (v) t.shape = v as Stair['shape'];
@@ -3190,6 +3253,7 @@ function stairProps(stair: Stair): HTMLElement[] {
         else delete t.railings;
       }),
     ),
+    ...(stair.railings ? [selectField('Railing type', library.railingKinds, stair.railingType ?? 'glass', (v) => edit((t) => (t.railingType = v)))] : []),
     note(
       stair.shape === 'l' || stair.shape === 'u'
         ? `${count} risers of ${lengthWithUnit(riser)}. The line drawn is the first flight; the landing and the second flight follow from its top. It climbs this level's wall height.`
@@ -3404,6 +3468,7 @@ function tagProps(t: Tag): HTMLElement[] {
 function railingProps(r: Railing): HTMLElement[] {
   const edit = editor('railing', r.id);
   return [
+    selectField('Type', library.railingKinds, r.kind ?? 'guardrail-rect', (v) => edit((x) => (x.kind = v))),
     mmField('Height', r.height, 300, (v) => edit((x) => (x.height = v))),
     mmField('Rise to its end', store.project.data?.[r.id]?.rise ?? 0, -50000, (v) => {
       try {
@@ -3412,7 +3477,7 @@ function railingProps(r: Railing): HTMLElement[] {
         status((err as Error).message, true);
       }
     }),
-    note(`${lengthWithUnit(Math.hypot(r.bx - r.ax, r.by - r.ay))} long, with a top rail, a mid rail and posts no more than a metre apart.`),
+    note(`${lengthWithUnit(Math.hypot(r.bx - r.ax, r.by - r.ay))} long.`),
     deleteButton('Delete railing'),
   ];
 }
@@ -3669,7 +3734,10 @@ function renderProps(): void {
     const inGroup = store.groupOf(store.selection.id);
     if (inGroup) rows.splice(rows.length - 1, 0, note(`In ${inGroup.name}, a group of ${inGroup.members.length}. Alt-click picks one element alone; Ungroup on the Modify tab breaks it up.`));
     const holder = store.heldBy?.(store.selection.id);
-    if (holder) rows.splice(rows.length - 1, 0, note(`Checked out by ${holder}: it cannot be changed in this copy until they give it back.`));
+    if (holder && together.project) {
+      const id = store.selection.id;
+      rows.splice(rows.length - 1, 0, note(`${holder} is working on this, so it cannot be changed here for now.`), linkButton('Ask for it', () => void together.askFor(id).then(() => status(`${holder} has been asked for it.`), (err) => status((err as Error).message, true))));
+    } else if (holder) rows.splice(rows.length - 1, 0, note(`Checked out by ${holder}: it cannot be changed in this copy until they give it back.`));
   }
   // Engineering data: the system it is on, the load it carries, its reinforcement.
   if (store.selection) {
@@ -3996,6 +4064,7 @@ function toolProps(): { title: string; icon: keyof typeof KIND_ICONS; rows: HTML
           else store.windowTypeId = v;
           renderProps();
         }),
+        linkButton('Load family…', () => openLibrary(store, kind, (tool) => plan.setTool(tool))),
         note(`${lengthText(chosen.width)} × ${lengthWithUnit(chosen.height)}${chosen.sill ? `, sill at ${lengthWithUnit(chosen.sill)}` : ''}.`),
       ],
     };
@@ -4010,6 +4079,7 @@ function toolProps(): { title: string; icon: keyof typeof KIND_ICONS; rows: HTML
           store.family = v;
           renderProps();
         }),
+        linkButton('Load family…', () => openLibrary(store, 'component', (tool) => plan.setTool(tool))),
         note(`${lengthText(family.width)} × ${lengthText(family.depth)} × ${lengthWithUnit(family.height)}. Change its size once it is placed.`),
       ],
     };
@@ -4380,7 +4450,7 @@ void keptFiled().then((data) => {
 
 // For debugging from the browser console in development.
 // The AI link: follow the MCP server on this machine while the switch in the status bar is on.
-startLive(
+const aiLink = startLive(
   {
     project: () => store.project,
     load: (raw) => store.load(parseProject(raw)),
@@ -4388,6 +4458,82 @@ startLive(
   },
   $('live-link'),
 );
+
+// Light and dark: the plan and what is drawn over it are painted again in the other colours.
+const showTheme = (): void => {
+  $('theme').title = isDark() ? 'Light mode' : 'Dark mode';
+  $('theme').setAttribute('aria-pressed', String(isDark()));
+  view.changed();
+};
+$('theme').addEventListener('click', () => setTheme(isDark() ? 'light' : 'dark'));
+onTheme(showTheme);
+showTheme();
+
+// The organisation server, when the editor was opened from one: its setup, signing in, and the project the
+// address names. Opened any other way, none of this shows.
+function showServer(): void {
+  const state = server();
+  const teams = state?.mode === 'organisation' && !!state.me;
+  // With a server, Open and Save are about it; the ones for files are in the File menu.
+  $('menu-open-file').hidden = $('menu-save-file').hidden = !state?.me;
+  $('open').title = state?.me ? 'Open a project from the server' : 'Open project';
+  $('save').title = state?.me ? 'Save on the server (it also saves as you work)' : 'Save project';
+  $('share').hidden = $('collaborate').hidden = !(teams && together.project);
+  $('live-link').hidden = !!state;
+  $('collaborate').textContent = together.live ? 'Collaborating' : 'Collaborate';
+  $('collaborate').classList.toggle('on', together.live);
+  $('collaborate').classList.toggle('asked', together.requests.length > 0);
+  const here = $('people-here');
+  // One mark a person, however many windows they have open.
+  const people = [...new Map(together.people.map((p) => [p.email, p])).values()];
+  here.hidden = people.length < 2;
+  here.replaceChildren(...people.slice(0, 5).map((p) => badge(p.name, p.email)), ...(people.length > 5 ? [`+${people.length - 5}`] : []));
+}
+async function enter(message = ''): Promise<void> {
+  const state = server();
+  if (state?.mode === 'organisation' && !state.me?.name) await openSignIn(message);
+  showServer();
+  const wanted = new URLSearchParams(location.search).get('project');
+  if (!wanted) return openProjects(store, together, status, emptyProject, toServer);
+  try {
+    await together.open(wanted);
+    status(`Opened "${store.project.name}". Changes are saved as you make them.`);
+  } catch (err) {
+    status((err as Error).message, true);
+    openProjects(store, together, status, emptyProject, toServer);
+  }
+}
+/** The sign-in has ended: ask again, then come back to the same project. */
+let asking = false;
+async function signedOut(): Promise<void> {
+  if (asking) return;
+  asking = true;
+  const id = together.project?.id;
+  together.leave();
+  if (id) history.replaceState(null, '', `${location.pathname}?project=${id}`);
+  await refreshStatus();
+  await enter('Your sign-in has ended. Sign in again to go on.');
+  asking = false;
+}
+async function signOut(everywhere: boolean): Promise<void> {
+  await post('logout', { everywhere });
+  location.href = location.pathname;
+}
+together.subscribe(() => {
+  showServer();
+  renderProps();
+});
+$('share').addEventListener('click', () => together.project && void openShare(together.project.id, status).catch((err) => status((err as Error).message, true)));
+$('collaborate').addEventListener('click', () => openCollaborate(store, together));
+$('people-here').addEventListener('click', () => openCollaborate(store, together));
+$('open-settings').addEventListener('click', () => openSettings(store, together, signOut));
+void refreshStatus().then(async (state) => {
+  if (!state) return showServer();
+  // The AI link is for an AI client on this computer without a server; here clients come through the server.
+  if (aiLink.on) aiLink.set(false);
+  if (!state.mode) await openSetup();
+  await enter();
+});
 
 if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
   Object.assign(window, { bim: { workshare, checkOuts, store, plan, view3d, view, openRvt, openIfc, importIfcFile, importRvtFile, openCloud, runGraph, readGraph, showPlanView, loadGroupFile, openDxf, openPdf, toIfc, parseProject } });

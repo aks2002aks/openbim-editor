@@ -17,7 +17,7 @@ import { readLink, writeLink } from './share';
 
 type Say = (message: string, isError?: boolean) => void;
 
-const el = <K extends keyof HTMLElementTagNameMap>(
+export const el = <K extends keyof HTMLElementTagNameMap>(
   tag: K,
   props: Partial<HTMLElementTagNameMap[K]> & { class?: string } = {},
   ...children: (Node | string)[]
@@ -33,7 +33,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(
 const hex = (color: number): string => `#${color.toString(16).padStart(6, '0')}`;
 
 /** A modal dialog with a title bar and a Close button, removed from the page when it closes. */
-function dialog(title: string, wide: boolean): { box: HTMLDialogElement; body: HTMLElement; foot: HTMLElement } {
+export function dialog(title: string, wide: boolean): { box: HTMLDialogElement; body: HTMLElement; foot: HTMLElement } {
   const body = el('div', { class: 'dialog-body' });
   const foot = el('div', { class: 'dialog-foot' });
   const close = el('button', { textContent: 'Close' });
@@ -55,9 +55,9 @@ function saveText(text: string, fileName: string, type: string): void {
 const csv = (rows: (string | number)[][]): string => `\uFEFF${rows.map((r) => r.map((v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v))).join(',')).join('\r\n')}`;
 
 /** A labelled field. `input` is any form control. */
-const field = (label: string, input: HTMLElement): HTMLElement => el('label', { class: 'field' }, label, input);
+export const field = (label: string, input: HTMLElement): HTMLElement => el('label', { class: 'field' }, label, input);
 
-function select(options: readonly (string | [string, string])[], value: string, onChange: (value: string) => void): HTMLSelectElement {
+export function select(options: readonly (string | [string, string])[], value: string, onChange: (value: string) => void): HTMLSelectElement {
   const node = el('select');
   for (const option of options) {
     const [v, text] = typeof option === 'string' ? [option, option] : option;

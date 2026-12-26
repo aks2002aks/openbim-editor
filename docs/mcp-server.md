@@ -24,6 +24,8 @@ Every change goes through the same Rust core the editor's interface uses. A wall
 
 Lengths are metres. Plan positions are `[x, y]`, x to the right and y down the page, as the editor draws.
 
+Most people need none of this page. Start the [organisation server](organisation-server.md), which is for one person too, and open Settings, Connect AI in the editor: it gives you one command with everything filled in, and projects stay on the server. What follows is for working on project files in a folder, without that server.
+
 ## Build it
 
 You need a Rust toolchain.

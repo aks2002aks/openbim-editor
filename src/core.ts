@@ -27,6 +27,10 @@ export const library: {
   structuralUsages: string[];
   locationLines: string[];
   families: { id: string; name: string; category: string; width: number; depth: number; height: number; materialId: string }[];
+  /** The door and window families, each as a type to put in a project. */
+  openingFamilies: import('./model').OpeningType[];
+  stairKinds: [string, string][];
+  railingKinds: [string, string][];
 } = JSON.parse(wasm.library());
 
 /**
@@ -112,7 +116,7 @@ export type PlanItem =
   | { t: 'stair'; id: string; ax: number; ay: number; bx: number; by: number; width: number; treads: Point[][] }
   | { t: 'ramp'; id: string; ax: number; ay: number; bx: number; by: number; width: number; landing: number[] }
   | { t: 'railing'; id: string; ax: number; ay: number; bx: number; by: number }
-  | { t: 'component'; id: string; x: number; y: number; rotation: number; width: number; depth: number; label: string }
+  | { t: 'component'; id: string; x: number; y: number; rotation: number; width: number; depth: number; label: string; lines: [number, number][][] }
   | { t: 'column'; id: string; x: number; y: number; width: number; depth: number; rotation: number }
   | { t: 'member'; id: string; role: 'beam' | 'strip' | 'brace' | 'duct' | 'pipe' | 'tray' | 'conduit'; ax: number; ay: number; bx: number; by: number; width: number }
   | { t: 'footing'; id: string; x: number; y: number; width: number; depth: number }
