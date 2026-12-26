@@ -2114,6 +2114,11 @@ const undo = (): void => {
 };
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', () => store.redo());
+// The browser's own menu has nothing for a drawing. It stays where text is typed or selected, to copy and paste.
+document.addEventListener('contextmenu', (e) => {
+  const typing = (e.target as Element | null)?.closest?.('input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]), textarea, [contenteditable=true]');
+  if (!typing && !getSelection()?.toString()) e.preventDefault();
+});
 $('fit').addEventListener('click', () => view3d.fit());
 $('add-level').addEventListener('click', () => store.addLevel());
 plan.onCursor = (x, y) => {

@@ -402,7 +402,12 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 let id = w.guid();
                 let whole = w.add(format!("IFCCURTAINWALL('{id}',$,{},$,$,{wall_placement},$,$,.NOTDEFINED.)", text(&name)));
                 w.aggregate(&whole, &parts);
+                // A viewer picks a panel or a mullion, not the whole: each carries the note.
+                for part in &parts {
+                    w.comments(project, &wall.id, part);
+                }
                 contained.push(whole);
+                w.comments(project, &wall.id, &contained[contained.len() - 1]);
                 continue;
             }
             if let Some(grid) = wall.curtain {
@@ -428,6 +433,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                     "IFCCURTAINWALL('{id}',$,{},$,$,{wall_placement},{shape},$,.NOTDEFINED.)",
                     text(&format!("Wall {}", wall_index + 1))
                 )));
+                w.comments(project, &wall.id, &contained[contained.len() - 1]);
                 continue;
             }
             if let Some(arc) = crate::geometry::wall_arc(wall) {
@@ -451,6 +457,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 let shape = w.shape(&[solid], "SweptSolid");
                 let id = w.guid();
                 contained.push(w.add(format!("IFCWALL('{id}',$,{},$,$,{placement},{shape},$,.NOTDEFINED.)", text(&format!("Wall {}", wall_index + 1)))));
+                w.comments(project, &wall.id, &contained[contained.len() - 1]);
                 continue;
             }
             // Its plan outline: half a thickness past a free end, and cut on the mitre where it meets one other wall.
@@ -693,6 +700,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
             let name = text(&format!("Toposurface {}", i + 1));
             let id = w.guid();
             contained.push(w.add(format!("IFCGEOGRAPHICELEMENT('{id}',$,{name},$,$,{placement},{shape},$,.TERRAIN.)")));
+            w.comments(project, &topo.id, &contained[contained.len() - 1]);
         }
 
         let slabs = project.slabs.iter().filter(|s| s.level_id == level.id && s.points.len() >= 3);
@@ -719,6 +727,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 let roof_shape = w.shape(&[surface], "SurfaceModel");
                 let id = w.guid();
                 contained.push(w.add(format!("IFCROOF('{id}',$,{name},$,$,{roof_placement},{roof_shape},$,{})", if gable { ".GABLE_ROOF." } else { ".HIP_ROOF." })));
+                w.comments(project, &slab.id, &contained[contained.len() - 1]);
                 continue;
             }
             let outline = if slab.kind == "roof" { crate::geometry::offset_polygon(&slab.points, slab.overhang.unwrap_or(0.0).max(0.0)) } else { slab.points.clone() };
@@ -752,6 +761,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 if slab.structural == Some(true) { "'Structural'" } else { "$" },
                 if is_pad { ".BASESLAB." } else if is_floor { ".FLOOR." } else if is_ceiling { ".CEILING." } else { ".ROOF." }
             )));
+            w.comments(project, &slab.id, &contained[contained.len() - 1]);
         }
 
         for (i, column) in project.columns.iter().filter(|c| c.level_id == level.id).enumerate() {
@@ -766,6 +776,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 "IFCCOLUMN('{id}',$,{},$,$,{column_placement},{column_shape},$,.COLUMN.)",
                 text(&format!("Column {}", i + 1))
             )));
+            w.comments(project, &column.id, &contained[contained.len() - 1]);
         }
 
         for (i, stair) in project.stairs.iter().filter(|t| t.level_id == level.id).enumerate() {
@@ -797,6 +808,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                     _ => ".STRAIGHT_RUN_STAIR.",
                 }
             )));
+            w.comments(project, &stair.id, &contained[contained.len() - 1]);
         }
 
         for (i, railing) in project.railings.iter().filter(|r| r.level_id == level.id).enumerate() {
@@ -825,6 +837,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 "IFCRAILING('{id}',$,{},$,$,{railing_placement},{railing_shape},$,.HANDRAIL.)",
                 text(&format!("Railing {}", i + 1))
             )));
+            w.comments(project, &railing.id, &contained[contained.len() - 1]);
         }
 
         for (i, ramp) in project.ramps.iter().filter(|r| r.level_id == level.id).enumerate() {
@@ -852,6 +865,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                     "IFCRAMP('{id}',$,{},$,$,{ramp_placement},{ramp_shape},$,.STRAIGHT_RUN_RAMP.)",
                     text(&if n == 0 { format!("Ramp {}", i + 1) } else { format!("Ramp {}, upper flight", i + 1) })
                 )));
+                w.comments(project, &ramp.id, &contained[contained.len() - 1]);
             }
         }
 
@@ -877,6 +891,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 text(&format!("{} {}", fam.as_ref().map_or("Component", |f| f.name.as_str()), i + 1)),
                 text(fam.as_ref().map_or("", |f| f.category.as_str()))
             )));
+            w.comments(project, &c.id, &contained[contained.len() - 1]);
         }
 
         for m in project.members.iter().filter(|m| m.level_id == level.id) {
@@ -923,6 +938,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
             };
             let id = w.guid();
             contained.push(w.add(format!("{entity}('{id}',$,{name},$,$,{member_placement},{member_shape},$,{kind})")));
+            w.comments(project, &m.id, &contained[contained.len() - 1]);
         }
 
         // Steel connections: each plate as a plate of its own, named with its bolts.
@@ -966,6 +982,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 "IFCFOOTING('{id}',$,{},$,$,{footing_placement},{footing_shape},$,.PAD_FOOTING.)",
                 text(&format!("Footing {}", i + 1))
             )));
+            w.comments(project, &t.id, &contained[contained.len() - 1]);
         }
 
         // Voids are marks in the model, not things to build: only solid extrusions are written.
@@ -1009,6 +1026,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 "IFCBUILDINGELEMENTPROXY('{id}',$,{},$,$,{extrusion_placement},{extrusion_shape},$,.NOTDEFINED.)",
                 text(&format!("Extrusion {}", i + 1))
             )));
+            w.comments(project, &e.id, &contained[contained.len() - 1]);
         }
 
         // Rooms are spaces: parts of the storey, not things contained in it.
@@ -1024,6 +1042,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
             spaces.push(w.add(format!(
                 "IFCSPACE('{id}',$,{name},$,$,{room_placement},{room_shape},{name},.ELEMENT.,.SPACE.,$)"
             )));
+            w.comments(project, &room.id, &spaces[spaces.len() - 1]);
         }
         if !spaces.is_empty() {
             w.aggregate(&storey, &spaces);
@@ -1331,6 +1350,35 @@ mod tests {
         assert!(holes.len() >= 2, "{holes:?}");
         // The round one is drawn round it, not as a rectangle.
         assert!(ifc.lines().any(|l| l.contains("=IFCPOLYLINE(") && l.matches('#').count() > 16), "a many-sided outline");
+        let count = ifc.lines().filter(|l| l.starts_with('#')).count();
+        assert!(ifc.lines().filter(|l| l.starts_with('#')).all(|l| refs(l).iter().all(|r| *r >= 1 && *r <= count)));
+    }
+
+    #[test]
+    fn a_comment_on_any_kind_of_element_goes_with_it() {
+        let mut p = crate::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "walls":[{"id":"w","levelId":"l","ax":0,"ay":0,"bx":4,"by":0,"thickness":0.2,"height":3},
+            {"id":"arc","levelId":"l","ax":0,"ay":3,"bx":4,"by":3,"thickness":0.2,"height":3,"bulge":0.6},
+            {"id":"glass","levelId":"l","ax":0,"ay":6,"bx":4,"by":6,"thickness":0.1,"height":3,"curtain":{"u":1,"v":1,"mullion":0.05}}],
+            "openings":[{"id":"win","wallId":"w","kind":"window","offset":2,"width":1,"height":1,"sill":1}],
+            "slabs":[{"id":"floor","levelId":"l","kind":"floor","thickness":0.2,"points":[{"x":0,"y":0},{"x":4,"y":0},{"x":4,"y":4},{"x":0,"y":4}]},
+            {"id":"roof","levelId":"l","kind":"roof","thickness":0.2,"pitch":30,"points":[{"x":0,"y":0},{"x":4,"y":0},{"x":4,"y":4},{"x":0,"y":4}]}],
+            "columns":[{"id":"col","levelId":"l","x":1,"y":1,"width":0.3,"depth":0.3,"height":3}],
+            "stairs":[{"id":"stair","levelId":"l","ax":0,"ay":1,"bx":4,"by":1,"width":1}],
+            "railings":[{"id":"rail","levelId":"l","ax":0,"ay":2,"bx":4,"by":2,"height":1}],
+            "components":[{"id":"chair","levelId":"l","family":"table","x":2,"y":2,"rotation":0,"width":1.6,"depth":0.9,"height":0.75}],
+            "rooms":[{"id":"room","levelId":"l","name":"Hall","points":[{"x":0,"y":0},{"x":4,"y":0},{"x":4,"y":4},{"x":0,"y":4}]}]}"#,
+        )
+        .unwrap();
+        let ids = ["w", "arc", "glass", "win", "floor", "roof", "col", "stair", "rail", "chair", "room"];
+        for id in ids {
+            p.data.entry(id.into()).or_default().insert("comments".into(), format!("note on {id}").into());
+        }
+        let ifc = to_ifc(&p, "2026-01-01T00:00:00", 1);
+        for id in ids {
+            assert_eq!(ifc.matches(&format!("IFCTEXT('note on {id}')")).count(), 1, "{id}");
+        }
         let count = ifc.lines().filter(|l| l.starts_with('#')).count();
         assert!(ifc.lines().filter(|l| l.starts_with('#')).all(|l| refs(l).iter().all(|r| *r >= 1 && *r <= count)));
     }
