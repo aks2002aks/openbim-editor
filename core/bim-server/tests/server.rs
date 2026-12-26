@@ -201,6 +201,18 @@ fn an_organisation_from_setup_to_working_together() {
     let (status, why) = change(&asha, &hello_a, raise(&b, 5.0));
     assert!(status == 409 && why["error"].as_str().unwrap().contains("Ben"), "{why}");
 
+    // Ben's key is his to see and Asha's, as administrator, to see and remove; hers is not his to touch.
+    let bens = ben.ok("POST", "keys", json!({ "name": "Codex", "write": true }));
+    let hers = asha.ok("POST", "keys", json!({ "name": "Old" }))["id"].as_str().unwrap().to_string();
+    assert_eq!(ben.ok("GET", "keys", Value::Null).as_array().unwrap().len(), 1);
+    assert_eq!((ben.call("GET", "admin/keys", Value::Null).0, ben.call("DELETE", &format!("keys/{hers}"), Value::Null).0), (403, 404));
+    let all = asha.ok("GET", "admin/keys", Value::Null);
+    assert!(all.as_array().unwrap().len() == 2 && all.to_string().contains("ben@ssg.com") && !all.to_string().contains(bens["key"].as_str().unwrap().rsplit('_').next().unwrap()));
+    for id in [bens["id"].as_str().unwrap(), &hers] {
+        asha.ok("DELETE", &format!("keys/{id}"), Value::Null);
+    }
+    assert!(ben.ok("GET", "keys", Value::Null).as_array().unwrap().is_empty());
+
     // Asha's AI client: MCP is off at first, and a key is needed.
     let key = asha.ok("POST", "keys", json!({ "name": "Claude", "days": 30, "write": true }))["key"].as_str().unwrap().to_string();
     let cli = Browser::new(port);

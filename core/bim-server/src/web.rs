@@ -240,7 +240,7 @@ impl Web {
             (Method::Get, ["projects", id]) => app.details(me, id),
             (Method::Delete, ["projects", id]) => app.delete(me, id),
             (Method::Post, ["projects", id, "share"]) => app.share(me, id, ask),
-            (Method::Get, ["keys"]) => Ok(json!(app.keys(me))),
+            (Method::Get, ["keys"]) => Ok(json!(app.keys(me, false))),
             (Method::Post, ["keys"]) => app.make_key(me, ask),
             (Method::Delete, ["keys", id]) => app.remove_key(me, id),
             (Method::Post, ["live", id, what]) => {
@@ -283,6 +283,7 @@ impl Web {
                 }
             }
             (_, ["admin", ..]) if !app.read(|d| d.is_admin(me)) => no(403, "Only an administrator can do that."),
+            (Method::Get, ["admin", "keys"]) => Ok(json!(app.keys(me, true))),
             (Method::Get, ["admin"]) => Ok(app.admin()),
             (Method::Post, ["admin", "organisation"]) => app.change_organisation(me, ask),
             (Method::Post, ["admin", "mailbox"]) => app.change_mailbox(me, ask),

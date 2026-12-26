@@ -64,7 +64,7 @@ If the connection drops, you can go on. What you did is sent when it is back, an
 
 An administrator turns the MCP server on in **Settings, MCP server**. It is then at `/mcp` of the same address, or on a port of its own if one is given.
 
-Each person connects their own Claude, Codex, Gemini or other MCP client in **Settings, Connect AI**, in three steps: make an access key, run one command, and paste one text that tells the AI how to work. The key stands for the person: the AI can open what they can open and no more. A key can be limited to reading, to one project and in time, and can be removed at any moment. Only its fingerprint is kept on the server.
+Each person connects their own Claude, Codex, Gemini or other MCP client in **Settings, Connect AI**, in three steps: make an access key, run one command, and paste one text that tells the AI how to work. The key stands for the person: the AI can open what they can open and no more. A key can be limited to reading, to one project and in time, and can be deleted at any moment in **Settings, Access keys**, which lists every key a person has made, and for an administrator everybody's. Only its fingerprint is kept on the server.
 
 The AI keeps to the same rules as people. It cannot change an element somebody else is working on, and everyone with the project open sees what it draws as it draws it.
 

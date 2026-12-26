@@ -17,6 +17,8 @@ interface Admin {
 }
 interface KeyRow {
   id: string;
+  email: string;
+  person: string;
   name: string;
   made: number;
   until: number | null;
@@ -26,7 +28,7 @@ interface KeyRow {
   project: string | null;
 }
 
-export type Tab = 'general' | 'account' | 'organisation' | 'people' | 'mcp' | 'connect';
+export type Tab = 'general' | 'account' | 'organisation' | 'people' | 'mcp' | 'connect' | 'keys';
 
 export function openSettings(store: Store, together: Together, signOut: (everywhere: boolean) => Promise<void>, start: Tab = 'general'): void {
   const { box, body, foot } = dialog('Settings', true);
@@ -40,6 +42,7 @@ export function openSettings(store: Store, together: Together, signOut: (everywh
     ...(admin && state?.mode === 'organisation' ? ([['people', 'People']] as [Tab, string][]) : []),
     ['mcp', 'MCP server'],
     ['connect', 'Connect AI'],
+    ...(state?.me ? ([['keys', 'Access keys']] as [Tab, string][]) : []),
   ];
   const nav = el('div', { class: 'settings-tabs' });
   nav.setAttribute('role', 'tablist');
@@ -175,6 +178,38 @@ export function openSettings(store: Store, together: Together, signOut: (everywh
     },
 
     connect: () => (state ? connect() : needsServer()),
+
+    keys: async () => {
+      const everyone = admin && state?.mode === 'organisation';
+      const rows = await get<KeyRow[]>(everyone ? 'admin/keys' : 'keys');
+      const intro = note(`${everyone ? 'Every access key in the organisation.' : 'Every access key you have made.'} An AI client uses its key to open projects. Delete one that is not needed any more, or that somebody else may have seen: it stops working at once.`);
+      const make = el('button', { type: 'button', textContent: 'Make a new key' });
+      make.addEventListener('click', () => show('connect'));
+      const bar = el('div', { class: 'row end' }, make);
+      if (!rows.length) return page.replaceChildren(intro, note('There are no keys.'), bar);
+      const day = (s: number) => new Date(s * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+      const table = el('table', {});
+      table.createTHead().append(el('tr', {}, ...['Key', ...(everyone ? ['Person'] : []), 'Last used', 'Works until', ''].map((textContent) => el('th', { textContent }))));
+      const tbody = table.createTBody();
+      for (const k of rows.sort((a, b) => b.made - a.made)) {
+        const over = !!k.until && k.until * 1000 < Date.now();
+        tbody.append(
+          el('tr', {},
+            el('td', {}, el('strong', { textContent: k.name }), el('br'), el('small', { textContent: `obe_${k.id.slice(0, 6)}… · ${k.write ? 'read and change' : 'only read'} · ${k.project ? (k.projectName ?? 'one project') : 'all projects'} · made ${day(k.made)}` })),
+            ...(everyone ? [el('td', { textContent: k.person, title: k.email })] : []),
+            el('td', { textContent: ago(k.used) }),
+            el('td', { textContent: !k.until ? 'you delete it' : over ? `ran out ${day(k.until)}` : day(k.until) }),
+            el('td', {}, run('Delete', async () => {
+              if (!window.confirm(`Delete the key "${k.name}"? The AI client that uses it can no longer connect.`)) return;
+              await remove(`keys/${k.id}`);
+              await pages.keys();
+              return `The key "${k.name}" is deleted and no longer works.`;
+            })),
+          ),
+        );
+      }
+      page.replaceChildren(intro, el('div', { class: 'table' }, table), bar);
+    },
   };
 
   /** Commands and texts to copy, one client at a time. */
@@ -233,7 +268,7 @@ Start by telling me what is in the project.`;
       );
       return;
     }
-    const [keys, projects] = await Promise.all([get<KeyRow[]>('keys'), get<ProjectRow[]>('projects')]);
+    const projects = await get<ProjectRow[]>('projects');
     let fresh = '';
     const commands = el('div', {});
     const showCommands = () => {
@@ -255,22 +290,7 @@ Start by telling me what is in the project.`;
     const only = select([['', 'all projects I can open'], ...projects.map((p) => [p.id, `only ${p.name}`] as [string, string])], '', () => undefined);
     const days = select([['30', '30 days'], ['90', '90 days'], ['365', 'a year'], ['', 'until I remove it']], '90', () => undefined);
     const shown = el('div', {});
-    const list = el('div', { class: 'people' });
-    const showKeys = (rows: KeyRow[]) =>
-      list.replaceChildren(
-        ...rows.map((k) =>
-          el('div', { class: 'row' },
-            el('span', { class: 'grow' }, k.name, el('small', { textContent: ` · ${k.write ? 'read and change' : 'only read'} · ${k.project ? (k.projectName ?? 'one project') : 'all projects'} · used ${ago(k.used)}${k.until ? ` · ${k.until * 1000 < Date.now() ? 'ran out' : 'until'} ${new Date(k.until * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}` })),
-            run('Remove', async () => {
-              await remove(`keys/${k.id}`);
-              showKeys(await get<KeyRow[]>('keys'));
-              return `"${k.name}" no longer works.`;
-            }),
-          ),
-        ),
-      );
     showCommands();
-    showKeys(keys);
     page.replaceChildren(
       note('Let the AI client on your computer work on your projects here, in three steps.'),
       heading('1. Make an access key'),
@@ -283,11 +303,9 @@ Start by telling me what is in the project.`;
         fresh = made.key;
         shown.replaceChildren(note('This is the only time the key is shown. Treat it like a password: do not paste it into a chat, an email or a project.'), code(fresh));
         showCommands();
-        showKeys(await get<KeyRow[]>('keys'));
-        return 'Key made. Go on with step 2.';
+        return 'Key made. Go on with step 2. Access keys lists all your keys.';
       }, true)),
       shown,
-      list,
       heading('2. Connect your AI client'),
       commands,
       heading('3. Tell it how to work'),

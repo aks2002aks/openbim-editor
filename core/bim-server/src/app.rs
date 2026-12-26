@@ -640,8 +640,9 @@ impl App {
 
     // ---- access keys -----------------------------------------------------
 
-    pub fn keys(&self, me: &str) -> Vec<Value> {
-        self.read(|d| d.keys.iter().filter(|(_, k)| k.email == me).map(|(id, k)| json!({ "id": id, "name": k.name, "made": k.made, "until": k.until, "used": k.used, "write": k.write, "project": k.project, "projectName": k.project.as_ref().and_then(|p| d.projects.get(p)).map(|p| p.name.clone()) })).collect())
+    /// Somebody's own keys, or with `everyone`, which is for administrators, all there are. Never a secret.
+    pub fn keys(&self, me: &str, everyone: bool) -> Vec<Value> {
+        self.read(|d| d.keys.iter().filter(|(_, k)| everyone || k.email == me).map(|(id, k)| json!({ "id": id, "email": k.email, "person": d.name_of(&k.email), "name": k.name, "made": k.made, "until": k.until, "used": k.used, "write": k.write, "project": k.project, "projectName": k.project.as_ref().and_then(|p| d.projects.get(p)).map(|p| p.name.clone()) })).collect())
     }
 
     /// Make an access key. This is the only time its secret is shown.
@@ -666,7 +667,9 @@ impl App {
 
     pub fn remove_key(&self, me: &str, id: &str) -> Answer {
         self.write(|d| {
-            if !d.keys.get(id).is_some_and(|k| k.email == me) {
+            // One's own; an administrator can remove anybody's.
+            let admin = d.is_admin(me);
+            if !d.keys.get(id).is_some_and(|k| k.email == me || admin) {
                 return no(404, "There is no such key.");
             }
             d.keys.remove(id);
