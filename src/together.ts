@@ -33,6 +33,7 @@ type Event_ =
   | { t: 'pointer'; conn: string; level: string; x: number; y: number }
   | { t: 'ask'; id: string; email: string; name: string }
   | { t: 'answer'; id: string; name: string; yes: boolean }
+  | { t: 'shapes' }
   | { t: 'gone' };
 
 export class Together {
@@ -47,6 +48,12 @@ export class Together {
   connected = false;
   /** Elements others have asked for. */
   requests: Request[] = [];
+
+  /** Fetch and show the exact shapes kept with a project: those of the file it was imported from. */
+  onShapes: (id: string) => Promise<void> = async () => {};
+
+  /** Called when a project has just been opened, shapes and all. */
+  onOpened: () => void = () => {};
 
   private source: EventSource | null = null;
   private waiting: Event_[] = [];
@@ -130,6 +137,8 @@ export class Together {
     this.role = details.role;
     history.replaceState(null, '', `${location.pathname}?project=${id}`);
     await new Promise<void>((done) => this.follow(done));
+    await this.onShapes(id);
+    this.onOpened();
     this.plan.fit();
   }
 
@@ -264,6 +273,9 @@ export class Together {
         break;
       case 'answer':
         this.say(event.yes ? `${event.name} let you have ${this.label(event.id)}.` : `${event.name} still needs ${this.label(event.id)}.`, !event.yes);
+        break;
+      case 'shapes':
+        void this.onShapes(this.project.id);
         break;
       case 'gone':
         this.leave('This project is no longer shared with you. What is on screen is a copy in this browser.');

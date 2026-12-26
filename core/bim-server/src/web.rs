@@ -150,6 +150,13 @@ impl Web {
         if let (Method::Get, ["live", id], Some(me)) = (request.method(), parts.as_slice(), &me) {
             return self.follow(request, me, id);
         }
+        // Several megabytes, sent as they are kept.
+        if let (Method::Get, ["projects", id, "shapes"], Some(me)) = (request.method(), parts.as_slice(), &me) {
+            return match self.app.shapes(me, id) {
+                Ok(found) => send(request, 200, "application/json", found.unwrap_or_else(|| "null".into()).into_bytes(), &[("Cache-Control", "no-store".into())]),
+                Err(f) => self.fail(request, f),
+            };
+        }
         let ask = if matches!(request.method(), Method::Post) {
             // A form on another site cannot send this kind of content.
             if !value(&request, "Content-Type").is_some_and(|t| t.starts_with("application/json")) {
@@ -239,6 +246,7 @@ impl Web {
             (Method::Post, ["projects"]) => app.create(me, &ask.get("project").unwrap_or(&Value::Null).to_string()),
             (Method::Get, ["projects", id]) => app.details(me, id),
             (Method::Delete, ["projects", id]) => app.delete(me, id),
+            (Method::Post, ["projects", id, "shapes"]) => app.keep_shapes(me, id, ask),
             (Method::Post, ["projects", id, "share"]) => app.share(me, id, ask),
             (Method::Get, ["keys"]) => Ok(json!(app.keys(me, false))),
             (Method::Post, ["keys"]) => app.make_key(me, ask),

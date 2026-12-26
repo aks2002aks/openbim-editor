@@ -55,11 +55,12 @@ import { MarkTool, paintMarks, ViewMarks, follow } from './marks';
 import { changeLocks, fetchLocks, heldByOther, Locks } from './share';
 import { currentUnit, feetInches, fromUnit, lengthText, lengthWithUnit, parseFeetInches, parseLength, setUnit, toUnit, Unit, UNIT_NAMES, unitLabel, unitStep } from './units';
 import { beamSystem, modifyTool, PlanView, Tool, topoTool } from './plan';
-import { buildSchedule, coreVersion, planDxf, scheduleCsv, SCHEDULES, toIfc, toIfcDetailed } from './core';
+import { openLibrary } from './family-library';
+import { buildSchedule, coreVersion, library, planDxf, scheduleCsv, SCHEDULES, toIfc, toIfcDetailed } from './core';
 import { startLive } from './live';
 import { isDark, onTheme, setTheme } from './theme';
 import { addProject, badge, openCollaborate, openProjects, openSetup, openShare, openSignIn } from './account';
-import { post, refreshStatus, server } from './server';
+import { get, post, refreshStatus, server } from './server';
 import { openSettings } from './settings';
 import { Together } from './together';
 import { View3D, ViewName, VisualStyle } from './view3d';
@@ -351,6 +352,7 @@ $('show-rebar').addEventListener('click', (e) => {
   const count = Object.values(store.project.data ?? {}).filter((d) => d.rebar).length;
   status(view.rebar ? (count ? `Reinforcement shown in ${count} element${count === 1 ? '' : 's'}; their concrete is seen through.` : 'Nothing is reinforced yet: select a column, beam or wall foundation and tick Reinforced in Properties.') : 'Reinforcement hidden.');
 });
+$('load-family').addEventListener('click', () => openLibrary(store, 'component', (tool) => plan.setTool(tool)));
 $('open-families').addEventListener('click', () => openFamilies(store, status, (text, fileName) => {
   // Under its own name, not the project's: the file is for other projects too.
   const link = document.createElement('a');
@@ -2178,7 +2180,7 @@ $('save').addEventListener('click', () => {
         await together.flush();
         return status(`"${store.project.name}" is saved on the server.`);
       }
-      const made = await addProject(store.project, together);
+      const made = await toServer(store.project);
       status(`"${made}" is saved on the server. From now on it is saved as you change it.`);
     } catch (err) {
       status((err as Error).message, true);
@@ -2422,6 +2424,28 @@ function showFiled(data: FiledData | null, keep = true): void {
   if (keep) void keepFiled(data);
 }
 
+/** The shapes of the server's project that is open: kept in this browser only if the project comes to be. */
+let borrowedShapes = false;
+together.onShapes = async (id) => {
+  const found = await get<unknown>(`projects/${id}/shapes`).catch(() => null);
+  const data = found ? await unpack(found) : null;
+  // Another project may have been opened meanwhile.
+  if (together.project?.id !== id) return;
+  showFiled(data, false);
+  borrowedShapes = true;
+};
+together.onOpened = () => view3d.fit();
+store.onKept = () => {
+  if (!borrowedShapes) return;
+  borrowedShapes = false;
+  void keepFiled(view3d.filedShapes?.data ?? null);
+};
+/** Put the project on screen on the server, with the exact shapes of the file it came from. Returns its name. */
+async function toServer(project: Project): Promise<string> {
+  const shapes = view3d.filedShapes && (await pack(view3d.filedShapes.data));
+  return addProject(project, together, shapes);
+}
+
 /** Read an IFC file as an editable project and open it. Resolves with a line about what was made and what was left out. */
 async function importIfcFile(bytes: Uint8Array, fileName: string): Promise<string> {
   const [result, parts] = [await importIfc(bytes, fileName.replace(/\.ifc$/i, '')), await readParts(bytes)];
@@ -2470,7 +2494,7 @@ $('clear-rvt').addEventListener('click', () => {
 });
 
 const fileInput = $<HTMLInputElement>('file');
-$('open').addEventListener('click', () => (server()?.me ? openProjects(store, together, status, emptyProject) : fileInput.click()));
+$('open').addEventListener('click', () => (server()?.me ? openProjects(store, together, status, emptyProject, toServer) : fileInput.click()));
 $('open-file').addEventListener('click', () => fileInput.click());
 fileInput.addEventListener('change', async () => {
   const file = fileInput.files?.[0];
@@ -3185,6 +3209,7 @@ function stairProps(stair: Stair): HTMLElement[] {
         t.by = t.ay + (t.by - t.ay) * k;
       }),
     ),
+    selectField('Type', library.stairKinds, stair.kind ?? 'cast', (v) => edit((t) => (t.kind = v))),
     selectField('Shape', [['', 'Straight'], ['landing', 'Straight with a landing'], ['l', 'L: quarter turn round a landing'], ['winder', 'Winder: quarter turn on three treads'], ['u', 'U: half turn'], ['spiral', 'Spiral: once round a post, the line its radius']], stair.shape ?? '', (v) =>
       edit((t) => {
         if (v) t.shape = v as Stair['shape'];
@@ -3228,6 +3253,7 @@ function stairProps(stair: Stair): HTMLElement[] {
         else delete t.railings;
       }),
     ),
+    ...(stair.railings ? [selectField('Railing type', library.railingKinds, stair.railingType ?? 'glass', (v) => edit((t) => (t.railingType = v)))] : []),
     note(
       stair.shape === 'l' || stair.shape === 'u'
         ? `${count} risers of ${lengthWithUnit(riser)}. The line drawn is the first flight; the landing and the second flight follow from its top. It climbs this level's wall height.`
@@ -3442,6 +3468,7 @@ function tagProps(t: Tag): HTMLElement[] {
 function railingProps(r: Railing): HTMLElement[] {
   const edit = editor('railing', r.id);
   return [
+    selectField('Type', library.railingKinds, r.kind ?? 'guardrail-rect', (v) => edit((x) => (x.kind = v))),
     mmField('Height', r.height, 300, (v) => edit((x) => (x.height = v))),
     mmField('Rise to its end', store.project.data?.[r.id]?.rise ?? 0, -50000, (v) => {
       try {
@@ -3450,7 +3477,7 @@ function railingProps(r: Railing): HTMLElement[] {
         status((err as Error).message, true);
       }
     }),
-    note(`${lengthWithUnit(Math.hypot(r.bx - r.ax, r.by - r.ay))} long, with a top rail, a mid rail and posts no more than a metre apart.`),
+    note(`${lengthWithUnit(Math.hypot(r.bx - r.ax, r.by - r.ay))} long.`),
     deleteButton('Delete railing'),
   ];
 }
@@ -4037,6 +4064,7 @@ function toolProps(): { title: string; icon: keyof typeof KIND_ICONS; rows: HTML
           else store.windowTypeId = v;
           renderProps();
         }),
+        linkButton('Load family…', () => openLibrary(store, kind, (tool) => plan.setTool(tool))),
         note(`${lengthText(chosen.width)} × ${lengthWithUnit(chosen.height)}${chosen.sill ? `, sill at ${lengthWithUnit(chosen.sill)}` : ''}.`),
       ],
     };
@@ -4051,6 +4079,7 @@ function toolProps(): { title: string; icon: keyof typeof KIND_ICONS; rows: HTML
           store.family = v;
           renderProps();
         }),
+        linkButton('Load family…', () => openLibrary(store, 'component', (tool) => plan.setTool(tool))),
         note(`${lengthText(family.width)} × ${lengthText(family.depth)} × ${lengthWithUnit(family.height)}. Change its size once it is placed.`),
       ],
     };
@@ -4465,14 +4494,13 @@ async function enter(message = ''): Promise<void> {
   if (state?.mode === 'organisation' && !state.me?.name) await openSignIn(message);
   showServer();
   const wanted = new URLSearchParams(location.search).get('project');
-  if (!wanted) return openProjects(store, together, status, emptyProject);
+  if (!wanted) return openProjects(store, together, status, emptyProject, toServer);
   try {
-    showFiled(null);
     await together.open(wanted);
     status(`Opened "${store.project.name}". Changes are saved as you make them.`);
   } catch (err) {
     status((err as Error).message, true);
-    openProjects(store, together, status, emptyProject);
+    openProjects(store, together, status, emptyProject, toServer);
   }
 }
 /** The sign-in has ended: ask again, then come back to the same project. */

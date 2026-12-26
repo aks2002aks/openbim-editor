@@ -5,8 +5,9 @@
 //! line of facts beside it saying whose it is and how to shade it. Triangles
 //! wind counter-clockwise seen from outside.
 
-use crate::geometry::{in_polygon, offset_polygon, roof_faces, roof_height, stair_shape, wall_arc, wall_centre};
+use crate::geometry::{in_polygon, offset_polygon, roof_faces, roof_height, wall_arc, wall_centre};
 use crate::model::{Kind, Point, Project, Sel, Wall};
+use crate::solids::{Form, Look, Solid};
 use serde::Serialize;
 
 /// One element's triangles, and what the view needs to draw and pick them.
@@ -287,6 +288,145 @@ impl Builder<'_> {
         }
     }
 
+    /// One piece in a frame.
+    fn form(&mut self, f: &Frame, form: &Form) {
+        match form {
+            Form::Box([x0, x1, y0, y1, z0, z1]) => self.boxed(f, *x0, *x1, *y0, *y1, *z0, *z1),
+            Form::Side(side, z0, z1) => {
+                let points: Vec<Point> = side.iter().map(|p| Point::new(p.0, p.1)).collect();
+                let at = |p: Point, z: f64| f.world(p.x, p.y, z);
+                for [a, b, c] in triangulate(&points) {
+                    let (a, b, c) = (points[a], points[b], points[c]);
+                    self.tri(at(a, *z1), at(b, *z1), at(c, *z1));
+                    self.tri(at(a, *z0), at(c, *z0), at(b, *z0));
+                }
+                let n = points.len();
+                let forward = signed_area(&points) > 0.0;
+                for i in 0..n {
+                    let (a, b) = if forward { (points[i], points[(i + 1) % n]) } else { (points[(i + 1) % n], points[i]) };
+                    self.quad(at(a, *z1), at(a, *z0), at(b, *z0), at(b, *z1));
+                }
+            }
+            Form::Plan(outline, y0, y1) => {
+                let points: Vec<Point> = outline.iter().map(|p| Point::new(p.0, p.1)).collect();
+                let at = |p: Point, y: f64| f.world(p.x, y, p.y);
+                for [a, b, c] in triangulate(&points) {
+                    let (a, b, c) = (points[a], points[b], points[c]);
+                    self.tri(at(a, *y0), at(b, *y0), at(c, *y0));
+                    self.tri(at(a, *y1), at(c, *y1), at(b, *y1));
+                }
+                let n = points.len();
+                let forward = signed_area(&points) > 0.0;
+                for i in 0..n {
+                    let (a, b) = if forward { (points[(i + 1) % n], points[i]) } else { (points[i], points[(i + 1) % n]) };
+                    self.quad(at(a, *y0), at(b, *y0), at(b, *y1), at(a, *y1));
+                }
+            }
+            Form::Bar(from, to, r0, r1) => self.bar(f, *from, *to, *r0, *r1),
+            Form::Ball(mid, radii) => {
+                const ROUND: usize = 20;
+                const UP: usize = 10;
+                let at = |i: usize, k: usize| {
+                    let (t, u) = (std::f64::consts::TAU * (k % ROUND) as f64 / ROUND as f64, std::f64::consts::PI * i as f64 / UP as f64);
+                    f.world(mid[0] + radii[0] * u.sin() * t.cos(), mid[1] - radii[1] * u.cos(), mid[2] + radii[2] * u.sin() * t.sin())
+                };
+                for i in 0..UP {
+                    for k in 0..ROUND {
+                        if i > 0 {
+                            self.tri(at(i, k), at(i + 1, k + 1), at(i, k + 1));
+                        }
+                        if i < UP - 1 {
+                            self.tri(at(i, k), at(i + 1, k), at(i + 1, k + 1));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A round bar or a cone between two points of a frame.
+    fn bar(&mut self, f: &Frame, a: [f64; 3], b: [f64; 3], r0: f64, r1: f64) {
+        // Enough sides that the edges drawn on the model leave them out.
+        const ROUND: usize = 20;
+        let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        if len < 1e-6 {
+            return;
+        }
+        let d = d.map(|v| v / len);
+        // Two directions square to it and to each other.
+        let other = if d[1].abs() > 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+        let cross = |p: [f64; 3], q: [f64; 3]| [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+        let u = cross(other, d);
+        let l = (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt();
+        let u = u.map(|v| v / l);
+        let v = cross(d, u);
+        let ring = |c: [f64; 3], r: f64, k: usize| {
+            let t = std::f64::consts::TAU * (k % ROUND) as f64 / ROUND as f64;
+            let p = [0, 1, 2].map(|i| c[i] + r * (u[i] * t.cos() + v[i] * t.sin()));
+            f.world(p[0], p[1], p[2])
+        };
+        let (ca, cb) = (f.world(a[0], a[1], a[2]), f.world(b[0], b[1], b[2]));
+        for k in 0..ROUND {
+            self.quad(ring(a, r0, k), ring(a, r0, k + 1), ring(b, r1, k + 1), ring(b, r1, k));
+            self.tri(ca, ring(a, r0, k + 1), ring(a, r0, k));
+            self.tri(cb, ring(b, r1, k), ring(b, r1, k + 1));
+        }
+    }
+
+    /// An element made of pieces: one run of triangles for each finish they have.
+    fn solids(&mut self, pieces: &[Solid], elevation: f64, kind: Kind, id: &str, level_id: &str) {
+        let mut looks: Vec<Look> = vec![];
+        for p in pieces {
+            if !looks.contains(&p.look) {
+                looks.push(p.look);
+            }
+        }
+        for look in looks {
+            let start = self.mark();
+            for p in pieces.iter().filter(|p| p.look == look) {
+                let mut f = Frame::new(p.origin, elevation + p.base, p.angle);
+                f.slope = p.slope;
+                self.form(&f, &p.form);
+            }
+            match look {
+                Look::Own => self.item(start, kind, id, level_id, "structure", true),
+                Look::Paint(color, clear) => {
+                    let count = self.mark() - start;
+                    if count > 0 {
+                        self.scene.items.push(Item { kind, id: id.into(), level_id: level_id.into(), role: if clear > 30.0 { "glass" } else { "structure" }, color: Some(color), transparency: Some(clear), material: None, roughness: None, metalness: None, start, count });
+                    }
+                }
+            }
+        }
+    }
+
+    /// What fills a door's or window's opening in a wall: its leaves, its glass, and the rest of it.
+    #[allow(clippy::too_many_arguments)]
+    fn opening(&mut self, f: &Frame, x0: f64, x1: f64, y0: f64, y1: f64, half: f64, o: &crate::model::Opening, level_id: &str) {
+        let ty = self.project.opening_type(&o.kind, o.type_id.as_deref());
+        let made = crate::openings::fill(ty, &o.kind, x1 - x0, y1 - y0, half, (o.hinge.as_deref() == Some("right")) != (o.flipped == Some(true)));
+        let mut looks: Vec<Look> = vec![];
+        for (_, look) in &made {
+            if !looks.contains(look) {
+                looks.push(*look);
+            }
+        }
+        for look in looks {
+            let start = self.mark();
+            for (form, _) in made.iter().filter(|p| p.1 == look) {
+                self.form(f, &form.moved(x0, y0, 0.0));
+            }
+            let count = self.mark() - start;
+            match look {
+                Look::Own => self.item(start, Kind::Opening, &o.id, level_id, "door", false),
+                crate::solids::GLASS => self.item(start, Kind::Opening, &o.id, level_id, "glass", false),
+                Look::Paint(color, clear) if count > 0 => self.scene.items.push(Item { kind: Kind::Opening, id: o.id.clone(), level_id: level_id.into(), role: "structure", color: Some(color), transparency: Some(clear), material: None, roughness: None, metalness: None, start, count }),
+                Look::Paint(..) => {}
+            }
+        }
+    }
+
     /// Close the run of triangles begun at `start` as one element's.
     fn item(&mut self, start: usize, kind: Kind, id: &str, level_id: &str, role: &'static str, shaded: bool) {
         let count = self.scene.positions.len() / 3 - start;
@@ -386,10 +526,7 @@ pub fn scene(project: &Project) -> Scene {
             }
             b.item(start, Kind::Wall, &wall.id, &wall.level_id, "mullion", false);
             for g in &gaps {
-                let start = b.mark();
-                let (depth, role) = if g.4.kind == "door" { (0.045, "door") } else { (0.02, "glass") };
-                b.boxed(&frame, g.0 + m, g.1 - m, g.2, g.3 - m, -depth / 2.0, depth / 2.0);
-                b.item(start, Kind::Opening, &g.4.id, &wall.level_id, role, false);
+                b.opening(&frame, g.0 + m, g.1 - m, g.2, g.3 - m, half, g.4, &wall.level_id);
             }
             continue;
         }
@@ -435,10 +572,7 @@ pub fn scene(project: &Project) -> Scene {
                 }
                 // The leaf or the glass spans straight across its opening.
                 let (from, to) = (crate::geometry::path_at(&arc, c.0).0, crate::geometry::path_at(&arc, c.1).0);
-                let start = b.mark();
-                let (depth, role) = if c.4.kind == "door" { (0.045, "door") } else { (0.02, "glass") };
-                b.boxed(&Frame::along(from, to, frame.base), 0.0, from.distance(to), c.2, c.3, -depth / 2.0, depth / 2.0);
-                b.item(start, Kind::Opening, &c.4.id, &wall.level_id, role, false);
+                b.opening(&Frame::along(from, to, frame.base), 0.0, from.distance(to), c.2, c.3, half, c.4, &wall.level_id);
             }
             continue;
         }
@@ -608,10 +742,7 @@ pub fn scene(project: &Project) -> Scene {
 
         // What fills each opening: a door leaf or a pane of glass.
         for (o, x0, x1, top) in fills {
-            let start = b.mark();
-            let (depth, role) = if o.kind == "door" { (0.045, "door") } else { (0.02, "glass") };
-            b.boxed(&frame, x0, x1, o.sill, top, -depth / 2.0, depth / 2.0);
-            b.item(start, Kind::Opening, &o.id, &wall.level_id, role, false);
+            b.opening(&frame, x0, x1, o.sill, top, half, o, &wall.level_id);
         }
     }
 
@@ -884,33 +1015,7 @@ pub fn scene(project: &Project) -> Scene {
         if a.distance(z) < 0.01 {
             continue;
         }
-        let (blocks, rails) = stair_shape(stair, level.height);
-        let start = b.mark();
-        for k in &blocks {
-            // Each step or landing is a block from the floor up to its tread.
-            match &k.outline {
-                // A winder is a block of its own shape.
-                Some(outline) => b.prism(outline, level.elevation, level.elevation + k.top),
-                None => b.boxed(&Frame::new(k.origin, level.elevation, k.angle), k.x0, k.x1, 0.0, k.top, k.z0, k.z1),
-            }
-        }
-        for rail in &rails {
-            // A handrail 900 above the line of the treads, on posts.
-            let run = rail.x1 - rail.x0;
-            if run < 0.05 {
-                continue;
-            }
-            let mut f = Frame::new(rail.origin, 0.0, rail.angle);
-            f.slope = (rail.y1 - rail.y0) / run;
-            f.base = level.elevation + rail.y0 - rail.x0 * f.slope;
-            b.boxed(&f, rail.x0, rail.x1, 0.85, 0.9, rail.z - 0.025, rail.z + 0.025);
-            let posts = (run.ceil() as u32).max(1);
-            for i in 0..=posts {
-                let x = rail.x0 + (run - 0.04) * f64::from(i) / f64::from(posts);
-                b.boxed(&f, x, x + 0.04, 0.0, 0.85, rail.z - 0.02, rail.z + 0.02);
-            }
-        }
-        b.item(start, Kind::Stair, &stair.id, &stair.level_id, "structure", true);
+        b.solids(&crate::solids::stair(stair, level.height), level.elevation, Kind::Stair, &stair.id, &stair.level_id);
     }
 
     for railing in &p.railings {
@@ -920,20 +1025,14 @@ pub fn scene(project: &Project) -> Scene {
         if length < 0.01 {
             continue;
         }
-        let mut frame = Frame::along(a, z, level.elevation);
         // A railing that climbs: its end higher than its start.
-        frame.slope = p.data.get(&railing.id).and_then(|d| d.get("rise")).and_then(|v| v.as_f64()).unwrap_or(0.0) / length;
-        let h = railing.height;
-        let start = b.mark();
-        // A top rail, a mid rail, and posts no more than a metre apart.
-        b.boxed(&frame, 0.0, length, h - 0.05, h, -0.025, 0.025);
-        b.boxed(&frame, 0.0, length, h / 2.0 - 0.015, h / 2.0 + 0.015, -0.025, 0.025);
-        let posts = (length.ceil() as u32).max(1);
-        for i in 0..=posts {
-            let x = length * f64::from(i) / f64::from(posts);
-            b.boxed(&frame, x - 0.025, x + 0.025, 0.0, h, -0.025, 0.025);
-        }
-        b.item(start, Kind::Railing, &railing.id, &railing.level_id, "structure", true);
+        let slope = p.data.get(&railing.id).and_then(|d| d.get("rise")).and_then(|v| v.as_f64()).unwrap_or(0.0) / length;
+        let angle = (z.y - a.y).atan2(z.x - a.x);
+        let pieces: Vec<Solid> = crate::solids::railing(railing.kind.as_deref().unwrap_or("guardrail-rect"), railing.height, length, slope != 0.0)
+            .into_iter()
+            .map(|(form, look)| Solid { origin: a, angle, slope, base: 0.0, form, look })
+            .collect();
+        b.solids(&pieces, level.elevation, Kind::Railing, &railing.id, &railing.level_id);
     }
 
     for ramp in &p.ramps {
@@ -1250,13 +1349,7 @@ pub fn scene(project: &Project) -> Scene {
 
     for c in &p.components {
         let Some(level) = p.level(&c.level_id) else { continue };
-        let frame = Frame::new(Point::new(c.x, c.y), level.elevation, c.rotation.to_radians());
-        let start = b.mark();
-        for part in p.component_parts(c) {
-            let (hx, hy, hz) = (part.sx / 2.0, part.sy / 2.0, part.sz / 2.0);
-            b.boxed(&frame, part.x - hx, part.x + hx, part.y - hy, part.y + hy, part.z - hz, part.z + hz);
-        }
-        b.item(start, Kind::Component, &c.id, &c.level_id, "structure", true);
+        b.solids(&p.component_pieces(c), level.elevation, Kind::Component, &c.id, &c.level_id);
     }
 
     b.scene
@@ -1738,14 +1831,16 @@ mod tests {
                         {{"id":"n","wallId":"w","kind":"window","offset":3.2,"width":0.8,"height":1,"sill":1}}]}}"#
         ));
         let kinds: Vec<(Kind, &str)> = s.items.iter().map(|i| (i.kind, i.role)).collect();
-        assert_eq!(kinds, [(Kind::Wall, "wall"), (Kind::Opening, "door"), (Kind::Opening, "glass")]);
+        // The wall; then the door with its frame and handles, and the window with its frame and its glass.
+        assert_eq!(kinds, [(Kind::Wall, "wall"), (Kind::Opening, "structure"), (Kind::Opening, "door"), (Kind::Opening, "structure"), (Kind::Opening, "structure"), (Kind::Opening, "glass")]);
         // Left of the door, over the door, between, under and over the window, right of it: six boxes.
         assert_eq!(s.items[0].count, 6 * 36);
         assert_eq!(s.items[1].start, 6 * 36);
+        let leaf = s.items.iter().position(|i| i.role == "door").unwrap();
         // The wall runs down the plan, so its length is along the scene's z.
-        let door = &s.positions[s.items[1].start * 3..(s.items[1].start + s.items[1].count) * 3];
+        let door = &s.positions[s.items[leaf].start * 3..(s.items[leaf].start + s.items[leaf].count) * 3];
         let z: Vec<f32> = door.chunks_exact(3).map(|c| c[2]).collect();
-        assert_eq!((z.iter().cloned().fold(f32::MAX, f32::min), z.iter().cloned().fold(f32::MIN, f32::max)), (1.5, 2.5));
+        assert_eq!((z.iter().cloned().fold(f32::MAX, f32::min), z.iter().cloned().fold(f32::MIN, f32::max)), (1.532, 2.468), "a metre, less its jambs");
     }
 
     #[test]
@@ -1810,6 +1905,55 @@ mod tests {
         assert_eq!((span("e", 1), by("e").role, by("e").color), ((1.5, 2.5), "void", None));
     }
 
+    /// Whether triangles close up, every edge met by one running the other way, and hold a volume facing out.
+    fn closed(positions: &[f32]) -> bool {
+        let key = |p: &[f32]| [p[0], p[1], p[2]].map(|v| (f64::from(v) * 1e5).round() as i64);
+        let mut edges: std::collections::HashMap<([i64; 3], [i64; 3]), i32> = Default::default();
+        let mut volume = 0.0;
+        for t in positions.chunks_exact(9) {
+            let v = [&t[0..3], &t[3..6], &t[6..9]];
+            for i in 0..3 {
+                let (a, b) = (key(v[i]), key(v[(i + 1) % 3]));
+                *edges.entry((a, b)).or_default() += 1;
+                *edges.entry((b, a)).or_default() -= 1;
+            }
+            let p = v.map(|q| [f64::from(q[0]), f64::from(q[1]), f64::from(q[2])]);
+            volume += p[0][0] * (p[1][1] * p[2][2] - p[1][2] * p[2][1]) - p[0][1] * (p[1][0] * p[2][2] - p[1][2] * p[2][0]) + p[0][2] * (p[1][0] * p[2][1] - p[1][1] * p[2][0]);
+        }
+        edges.values().all(|n| *n == 0) && volume > 0.0
+    }
+
+    #[test]
+    fn every_piece_of_every_family_is_a_closed_solid_facing_out() {
+        let project = crate::parse::new_project("l");
+        let check = |what: &str, f: &Frame, form: &Form| {
+            let mut b = Builder { project: &project, scene: Scene::default(), skew: [None, None] };
+            b.form(f, form);
+            assert!(b.scene.positions.is_empty() || closed(&b.scene.positions), "{what}: {form:?}");
+        };
+        let plain = Frame::new(pt(0.0, 0.0), 0.0, 0.0);
+        for f in crate::families::FAMILIES.iter() {
+            for (form, _) in crate::families::parts(f.id, f.width, f.depth, f.height) {
+                check(f.name, &plain, &form);
+            }
+        }
+        for t in crate::openings::library() {
+            for (form, _) in crate::openings::fill(Some(&t), &t.kind, t.width, t.height, 0.1, false) {
+                check(&t.name, &plain, &form);
+            }
+        }
+        for kind in crate::solids::STAIR_KINDS {
+            for shape in ["", "landing", "l", "u", "winder", "spiral"] {
+                let stair = serde_json::from_value(serde_json::json!({ "id": "s", "levelId": "l", "ax": 0, "ay": 0, "bx": 3, "by": 0, "width": 1.2, "kind": kind.0, "shape": shape, "railings": "both" })).unwrap();
+                for s in crate::solids::stair(&stair, 3.0) {
+                    let mut f = Frame::new(s.origin, s.base, s.angle);
+                    f.slope = s.slope;
+                    check(&format!("{} {shape}", kind.1), &f, &s.form);
+                }
+            }
+        }
+    }
+
     #[test]
     fn everything_else_makes_solids_that_face_outward() {
         let s = build(&format!(
@@ -1823,10 +1967,13 @@ mod tests {
         let by = |id: &str| s.items.iter().find(|i| i.id == id).unwrap();
         let verts = |id: &str| &s.positions[by(id).start * 3..(by(id).start + by(id).count) * 3];
         assert_eq!(by("c").color, Some(0x7d8791), "painted steel");
-        assert_eq!(by("s").count, 18 * 36, "eighteen steps for a three metre rise");
-        assert_eq!(by("r").count, (2 + 4) * 36, "two rails and four posts over 2.5 m");
+        let steps = crate::geometry::stair_steps(3.0, 3.0).count as usize;
+        assert!(by("s").count > steps * 12, "one solid with every step on it");
+        // Posts no further apart than 1.2 m, a top and a bottom rail, and balusters between.
+        assert_eq!(by("r").count % 36, 0);
+        assert!(by("r").count > 20 * 36);
         assert_eq!(by("p").count, 24);
-        assert_eq!(by("k").count, 5 * 36, "a top and four legs");
+        assert_eq!(by("k").count, 9 * 36, "a top, four legs and the rails under it");
         assert_eq!(by("k").color, Some(0x9a6b3f), "its family's hardwood");
         assert!(faces_outward(verts("c")) && faces_outward(verts("p")));
         let top = verts("p").chunks_exact(3).map(|c| c[1]).fold(f32::MIN, f32::max);

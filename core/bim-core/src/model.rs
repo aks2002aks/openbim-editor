@@ -300,6 +300,12 @@ pub struct Stair {
     /// Which way an L or U stair turns: "left", otherwise right.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn: Option<String>,
+    /// Which of Revit's stairs it is: "precast" or "assembled"; otherwise cast in place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// The type of its railings, by `solids::RAILING_KINDS`; otherwise a glass panel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub railing_type: Option<String>,
     /// Handrails on its flights: "left", "right" or "both".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub railings: Option<String>,
@@ -458,6 +464,9 @@ pub struct Railing {
     pub bx: f64,
     pub by: f64,
     pub height: f64,
+    /// Its type, by `solids::RAILING_KINDS`; otherwise a rectangular guardrail.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material_id: Option<String>,
 }
@@ -888,6 +897,9 @@ pub struct OpeningType {
     pub leaves: u8,
     /// "swing", "sliding" or "fixed".
     pub style: String,
+    /// The family it is of, by its name in `openings`: how its leaves, panels and glass look.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family: Option<String>,
 }
 
 /// A section line: the model is cut along it and seen from one side. On every level.
@@ -1634,6 +1646,16 @@ impl Project {
         })
     }
 
+    /// The pieces a component is built from. One of the project's own families is stretched from its family's size to the component's.
+    pub fn component_pieces(&self, c: &Component) -> Vec<crate::solids::Solid> {
+        use crate::solids::{Form, Look, Solid};
+        let forms = match self.families.iter().find(|f| f.id == c.family && !f.parts.is_empty()) {
+            Some(_) => self.component_parts(c).into_iter().map(|p| (Form::Box([p.x - p.sx / 2.0, p.x + p.sx / 2.0, p.y - p.sy / 2.0, p.y + p.sy / 2.0, p.z - p.sz / 2.0, p.z + p.sz / 2.0]), Look::Own)).collect(),
+            None => crate::families::parts(&c.family, c.width, c.depth, c.height),
+        };
+        forms.into_iter().map(|(form, look)| Solid { origin: Point::new(c.x, c.y), angle: c.rotation.to_radians(), slope: 0.0, base: 0.0, form, look }).collect()
+    }
+
     /// The boxes a component is built from. One of the project's own families is stretched from its family's size to the component's.
     pub fn component_parts(&self, c: &Component) -> Vec<crate::geometry::Part> {
         match self.families.iter().find(|f| f.id == c.family && !f.parts.is_empty()) {
@@ -1645,6 +1667,54 @@ impl Project {
             }
             None => crate::geometry::component_parts(&c.family, c.width, c.depth, c.height),
         }
+    }
+
+    /// A component from above, in its own axes: the outline of each of its larger pieces, the lowest first.
+    pub fn component_outlines(&self, c: &Component) -> Vec<Vec<[f64; 2]>> {
+        use crate::solids::Form;
+        let round = |x: f64, z: f64, rx: f64, rz: f64| (0..24).map(|i| std::f64::consts::TAU * f64::from(i) / 24.0).map(|t| [x + rx * t.cos(), z + rz * t.sin()]).collect::<Vec<_>>();
+        let flat = |x0: f64, x1: f64, z0: f64, z1: f64| vec![[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+        let mut pieces = self.component_pieces(c);
+        // A round rim is made of many short pieces side by side: from above it is one oval.
+        let short = |s: &crate::solids::Solid| matches!(&s.form, Form::Plan(o, ..) if o.len() == 4 && (0..4).any(|i| (o[i].0 - o[(i + 1) % 4].0).abs() > 1e-6 && (o[i].1 - o[(i + 1) % 4].1).abs() > 1e-6));
+        let rim: Vec<(f64, f64, f64)> = pieces.iter().filter(|s| short(s)).flat_map(|s| if let Form::Plan(o, _, y1) = &s.form { o.iter().map(|p| (p.0, p.1, *y1)).collect() } else { vec![] }).collect();
+        let mut ovals = vec![];
+        if rim.len() >= 64 {
+            pieces.retain(|s| !short(s));
+            let ends = |k: fn(&(f64, f64, f64)) -> f64| rim.iter().map(k).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));
+            let (x, z, y) = (ends(|p| p.0), ends(|p| p.1), ends(|p| p.2));
+            let (rx, rz) = ((x.1 - x.0) / 2.0, (z.1 - z.0) / 2.0);
+            let (mx, mz) = ((x.0 + x.1) / 2.0, (z.0 + z.1) / 2.0);
+            ovals.push((y.1, 4.0 * rx * rz, round(mx, mz, rx, rz)));
+            ovals.push((y.1 + 1e-6, 3.0 * rx * rz, round(mx, mz, rx * 0.82, rz * 0.85)));
+        }
+        let mut seen: Vec<(f64, f64, Vec<[f64; 2]>)> = pieces
+            .into_iter()
+            .map(|s| match s.form {
+                Form::Box([x0, x1, _, y1, z0, z1]) => (y1, (x1 - x0) * (z1 - z0), flat(x0, x1, z0, z1)),
+                Form::Plan(o, _, y1) => {
+                    let ends = |k: fn(&(f64, f64)) -> f64| o.iter().map(k).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));
+                    let (x, z) = (ends(|p| p.0), ends(|p| p.1));
+                    (y1, (x.1 - x.0) * (z.1 - z.0), o.iter().map(|p| [p.0, p.1]).collect())
+                }
+                Form::Side(o, z0, z1) => {
+                    let x = o.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
+                    (o.iter().map(|p| p.1).fold(f64::MIN, f64::max), (x.1 - x.0) * (z1 - z0), flat(x.0, x.1, z0, z1))
+                }
+                Form::Bar(a, b, r0, r1) => {
+                    let r = r0.max(r1);
+                    if (a[0] - b[0]).hypot(a[2] - b[2]) < 1e-6 { (a[1].max(b[1]), 4.0 * r * r, round(a[0], a[2], r, r)) } else { (a[1].max(b[1]), 0.0, vec![]) }
+                }
+                Form::Ball(m, r) => (m[1] + r[1], 4.0 * r[0] * r[2], round(m[0], m[2], r[0], r[2])),
+            })
+            .chain(ovals)
+            .filter(|(_, area, o)| *area > c.width * c.depth * 0.004 && !o.is_empty())
+            .collect();
+        // Enough to know it by; the rest would only be a smudge.
+        seen.sort_by(|a, b| b.1.total_cmp(&a.1));
+        seen.truncate(40);
+        seen.sort_by(|a, b| a.0.total_cmp(&b.0));
+        seen.into_iter().map(|(_, _, o)| o).collect()
     }
 
     /// The wall end at a point on a level, if there is one: what a dimension drawn from there is tied to.

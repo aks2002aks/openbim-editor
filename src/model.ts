@@ -163,6 +163,10 @@ export interface Stair {
   shape?: 'landing' | 'l' | 'u' | 'spiral' | 'winder';
   /** Which way an L or U stair turns: 'left', otherwise right. */
   turn?: 'left';
+  /** Which of Revit's stairs it is; cast in place unless given. */
+  kind?: string;
+  /** The type of its railings; a glass panel unless given. */
+  railingType?: string;
   /** Handrails on its flights. */
   railings?: 'left' | 'right' | 'both';
   materialId?: string;
@@ -233,6 +237,8 @@ export interface Railing {
   bx: number;
   by: number;
   height: number;
+  /** Its type; a rectangular guardrail unless given. */
+  kind?: string;
   materialId?: string;
 }
 
@@ -409,6 +415,8 @@ export interface OpeningType {
   /** One leaf or two. */
   leaves: number;
   style: 'swing' | 'sliding' | 'fixed' | 'void';
+  /** The family it is of: how its leaves, panels and glass look. */
+  family?: string;
 }
 
 /** An in-place extrusion (a solid, a void that cuts the slabs it passes, or a conceptual mass): a boundary pushed up from `start` to `end` above its level. */
@@ -737,7 +745,10 @@ export class Store {
     // What someone else has checked out stays as it was. A drag is judged when it is let go.
     if (back && !this.dragging) this.guard(back);
     try {
-      if (this.keepHere) localStorage.setItem(STORAGE_KEY, JSON.stringify(this.project));
+      if (this.keepHere) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(this.project));
+        this.onKept?.();
+      }
     } catch {
       // Storage full or unavailable: the project is still in memory and can be saved to a file.
     }
@@ -783,6 +794,8 @@ export class Store {
   onReplaced: (() => void) | null = null;
   /** Why nothing can be changed at the moment; null when it can. */
   readOnly: string | null = null;
+  /** Told when the project has just been kept in this browser. */
+  onKept: (() => void) | null = null;
   /** Whether the project is kept in this browser. One of the server's is not: the server keeps it. */
   keepHere = true;
 

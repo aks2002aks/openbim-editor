@@ -558,7 +558,7 @@ mod tests {
         let s = build_schedule(&sample(), "Doors");
         assert_eq!(s.rows, vec![vec![
             Cell::Text("Door 1".into()), Cell::Text("Ground".into()), Cell::Text("Wall 1".into()),
-            Cell::Text("Single flush 900 × 2100".into()), Cell::Number(900.0), Cell::Number(2100.0), Cell::Number(0.0),
+            Cell::Text("Single-Flush 900 × 2100".into()), Cell::Number(900.0), Cell::Number(2100.0), Cell::Number(0.0),
         ]]);
         assert!(build_schedule(&sample(), "Windows").rows.is_empty());
     }

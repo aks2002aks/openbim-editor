@@ -417,6 +417,36 @@ impl App {
         self.dir.join("projects").join(format!("{id}.json"))
     }
 
+    /// The exact shapes of the file a project was imported from, as the editor packs them. None if it has none.
+    pub fn shapes(&self, me: &str, id: &str) -> Result<Option<String>, Fail> {
+        self.role(me, id)?;
+        match std::fs::read_to_string(self.shapes_file(id)) {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => {
+                eprintln!("{}: {e}", self.shapes_file(id).display());
+                no(500, "The project's shapes could not be read.")
+            }
+        }
+    }
+
+    pub fn keep_shapes(&self, me: &str, id: &str, shapes: &Value) -> Answer {
+        if self.role(me, id)? < Role::Edit {
+            return no(403, "You may only view this project.");
+        }
+        let good = shapes["v"] == 1 && shapes["positions"].is_string() && shapes["items"].is_array() && shapes["sources"].is_object() && shapes["project"].is_object();
+        if !good {
+            return no(400, "Those are not the shapes of an imported file.");
+        }
+        secret::write_private(&self.shapes_file(id), shapes.to_string().as_bytes()).map_err(|_| Fail(500, "The server could not save the shapes.".into()))?;
+        hold(&*self.room(id)?).say_shapes();
+        Ok(json!({ "ok": true }))
+    }
+
+    fn shapes_file(&self, id: &str) -> PathBuf {
+        self.dir.join("projects").join(format!("{id}.shapes"))
+    }
+
     pub fn projects(&self, me: &str) -> Vec<Value> {
         self.read(|d| {
             let mut list: Vec<(&String, &Meta, Role)> = d
@@ -472,6 +502,7 @@ impl App {
             room.admit(|_| None);
         }
         let _ = std::fs::remove_file(self.file(id));
+        let _ = std::fs::remove_file(self.shapes_file(id));
         Ok(json!({ "ok": true }))
     }
 

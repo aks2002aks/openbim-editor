@@ -101,4 +101,4 @@ The server listens on its own machine only, on port 5187. For other people to re
 - A project can be 50 MB.
 - Files are written within a second of a change. A power cut in that second can lose it.
 - There is no history of earlier versions to go back to. Save a copy as a file at the milestones that matter.
-- A linked file (Revit, IFC, DXF, a scan or a picture) and the fine shapes of an imported IFC file show only to the person who opened it.
+- A linked file (Revit, IFC, DXF, a scan or a picture) shows only to the person who opened it. The exact shapes of an imported IFC file are kept with the project and show to everyone.

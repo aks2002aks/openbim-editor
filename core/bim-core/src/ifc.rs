@@ -5,7 +5,7 @@
 //! Lengths are metres.
 
 use crate::geometry::wall_centre;
-use crate::model::{Point, Project};
+use crate::model::{Kind, Point, Project};
 
 const GUID_CHARS: &[u8; 64] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$";
 
@@ -312,7 +312,15 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
     for piece in pieces.into_iter().filter(|p| p.points.len() >= 9) {
         details.entry(piece.owner.clone()).or_default().push(piece);
     }
+    let kept_shapes: std::collections::HashSet<String> = details.keys().cloned().collect();
     let loose = details.remove("").unwrap_or_default();
+    // Doors, windows, stairs, railings and components are made of many pieces: they are written as the 3D view shows them.
+    let scene = crate::mesh::scene(project);
+    for item in scene.items.iter().filter(|i| matches!(i.kind, Kind::Opening | Kind::Stair | Kind::Railing | Kind::Component)) {
+        if !kept_shapes.contains(&item.id) {
+            details.entry(item.id.clone()).or_default().push(Detail { color: item.color, clear: item.transparency.unwrap_or(0.0), points: scene.positions[item.start * 3..(item.start + item.count) * 3].to_vec(), ..Default::default() });
+        }
+    }
     let mut w = Writer {
         lines: Vec::new(),
         seed: seed | 1,
@@ -849,7 +857,10 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 let at = w.axis(0.0, 0.0, part.y - part.sy / 2.0, 1.0, 0.0);
                 boxes.push(w.extrude(&profile, part.sy, Some(&at)));
             }
-            let component_shape = w.shape(&boxes, "SweptSolid");
+            let (component_placement, component_shape) = match w.details.get(&c.id).cloned() {
+                Some(pieces) => w.detailed(&pieces, &storey_placement, level.elevation),
+                None => (component_placement, w.shape(&boxes, "SweptSolid")),
+            };
             let id = w.guid();
             contained.push(w.add(format!(
                 "IFCFURNISHINGELEMENT('{id}',$,{},$,{},{component_placement},{component_shape},$)",

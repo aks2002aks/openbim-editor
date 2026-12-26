@@ -1681,7 +1681,7 @@ export class PlanView {
   }
 
   /** A component: its outline in plan, its back edge drawn heavy to show which way it faces. */
-  private component(c: { x: number; y: number; rotation: number; width: number; depth: number; label: string }, lit: boolean): void {
+  private component(c: { x: number; y: number; rotation: number; width: number; depth: number; label: string; lines?: [number, number][][] }, lit: boolean): void {
     const { ctx } = this;
     const [x, y] = this.toScreen(c.x, c.y);
     const w = c.width * this.scale;
@@ -1690,17 +1690,17 @@ export class PlanView {
     ctx.translate(x, y);
     ctx.rotate((c.rotation * Math.PI) / 180);
     ctx.fillStyle = css('--component');
-    ctx.fillRect(-w / 2, -d / 2, w, d);
     ctx.strokeStyle = css(lit ? '--accent' : '--wall');
-    ctx.lineWidth = lit ? 1.75 : 1;
-    ctx.strokeRect(-w / 2, -d / 2, w, d);
-    ctx.lineWidth = 3;
-    ctx.lineCap = 'butt';
-    ctx.beginPath();
-    ctx.moveTo(-w / 2, -d / 2 + 1.5);
-    ctx.lineTo(w / 2, -d / 2 + 1.5);
-    ctx.stroke();
-    if (w > 46 && c.label) {
+    ctx.lineWidth = lit ? 1.5 : 0.8;
+    // Seen from above, each piece over those below it.
+    for (const line of c.lines?.length ? c.lines : [[[-c.width / 2, -c.depth / 2], [c.width / 2, -c.depth / 2], [c.width / 2, c.depth / 2], [-c.width / 2, c.depth / 2]]]) {
+      ctx.beginPath();
+      line.forEach(([px, py], i) => (i ? ctx.lineTo(px * this.scale, py * this.scale) : ctx.moveTo(px * this.scale, py * this.scale)));
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    if (w > 90 && lit && c.label) {
       ctx.fillStyle = css(lit ? '--accent' : '--muted');
       ctx.font = '10px system-ui, sans-serif';
       ctx.textAlign = 'center';

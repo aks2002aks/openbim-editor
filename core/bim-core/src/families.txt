@@ -1,0 +1,436 @@
+# The component families, one to a line:
+# id | name | category | width | depth | height | material | how it is built (families.rs) | words about it
+# Sizes in millimetres. The names and folders follow Autodesk's published index of its Revit library, without the
+# flat "-2D" symbols, annotations and people. An id once given is never changed: saved projects hold it.
+table|Table-Dining|Furniture|1600|900|750|hardwood|table
+f-table-dining-oval|Table-Dining Oval|Furniture|1800|1000|750|hardwood|table|oval base=pedestal
+f-table-dining-round|Table-Dining Round|Furniture|1200|1200|750|hardwood|table|oval base=pedestal
+f-table-dining-round-w-chairs|Table-Dining Round w Chairs|Furniture|2100|2100|750|hardwood|table|oval base=pedestal chairs=4
+f-table-conference1|Table-Conference1|Furniture|3000|1200|750|hardwood|table|boat base=panel t=40
+f-table-conference2|Table-Conference2|Furniture|3600|1300|750|hardwood|table|base=pedestal t=40
+f-table-conference2-w-chairs|Table-Conference2 w Chairs|Furniture|4600|2300|750|hardwood|table|base=pedestal t=40 chairs=10
+f-table-coffee|Table-Coffee|Furniture|1200|600|420|hardwood|table
+f-table-coffee-mies|Table-Coffee Mies|Furniture|1000|1000|430|glass|table|glass base=cross t=18
+f-table-coffee-mission|Table-Coffee Mission|Furniture|1200|600|430|softwood|table|base=slats
+f-table-coffee-rectangular|Table-Coffee Rectangular|Furniture|1100|550|420|hardwood|table|base=panel
+f-table-ellipse|Table-Ellipse|Furniture|1800|900|750|hardwood|table|oval base=pedestal
+f-table-end|Table-End|Furniture|550|550|550|hardwood|table|drawer
+f-table-night-stand|Table-Night Stand|Furniture|500|450|600|hardwood|table|drawer
+f-table-rectangular|Table-Rectangular|Furniture|1500|750|750|hardwood|table
+f-table-round|Table-Round|Furniture|900|900|750|hardwood|table|oval base=pedestal
+f-table-trio-end|Table-Trio End|Furniture|600|600|500|glass|table|oval glass base=pedestal t=15
+chair|Chair-Desk|Furniture|450|450|900|softwood|chair|base=legs wood
+f-chair-breuer|Chair-Breuer|Furniture|470|560|800|fabric|chair|base=cantilever pad=30
+f-chair-corbu|Chair-Corbu|Furniture|760|700|670|fabric|chair|arms pad=130 seat=430 tall
+f-chair-elliptical|Chair-Elliptical|Furniture|560|560|780|fabric|chair|round base=disc
+f-chair-executive|Chair-Executive|Furniture|680|700|1150|fabric|chair|base=star arms pad=90 tall
+f-chair-kinder|Chair-Kinder|Furniture|300|300|550|plywood|chair|base=legs seat=300
+f-chair-stacking|Chair-Stacking|Furniture|500|520|800|plywood|chair|base=legs shell pad=15
+f-chair-tablet-arm|Chair-Tablet Arm|Furniture|560|700|820|plywood|chair|base=legs tablet pad=20
+f-chair-task|Chair-Task|Furniture|560|560|950|fabric|chair|base=star pad=60
+f-chair-task-arms|Chair-Task Arms|Furniture|640|600|950|fabric|chair|base=star arms pad=60
+f-chair-viper|Chair-Viper|Furniture|800|800|750|fabric|chair|base=disc pad=120 tall
+f-bar-stool|Bar Stool|Furniture|400|400|750|fabric|chair|round base=disc seat=750
+f-lab-stool|Lab Stool|Furniture|380|380|650|plywood|chair|round base=star seat=650
+f-chair-array|Chair-Array|Furniture|2400|600|800|fabric|equipment|is=seats n=4
+f-seating-auditorium|Seating-Auditorium|Furniture|1650|750|850|fabric|equipment|is=seats n=3
+sofa|Sofa|Furniture|2100|900|800|fabric|sofa|seats=3
+f-sofa-pensi|Sofa-Pensi|Furniture|1900|800|780|fabric|sofa|seats=2 arm=80
+f-couch-viper|Couch-Viper|Furniture|2000|850|750|fabric|sofa|seats=3 noarms
+bed|Bed-Standard|Furniture|1530|2030|1000|hardwood|bed
+f-bed-box|Bed-Box|Furniture|1530|2030|570|softwood|bed|box
+f-bed-bunk|Bed-Bunk|Furniture|1050|2030|1700|softwood|bed|bunk
+f-bed-hospital|Bed-Hospital|Furniture|980|2150|1000|softwood|bed|hospital
+f-bed-shaker|Bed-Shaker|Furniture|1530|2080|1150|softwood|bed|shaker
+f-crib|Crib|Furniture|720|1370|1000|softwood|bed|crib
+desk|Desk|Furniture|1525|762|750|plywood|desk|pedestals=1
+f-desk-executive|Desk-Executive|Furniture|1830|915|750|hardwood|desk|pedestals=2
+f-desk-reception|Desk-Reception|Furniture|2400|900|750|hardwood|desk|pedestals=1 counter
+f-drafting-table|Drafting Table|Furniture|1500|900|950|softwood|equipment|is=drafting
+f-cabinet-file-2-drawer|Cabinet-File 2 Drawer|Furniture|380|640|720|steel|cabinet|drawers=2 notoe
+f-cabinet-file-lateral-2-drawer|Cabinet File-Lateral 2 Drawer|Furniture|914|457|720|steel|cabinet|drawers=2 notoe
+f-cabinet-file-3-drawer|Cabinet-File 3 Drawer|Furniture|380|640|1020|steel|cabinet|drawers=3 notoe
+f-cabinet-file-lateral-3-drawer|Cabinet File-Lateral 3 Drawer|Furniture|914|457|1020|steel|cabinet|drawers=3 notoe
+f-cabinet-file-4-drawer|Cabinet-File 4 Drawer|Furniture|380|640|1320|steel|cabinet|drawers=4 notoe
+f-cabinet-file-lateral-4-drawer|Cabinet File-Lateral 4 Drawer|Furniture|914|457|1320|steel|cabinet|drawers=4 notoe
+f-cabinet-file-5-drawer|Cabinet-File 5 Drawer|Furniture|380|640|1620|steel|cabinet|drawers=5 notoe
+f-cabinet-file-lateral-5-drawer|Cabinet File-Lateral 5 Drawer|Furniture|914|457|1620|steel|cabinet|drawers=5 notoe
+f-cabinet-file-flat|Cabinet File-Flat|Furniture|1370|1040|900|steel|cabinet|drawers=10 notoe
+f-cabinet-storage|Cabinet-Storage|Furniture|914|457|1830|steel|cabinet|doors=2 notoe
+f-credenza|Credenza|Furniture|1830|508|750|hardwood|cabinet|doors=4
+f-dresser|Dresser|Furniture|1500|500|850|hardwood|cabinet|drawers=6 cols=2 notoe
+f-dresser-detailed|Dresser-Detailed|Furniture|1500|520|900|hardwood|cabinet|drawers=9 cols=3
+f-entertainment-center|Entertainment Center|Furniture|1600|600|1800|hardwood|cabinet|shelf=4 doors=2 glass
+f-sideboard|Sideboard|Furniture|1700|480|850|hardwood|cabinet|doors=3 drawers=3 notoe
+wardrobe|Wardrobe|Furniture|1200|600|2100|plywood|cabinet|doors=2
+f-shelving|Shelving|Furniture|900|300|1830|plywood|shelving|n=5
+f-bench-locker-room|Bench-Locker Room|Furniture|1200|240|450|softwood|site|is=bench
+f-carpet|Carpet|Furniture|2400|1700|10|fabric|equipment|is=carpet
+f-mirror-ellipse|Mirror-Ellipse|Furniture|600|40|900|steel|equipment|is=mirror at=1000
+f-piano|Piano|Furniture|1500|620|1200|hardwood|equipment|is=piano
+f-television|Television|Furniture|700|500|550|steel|equipment|is=tv kind=tube
+f-television-plasma|Television-Plasma|Furniture|1100|90|650|steel|equipment|is=tv at=1000
+f-television-projection|Television-Projection|Furniture|1300|650|1300|steel|equipment|is=tv kind=projection
+f-wastebasket1|Wastebasket1|Furniture|300|300|350|steel|equipment|is=basket round
+f-wastebasket2|Wastebasket2|Furniture|350|250|380|steel|equipment|is=basket
+fs-cube-panel|Cube Panel|Furniture systems|1200|60|1650|fabric|equipment|is=panel
+fs-work-station-cubicle|Work Station Cubicle|Furniture systems|2400|2400|1650|plywood|equipment|is=cubicle
+fs-work-station-desktops|Work Station Desktops|Furniture systems|1500|750|735|plywood|desk|pedestals=0
+fs-storage-pedestal|Storage Pedestal|Furniture systems|400|560|680|steel|cabinet|drawers=3 notoe
+fs-overhead-storage-module|Overhead Storage Module|Furniture systems|1200|350|400|steel|cabinet|doors=1 upper at=1250
+fs-overhead-shelving-module|Overhead Shelving Module|Furniture systems|1200|350|400|steel|cabinet|shelf=1 upper at=1250
+c-base-cabinet-2-bin|Base Cabinet-2 Bin|Casework|600|610|870|plywood|cabinet|shelf=0 bins=2
+c-base-cabinet-3-drawers|Base Cabinet-3 Drawers|Casework|600|610|870|plywood|cabinet|drawers=3
+c-base-cabinet-4-bin|Base Cabinet-4 Bin|Casework|900|610|870|plywood|cabinet|shelf=0 bins=4
+c-base-cabinet-4-drawers|Base Cabinet-4 Drawers|Casework|600|610|870|plywood|cabinet|drawers=4
+c-base-cabinet-built-in|Base Cabinet-Built In|Casework|760|610|870|plywood|cabinet|shelf=0
+c-base-cabinet-corner-unit-angled|Base Cabinet-Corner Unit-Angled|Casework|915|915|870|plywood|cabinet|corner angled
+c-base-cabinet-corner-unit-square|Base Cabinet-Corner Unit-Square|Casework|915|915|870|plywood|cabinet|corner
+c-base-cabinet-desk-drawer-unit|Base Cabinet-Desk Drawer Unit|Casework|600|610|870|plywood|cabinet|drawers=1
+c-base-cabinet-double-door|Base Cabinet-Double Door|Casework|900|610|870|plywood|cabinet|doors=2
+c-base-cabinet-double-door-1-drawer|Base Cabinet-Double Door & 1 Drawer|Casework|900|610|870|plywood|cabinet|doors=2 drawers=1
+c-base-cabinet-double-door-2-drawer|Base Cabinet-Double Door & 2 Drawer|Casework|900|610|870|plywood|cabinet|doors=2 drawers=2
+c-base-cabinet-double-door-sink-unit|Base Cabinet-Double Door Sink Unit|Casework|900|610|870|plywood|cabinet|doors=2 sink
+c-base-cabinet-end-w-shelves|Base Cabinet-End w Shelves|Casework|300|610|870|plywood|cabinet|shelf=2
+c-base-cabinet-filler|Base Cabinet-Filler|Casework|75|610|870|plywood|cabinet
+c-base-cabinet-shelf-unit|Base Cabinet-Shelf Unit|Casework|600|610|870|plywood|cabinet|shelf=2
+c-base-cabinet-single-door|Base Cabinet-Single Door|Casework|450|610|870|plywood|cabinet|doors=1
+c-base-cabinet-single-door-drawer|Base Cabinet-Single Door & Drawer|Casework|450|610|870|plywood|cabinet|doors=1 drawers=1
+c-base-cabinet-single-door-w-sliding-drawers|Base Cabinet-Single Door w Sliding Drawers|Casework|450|610|870|plywood|cabinet|doors=1
+c-base-cabinet-single-drawer|Base Cabinet-Single Drawer|Casework|450|610|870|plywood|cabinet|drawers=1
+counter|Counter Top|Casework|2400|635|910|marble|worktop
+c-counter-top-w-sink|Counter Top w Sink|Casework|2400|635|910|marble|worktop|sink
+c-counter-top-w-sink-hole|Counter Top w Sink Hole|Casework|2400|635|910|marble|worktop|hole
+c-counter-top-island|Counter Top-Island|Casework|2100|1050|910|marble|worktop|island
+c-counter-top-island-w-sink|Counter Top-Island w Sink|Casework|2100|1050|910|marble|worktop|island sink
+c-counter-top-island-w-sink-hole|Counter Top-Island w Sink Hole|Casework|2100|1050|910|marble|worktop|island hole
+c-counter-top-l-shaped|Counter Top-L Shaped|Casework|2400|1800|910|marble|worktop|l
+c-counter-top-l-shaped-2|Counter Top-L Shaped 2|Casework|1800|2400|910|marble|worktop|l
+c-counter-top-l-shaped-w-sink|Counter Top-L Shaped w Sink|Casework|2400|1800|910|marble|worktop|l sink
+c-counter-top-l-shaped-w-sink-hole|Counter Top-L Shaped w Sink Hole|Casework|2400|1800|910|marble|worktop|l hole
+c-counter-top-l-shaped-w-sink-hole-2|Counter Top-L Shaped w Sink Hole 2|Casework|1800|2400|910|marble|worktop|l hole
+c-tall-cabinet-2-door-built-in|Tall Cabinet-2 Door-Built in|Casework|760|610|2130|plywood|cabinet|doors=2 rows=2
+c-tall-cabinet-double-door-2|Tall Cabinet-Double Door(2)|Casework|900|610|2130|plywood|cabinet|doors=2
+c-tall-cabinet-double-door-4|Tall Cabinet-Double Door(4)|Casework|900|610|2130|plywood|cabinet|doors=2 rows=2
+c-tall-cabinet-shelf-unit|Tall Cabinet-Shelf Unit|Casework|900|610|2130|plywood|cabinet|shelf=5
+c-tall-cabinet-single-door|Tall Cabinet-Single Door|Casework|450|610|2130|plywood|cabinet|doors=1
+c-tall-cabinet-single-door-2|Tall Cabinet-Single Door(2)|Casework|450|610|2130|plywood|cabinet|doors=1 rows=2
+c-tall-cabinet-single-door-3-drawers|Tall Cabinet-Single Door-3 Drawers|Casework|600|610|2130|plywood|cabinet|doors=1 drawers=1
+c-upper-cabinet-corner-unit-square-wall|Upper Cabinet-Corner Unit Square-Wall|Casework|610|610|760|plywood|cabinet|corner side=305 upper at=1370
+c-upper-cabinet-corner-unit-tall-1-wall|Upper Cabinet-Corner Unit Tall 1-Wall|Casework|610|610|1070|plywood|cabinet|corner angled side=305 upper at=1370
+c-upper-cabinet-corner-unit-wall|Upper Cabinet-Corner Unit-Wall|Casework|610|610|760|plywood|cabinet|corner angled side=305 upper at=1370
+c-upper-cabinet-double-door-w-glass-short-wall|Upper Cabinet-Double Door w Glass-Short-Wall|Casework|900|305|380|plywood|cabinet|doors=2 glass upper at=1370
+c-upper-cabinet-double-door-w-glass-wall|Upper Cabinet-Double Door w Glass-Wall|Casework|900|305|760|plywood|cabinet|doors=2 glass upper at=1370
+c-upper-cabinet-double-door-short-wall|Upper Cabinet-Double Door-Short-Wall|Casework|900|305|380|plywood|cabinet|doors=2 upper at=1370
+c-upper-cabinet-double-door-wall|Upper Cabinet-Double Door-Wall|Casework|900|305|760|plywood|cabinet|doors=2 upper at=1370
+c-upper-cabinet-filler-wall|Upper Cabinet-Filler-Wall|Casework|75|305|760|plywood|cabinet| upper at=1370
+c-upper-cabinet-plate-rack-wall|Upper Cabinet-Plate Rack-Wall|Casework|750|305|760|plywood|cabinet|shelf=1 plates upper at=1370
+c-upper-cabinet-shelving-unit-wall|Upper Cabinet-Shelving Unit-Wall|Casework|750|305|760|plywood|cabinet|shelf=2 upper at=1370
+c-upper-cabinet-single-door-w-glass-wall|Upper Cabinet-Single Door w Glass-Wall|Casework|450|305|760|plywood|cabinet|doors=1 glass upper at=1370
+c-upper-cabinet-single-door-wall|Upper Cabinet-Single Door-Wall|Casework|450|305|760|plywood|cabinet|doors=1 upper at=1370
+c-vanity-cabinet-3-drawers|Vanity Cabinet-3 Drawers|Casework|450|535|810|plywood|cabinet|drawers=3
+c-vanity-cabinet-double-door|Vanity Cabinet-Double Door|Casework|750|535|810|plywood|cabinet|doors=2
+c-vanity-cabinet-double-door-1-drawer|Vanity Cabinet-Double Door & 1 Drawer|Casework|750|535|810|plywood|cabinet|doors=2 drawers=1
+c-vanity-cabinet-double-door-2-drawer|Vanity Cabinet-Double Door & 2 Drawer|Casework|900|535|810|plywood|cabinet|doors=2 drawers=2
+c-vanity-cabinet-double-door-4-drawer|Vanity Cabinet-Double Door & 4 Drawer|Casework|1200|535|810|plywood|cabinet|doors=2 drawers=4
+c-vanity-cabinet-double-door-sink-unit|Vanity Cabinet-Double Door Sink Unit|Casework|900|535|810|plywood|cabinet|doors=2 sink
+c-vanity-cabinet-filler|Vanity Cabinet-Filler|Casework|75|535|810|plywood|cabinet
+c-vanity-cabinet-shelf-unit|Vanity Cabinet-Shelf Unit|Casework|450|535|810|plywood|cabinet|shelf=2
+c-vanity-cabinet-single-door|Vanity Cabinet-Single Door|Casework|450|535|810|plywood|cabinet|doors=1
+c-vanity-cabinet-single-door-drawer|Vanity Cabinet-Single Door & Drawer|Casework|450|535|810|plywood|cabinet|doors=1 drawers=1
+c-vanity-cabinet-single-drawer|Vanity Cabinet-Single Drawer|Casework|450|535|810|plywood|cabinet|drawers=1
+c-vanity-counter-top|Vanity Counter Top|Casework|1200|560|850|marble|worktop
+c-vanity-counter-top-w-2-round-sink-holes|Vanity Counter Top w 2 Round Sink Holes|Casework|1500|560|850|marble|worktop|holes=2 round
+c-vanity-counter-top-w-2-square-sink-holes|Vanity Counter Top w 2 Square Sink Holes|Casework|1500|560|850|marble|worktop|holes=2
+c-vanity-counter-top-w-round-sink-hole|Vanity Counter Top w Round Sink Hole|Casework|1200|560|850|marble|worktop|hole round
+c-vanity-counter-top-w-square-sink-hole|Vanity Counter Top w Square Sink Hole|Casework|1200|560|850|marble|worktop|hole
+c-lab-base-cabinet-5-drawers|Lab Base Cabinet-5 Drawers|Casework|450|560|870|steel|cabinet|drawers=5
+c-lab-base-cabinet-7-drawers|Lab Base Cabinet-7 Drawers|Casework|900|560|870|steel|cabinet|drawers=8 cols=2
+c-lab-base-cabinet-8-drawers-double|Lab Base Cabinet-8 Drawers Double|Casework|900|560|870|steel|cabinet|drawers=8 cols=2
+c-lab-base-cabinet-acid-storage-unit|Lab Base Cabinet-Acid Storage Unit|Casework|900|560|870|steel|cabinet|doors=2
+c-lab-base-cabinet-end-sink-unit|Lab Base Cabinet-End Sink Unit|Casework|750|560|870|steel|cabinet|doors=2 sink
+c-lab-tall-cabinet-double-door-w-glass|Lab Tall Cabinet-Double Door w Glass|Casework|900|560|2130|steel|cabinet|doors=2 glass
+c-lab-tall-cabinet-single-door-w-glass|Lab Tall Cabinet-Single Door w Glass|Casework|450|560|2130|steel|cabinet|doors=1 glass
+c-lab-tall-cabinet-sliding-glass-doors|Lab Tall Cabinet-Sliding Glass Doors|Casework|1200|560|2130|steel|cabinet|doors=2 glass
+c-lab-upper-cabinet-pass-thru-w-glass|Lab Upper Cabinet-Pass-Thru w Glass|Casework|900|305|760|steel|cabinet|doors=2 glass upper at=1370
+wc|Toilet-Domestic-3D|Plumbing fixtures|400|720|780|ceramic|sanitary|is=toilet
+p-toilet-domestic-low-profile-3d|Toilet-Domestic Low Profile-3D|Plumbing fixtures|420|740|600|ceramic|sanitary|is=toilet
+p-toilet-commercial-wall-3d|Toilet-Commercial-Wall-3D|Plumbing fixtures|370|650|750|ceramic|sanitary|is=toilet wall
+p-bidet-3d|Bidet-3D|Plumbing fixtures|370|600|400|ceramic|sanitary|is=bidet
+p-urinal-wall-3d|Urinal-Wall-3D|Plumbing fixtures|460|360|800|ceramic|sanitary|is=urinal
+basin|Pedestal Sink-3D|Plumbing fixtures|560|480|850|ceramic|sanitary|is=basin oval pedestal
+p-sink-kitchen-single|Sink Kitchen-Single|Plumbing fixtures|610|560|910|steel|sanitary|is=basin deep=200
+p-sink-kitchen-single-w-drain-board|Sink Kitchen-Single w Drain Board|Plumbing fixtures|1000|560|910|steel|sanitary|is=basin deep=200 drain
+p-sink-kitchen-double|Sink Kitchen-Double|Plumbing fixtures|840|560|910|steel|sanitary|is=basin bowls=2 deep=200
+p-sink-kitchen-double-w-drain-board|Sink Kitchen-Double w Drain Board|Plumbing fixtures|1300|560|910|steel|sanitary|is=basin bowls=2 deep=200 drain
+p-sink-kitchen-triple|Sink Kitchen-Triple|Plumbing fixtures|1100|560|910|steel|sanitary|is=basin bowls=3 deep=200
+p-sink-kitchen-island|Sink Kitchen-Island|Plumbing fixtures|500|450|910|steel|sanitary|is=basin deep=180
+p-sink-lab|Sink Lab|Plumbing fixtures|610|460|910|steel|sanitary|is=basin deep=250
+p-sink-vanity-round|Sink Vanity-Round|Plumbing fixtures|480|480|850|ceramic|sanitary|is=basin oval
+p-sink-vanity-square|Sink Vanity-Square|Plumbing fixtures|500|450|850|ceramic|sanitary|is=basin
+p-sink-bar-3d|Sink-Bar-3D|Plumbing fixtures|380|380|910|steel|sanitary|is=basin deep=150
+p-sink-hand|Sink-Hand|Plumbing fixtures|430|380|860|steel|sanitary|is=basin wall
+p-sink-laundry|Sink-Laundry|Plumbing fixtures|600|560|860|steel|sanitary|is=basin deep=330 legs
+p-sink-wall-barrier-free-3d|Sink-Wall-Barrier Free-3D|Plumbing fixtures|510|690|860|ceramic|sanitary|is=basin wall deep=110
+p-sink-wall-oval|Sink-Wall-Oval|Plumbing fixtures|560|460|860|ceramic|sanitary|is=basin oval wall
+p-sink-wall-rectangular|Sink-Wall-Rectangular|Plumbing fixtures|560|460|860|ceramic|sanitary|is=basin wall
+p-drinking-fountain-barrier-free-3d|Drinking Fountain-Barrier Free-3D|Plumbing fixtures|460|480|320|steel|sanitary|is=fountain at=560
+p-drinking-fountain-hi-lo-3d|Drinking Fountain-Hi-Lo-3D|Plumbing fixtures|950|480|320|steel|sanitary|is=fountain at=560
+p-drinking-fountain-pedestal-3d|Drinking Fountain-Pedestal-3D|Plumbing fixtures|330|330|1000|steel|sanitary|is=fountain
+p-drinking-fountain-fully-recessed-3d|Drinking Fountain-Fully Recessed-3D|Plumbing fixtures|500|400|1000|steel|sanitary|is=fountain at=100
+p-tub-rectangular-3d|Tub-Rectangular-3D|Plumbing fixtures|1530|760|500|ceramic|sanitary|is=tub
+p-tub-free-standing-3d|Tub-Free Standing-3D|Plumbing fixtures|1700|760|600|ceramic|sanitary|is=tub free
+p-tub-jacuzzi|Tub-Jacuzzi|Plumbing fixtures|1530|1530|560|ceramic|sanitary|is=tub oval jets rim=120
+p-tub-shower-enclosure-3d|Tub-Shower Enclosure-3D|Plumbing fixtures|1530|760|500|ceramic|sanitary|is=tub shower
+p-hot-tub|Hot Tub|Plumbing fixtures|2100|2100|900|softwood|sanitary|is=tub oval jets rim=250
+p-shower-base-3d|Shower Base-3D|Plumbing fixtures|915|915|100|ceramic|sanitary|is=shower
+p-shower-base-corner|Shower Base-Corner|Plumbing fixtures|915|915|100|ceramic|sanitary|is=shower corner=cut
+p-shower-base-round-corner|Shower Base-Round Corner|Plumbing fixtures|915|915|100|ceramic|sanitary|is=shower corner=round
+p-shower-enclosure-3d|Shower Enclosure-3D|Plumbing fixtures|915|915|2000|ceramic|sanitary|is=shower nobase glass
+p-shower-base-enclosure-corner|Shower Base & Enclosure-Corner|Plumbing fixtures|915|915|2000|ceramic|sanitary|is=shower corner=cut glass
+p-shower-base-enclosure-rounded-corner|Shower Base & Enclosure-Rounded Corner|Plumbing fixtures|915|915|2000|ceramic|sanitary|is=shower corner=round glass
+p-water-heater|Water Heater|Plumbing fixtures|560|560|1500|steel|sanitary|is=heater
+fridge|Refrigerator|Specialty equipment|760|750|1750|steel|appliance|is=fridge split=1150
+s-refrigerator-built-in|Refrigerator-Built-in|Specialty equipment|1070|640|2130|steel|appliance|is=fridge doors=2
+s-freezer-upright|Freezer-Upright|Specialty equipment|760|750|1750|steel|appliance|is=fridge
+s-freezer-chest|Freezer-Chest|Specialty equipment|1100|700|870|steel|appliance|is=chest
+s-dishwasher|Dishwasher|Specialty equipment|600|600|860|steel|appliance|is=dishwasher
+s-trash-compactor|Trash Compactor|Specialty equipment|380|600|860|steel|appliance|is=dishwasher
+s-washer|Washer|Specialty equipment|690|700|980|steel|appliance|is=doors round
+s-dryer|Dryer|Specialty equipment|690|700|980|steel|appliance|is=doors round
+s-washer-dryer-stack|Washer-Dryer-Stack|Specialty equipment|690|700|1900|steel|appliance|is=stack round split=950
+s-range|Range|Specialty equipment|760|680|910|steel|appliance|is=range top
+s-oven-single-built-in|Oven Single-Built-in|Specialty equipment|760|600|720|steel|appliance|is=oven at=700
+s-oven-double-built-in|Oven Double-Built-in|Specialty equipment|760|600|1300|steel|appliance|is=oven n=2 at=400
+s-cook-top-2-unit|Cook Top-2 Unit|Specialty equipment|380|530|30|steel|appliance|is=cooktop n=2 at=910
+s-cook-top-4-unit|Cook Top-4 Unit|Specialty equipment|760|530|30|steel|appliance|is=cooktop n=4 at=910
+s-microwave|Microwave|Specialty equipment|560|400|320|steel|appliance|is=microwave at=910
+s-range-hood|Range Hood|Specialty equipment|760|500|700|steel|appliance|is=hood at=1600
+s-kitchenette-small|Kitchenette - Small|Specialty equipment|1200|610|910|steel|cabinet|doors=2 sink
+s-kitchenette-medium|Kitchenette - Medium|Specialty equipment|1800|610|910|steel|cabinet|doors=3 drawers=3 sink
+s-medicine-cabinet|Medicine Cabinet|Specialty equipment|400|120|600|steel|cabinet|doors=1 upper at=1200
+s-book-stack-5-level|Book Stack 5 level|Specialty equipment|900|500|1800|steel|shelving|n=5 double steel
+s-book-stack-6-level|Book Stack 6 level|Specialty equipment|900|500|2100|steel|shelving|n=6 double steel
+s-magazine-rack-4-shelf|Magazine Rack 4 shelf|Specialty equipment|900|400|1400|plywood|shelving|n=4 lip
+s-magazine-rack-5-shelf|Magazine Rack 5 shelf|Specialty equipment|900|400|1700|plywood|shelving|n=5 lip
+s-stack-shelving|Stack Shelving|Specialty equipment|900|300|2100|steel|shelving|n=6 steel
+s-compact-shelving|Compact Shelving|Specialty equipment|900|900|2300|steel|shelving|n=7 double steel
+s-chair-student-medium|Chair Student-Medium|Specialty equipment|420|450|760|plywood|chair|base=legs seat=400 shell pad=15
+s-chair-student-small|Chair Student-Small|Specialty equipment|360|380|620|plywood|chair|base=legs seat=330 shell pad=15
+s-desk-student|Desk Student|Specialty equipment|600|450|720|plywood|table
+s-chalk-board|Chalk Board|Specialty equipment|2400|50|1200|steel|equipment|is=board at=900
+s-drop-down-screen|Drop Down Screen|Specialty equipment|2400|120|1800|steel|equipment|is=screen at=900
+s-lectern|Lectern|Specialty equipment|600|500|1150|hardwood|equipment|is=lectern
+s-pulpit|Pulpit|Specialty equipment|1100|900|1100|hardwood|equipment|is=pulpit
+s-single-carrel|Single Carrel|Specialty equipment|900|650|1250|plywood|equipment|is=carrel
+s-dbl-sided-carrel|Dbl Sided Carrel|Specialty equipment|900|1300|1250|plywood|equipment|is=carrel double
+s-locker-single|Locker-Single|Specialty equipment|305|380|1830|steel|equipment|is=locker
+s-locker-double-stacked|Locker-Double Stacked|Specialty equipment|305|380|1830|steel|equipment|is=locker n=2
+s-elevator-electric|Elevator-Electric|Specialty equipment|1700|1600|2400|steel|equipment|is=elevator
+s-elevator-hydraulic|Elevator-Hydraulic|Specialty equipment|1700|1600|2400|steel|equipment|is=elevator ram
+s-escalator|Escalator|Specialty equipment|10500|1500|3500|steel|equipment|is=escalator
+sprinkler|Sprinkler|Specialty equipment|80|80|2750|steel
+s-fire-extinguisher-cabinet|Fire Extinguisher Cabinet|Specialty equipment|300|150|650|steel|cabinet|doors=1 glass upper at=800
+s-fire-hose-cabinet|Fire Hose Cabinet|Specialty equipment|750|200|750|steel|cabinet|doors=1 glass upper at=800
+s-exit-sign|Exit Sign|Specialty equipment|320|60|200|paint-white|lamp|is=box at=2200
+s-smoke-detector|Smoke Detector|Specialty equipment|130|130|50|paint-white|lamp|is=flat at=2650
+s-fire-alarm-wall|Fire Alarm - Wall|Specialty equipment|120|50|150|steel|electrical|at=2100
+fd-freezer-sgl-door|Freezer-Sgl Door|Food service|760|800|2050|steel|appliance|is=fridge
+fd-freezer-dbl-door|Freezer-Dbl Door|Food service|1400|800|2050|steel|appliance|is=fridge doors=2
+fd-freezer-3-door|Freezer-3 Door|Food service|2050|800|2050|steel|appliance|is=fridge doors=3
+fd-refrigerator-single|Refrigerator-Single|Food service|760|800|2050|steel|appliance|is=fridge
+fd-refrigerator-double|Refrigerator-Double|Food service|1400|800|2050|steel|appliance|is=fridge doors=2
+fd-refrigerator-overunder|Refrigerator-OverUnder|Food service|760|800|2050|steel|appliance|is=fridge split=1050
+fd-refrigerator-overunder-double|Refrigerator-OverUnder Double|Food service|1400|800|2050|steel|appliance|is=fridge doors=2 split=1050
+fd-refrigerator-walk-in|Refrigerator-Walk-In|Food service|2400|2400|2400|steel|appliance|is=fridge doors=1
+fd-range-4-burner|Range-4 Burner|Food service|610|850|910|steel|appliance|is=range top
+fd-oven-convection|Oven-Convection|Food service|970|1050|1500|steel|appliance|is=oven n=2
+fd-oven-deck|Oven-Deck|Food service|1500|1000|1600|steel|appliance|is=oven n=2
+fd-oven-pizza|Oven-Pizza|Food service|1400|1000|1500|steel|appliance|is=oven n=3
+fd-oven-warming-built-in|Oven-Warming Built-In|Food service|600|600|300|steel|appliance|is=oven at=900
+fd-blast-chiller|Blast Chiller|Food service|800|850|1700|steel|appliance|is=fridge
+fd-oven-microwave|Oven-Microwave|Food service|560|450|350|steel|appliance|is=microwave at=910
+fd-sink-3-basin|Sink-3 Basin|Food service|1900|650|910|steel|sanitary|is=basin bowls=3 deep=330 legs drain
+fd-sink-produce|Sink-Produce|Food service|1400|700|910|steel|sanitary|is=basin bowls=2 deep=330 legs drain
+fd-banquette-single|Banquette - Single|Food service|1200|650|1050|fabric|sofa|seats=2 noarms
+lab-lab-table|Lab Table|Lab equipment|1800|750|910|steel|table
+lab-lab-cart|Lab Cart|Lab equipment|900|500|900|steel|shelving|n=2 steel
+lab-shelf-unit|Shelf Unit|Lab equipment|900|300|1000|steel|shelving|n=3 steel
+lab-fridge-sgl-door|Fridge-Sgl Door|Lab equipment|760|800|2000|steel|appliance|is=fridge
+lab-fridge-dbl-door|Fridge-Dbl Door|Lab equipment|1400|800|2000|steel|appliance|is=fridge doors=2
+lab-fridge-undercounter|Fridge-UnderCounter|Lab equipment|600|600|860|steel|appliance|is=fridge
+lab-hot-air-oven|Hot Air Oven|Lab equipment|800|700|900|steel|appliance|is=oven
+lab-autoclave-vert|Autoclave-Vert|Lab equipment|700|800|1500|steel|appliance|is=doors round
+lab-autoclave-horiz|Autoclave-Horiz|Lab equipment|900|1200|1400|steel|appliance|is=doors round
+lab-bacteriological-incubator|Bacteriological Incubator|Lab equipment|800|800|1900|steel|appliance|is=fridge split=950
+st-gondola-one-sided|Gondola - One Sided|Store fixtures|1200|500|1500|steel|shelving|n=4 steel
+st-gondola-two-sided|Gondola - Two Sided|Store fixtures|1200|1000|1500|steel|shelving|n=4 double steel
+st-gondola-end|Gondola - End|Store fixtures|900|450|1500|steel|shelving|n=4 steel
+st-rack-book|Rack - Book|Store fixtures|900|350|1800|plywood|shelving|n=6
+st-rack-magazine|Rack - Magazine|Store fixtures|900|350|1500|plywood|shelving|n=5 lip
+st-rack-video|Rack - Video|Store fixtures|900|300|1800|plywood|shelving|n=8
+st-rack-wine|Rack - Wine|Store fixtures|900|350|1800|softwood|shelving|n=10
+st-display-case|Display Case|Store fixtures|1200|550|1000|plywood|cabinet|doors=2 glass shelf=2
+st-freezer-upright-two-door|Freezer - Upright Two Door|Store fixtures|1500|850|2050|steel|cabinet|doors=2 glass shelf=4
+st-freezer-upright-four-door|Freezer - Upright Four Door|Store fixtures|3000|850|2050|steel|cabinet|doors=4 glass shelf=4
+st-freezer-upright-five-door|Freezer - Upright Five Door|Store fixtures|3750|850|2050|steel|cabinet|doors=5 glass shelf=4
+st-refrigerator-upright-three-door|Refrigerator - Upright Three Door|Store fixtures|2250|850|2050|steel|cabinet|doors=3 glass shelf=4
+st-table-4-leg|Table - 4 Leg|Store fixtures|1200|750|750|hardwood|table
+st-table-display|Table - Display|Store fixtures|1500|900|800|hardwood|table|base=panel
+st-table-cylinder|Table - Cylinder|Store fixtures|900|900|750|hardwood|column|is=round
+st-vending-soda|Vending - Soda|Store fixtures|950|850|1830|steel|appliance|is=microwave
+st-vending-candy|Vending - Candy|Store fixtures|950|850|1830|steel|cabinet|doors=1 glass shelf=5
+of-cpu-tower|CPU-Tower|Office equipment|200|450|430|steel|equipment
+of-monitor|Monitor|Office equipment|520|60|330|steel|equipment|is=tv at=850
+of-copier-floor|Copier-Floor|Office equipment|650|650|1100|steel|cabinet|drawers=4 notoe
+of-shredder|Shredder|Office equipment|400|300|600|steel|site|is=bin
+t-grab-bar-3d|Grab Bar-3D|Toilet accessories|900|80|40|steel|equipment|is=grab at=840
+t-mirror|Mirror|Toilet accessories|600|20|900|aluminium|equipment|is=glass at=1000
+t-dispenser-paper-towel|Dispenser-Paper Towel|Toilet accessories|280|110|380|steel|equipment|at=1100
+t-dispenser-sanitary-napkin|Dispenser-Sanitary Napkin|Toilet accessories|280|110|650|steel|equipment|at=900
+t-trash-receptacle|Trash Receptacle|Toilet accessories|350|300|750|steel|site|is=bin
+t-changing-station-3d|Changing Station-3D|Toilet accessories|900|550|500|plywood|equipment|is=changing at=800
+t-urinal-screen-3d|Urinal Screen-3D|Toilet accessories|25|450|1050|steel|equipment|at=300
+t-toilet-stall-3d|Toilet Stall-3D|Toilet accessories|915|1520|1780|steel|equipment|is=stall
+t-toilet-stall-braced-3d|Toilet Stall-Braced-3D|Toilet accessories|915|1520|1780|steel|equipment|is=stall braced
+t-toilet-stall-ceiling-3d|Toilet Stall-Ceiling-3D|Toilet accessories|915|1520|1780|steel|equipment|is=stall ceiling
+t-toilet-stall-accessible-front-3d|Toilet Stall-Accessible-Front-3D|Toilet accessories|1520|1520|1780|steel|equipment|is=stall wide
+t-toilet-stall-accessible-side-3d|Toilet Stall-Accessible-Side-3D|Toilet accessories|1520|2130|1780|steel|equipment|is=stall wide side
+l-troffer-2x2-parabolic|Troffer - 2x2 Parabolic|Lighting fixtures|610|610|80|aluminium|lamp|is=troffer cells=4 at=2620
+l-troffer-2x4-parabolic|Troffer - 2x4 Parabolic|Lighting fixtures|1220|610|80|aluminium|lamp|is=troffer cells=6 at=2620
+l-troffer-lens|Troffer - Lens|Lighting fixtures|1220|610|80|aluminium|lamp|is=troffer at=2620
+l-ceiling-flat-round|Ceiling - Flat Round|Lighting fixtures|400|400|110|aluminium|lamp|is=flat at=2590
+l-ceiling-linear-box|Ceiling - Linear Box|Lighting fixtures|1200|150|90|aluminium|lamp|is=linear at=2610
+l-ceiling-fan|Ceiling Fan|Lighting fixtures|1320|1320|400|aluminium|lamp|is=fan blades=5 at=2300
+l-ceiling-fan2|Ceiling Fan2|Lighting fixtures|1320|1320|400|aluminium|lamp|is=fan blades=4 light at=2300
+l-downlight-recessed-can|Downlight - Recessed Can|Lighting fixtures|180|180|200|aluminium|lamp|is=can at=2700
+l-downlight-spot|Downlight - Spot|Lighting fixtures|120|120|150|aluminium|lamp|is=can at=2700
+l-downlight-strip|Downlight - Strip|Lighting fixtures|1200|70|60|aluminium|lamp|is=linear at=2640
+l-downlight-under-cabinet|Downlight - Under Cabinet|Lighting fixtures|600|80|30|aluminium|lamp|is=linear at=1340
+l-downlight-wall-washer|Downlight - Wall Washer|Lighting fixtures|200|200|220|aluminium|lamp|is=can at=2700
+l-floor-lamp-hemispheric|Floor Lamp - Hemispheric|Lighting fixtures|400|400|1600|aluminium|lamp|is=floor shade=dome
+l-floor-lamp-torchiere|Floor Lamp - Torchiere|Lighting fixtures|380|380|1800|aluminium|lamp|is=floor shade=up
+l-floor-lamp-1|Floor Lamp 1|Lighting fixtures|450|450|1550|aluminium|lamp|is=floor
+l-floor-lamp-2|Floor Lamp 2|Lighting fixtures|400|400|1500|aluminium|lamp|is=floor shade=ball
+l-pendant-disk|Pendant - Disk|Lighting fixtures|500|500|60|aluminium|lamp|is=pendant shade=disc at=1900
+l-pendant-hemisphere|Pendant - Hemisphere|Lighting fixtures|400|400|200|aluminium|lamp|is=pendant shade=dome at=1800
+l-sconce|Sconce|Lighting fixtures|250|250|250|aluminium|lamp|is=sconce shade=up at=1700
+l-sconce-flat-round|Sconce - Flat Round|Lighting fixtures|300|110|300|aluminium|lamp|is=box at=1700
+l-sconce-sphere|Sconce - Sphere|Lighting fixtures|200|250|200|aluminium|lamp|is=sconce shade=ball at=1700
+l-spot-light-exterior|Spot Light-Exterior|Lighting fixtures|250|250|200|aluminium|lamp|is=can at=2600
+l-studio-light|Studio Light|Lighting fixtures|900|900|1900|aluminium|lamp|is=stand
+l-suspended-linear-1|Suspended Linear 1|Lighting fixtures|1500|120|70|aluminium|lamp|is=linear hung at=2200
+l-suspended-linear-2|Suspended Linear 2|Lighting fixtures|2400|220|60|aluminium|lamp|is=linear hung at=2200
+l-table-lamp-hemispheric|Table Lamp - Hemispheric|Lighting fixtures|320|320|480|aluminium|lamp|is=table shade=dome
+l-table-lamp-luxo|Table Lamp - Luxo|Lighting fixtures|600|180|600|aluminium|lamp|is=arm
+l-table-lamp-1|Table Lamp 1|Lighting fixtures|380|380|620|aluminium|lamp|is=table
+l-table-lamp-2|Table Lamp 2|Lighting fixtures|300|300|450|aluminium|lamp|is=table shade=ball
+l-uplight-strip|Uplight - Strip|Lighting fixtures|1200|150|100|aluminium|lamp|is=linear hung at=2100
+l-wall-emergency-light|Wall - Emergency Light|Lighting fixtures|330|120|130|aluminium|lamp|is=spots at=2200
+l-wall-cylinder|Wall Cylinder|Lighting fixtures|130|180|300|aluminium|lamp|is=box at=1800
+l-wall-lamp-bracket|Wall Lamp - Bracket|Lighting fixtures|250|350|280|aluminium|lamp|is=sconce at=1600
+l-bollard-light|Bollard Light|Lighting fixtures|180|180|1000|aluminium|lamp|is=bollard
+l-street-light|Street Light|Lighting fixtures|2200|300|8000|aluminium|lamp|is=street
+l-street-light-2|Street Light 2|Lighting fixtures|3600|300|8000|aluminium|lamp|is=street double
+l-wall-pack-exterior|Wall Pack - Exterior|Lighting fixtures|330|200|250|aluminium|lamp|is=box at=2800
+light|Ceiling light|Lighting fixtures|600|600|2700|aluminium
+socket|Outlet-Duplex|Electrical fixtures|70|12|115|plaster|electrical|outlets=2 at=400
+switch|Switch-Single|Electrical fixtures|70|12|115|plaster|electrical|switches=1 at=1150
+e-outlet-single|Outlet-Single|Electrical fixtures|70|12|115|plaster|electrical|outlets=1 rows=1 at=400
+e-outlet-gfi|Outlet-GFI|Electrical fixtures|70|12|115|plaster|electrical|outlets=2 at=400
+e-outlet-quadruplex|Outlet-Quadruplex|Electrical fixtures|115|12|115|plaster|electrical|outlets=4 at=400
+e-outlet-triplex|Outlet-Triplex|Electrical fixtures|70|12|115|plaster|electrical|outlets=3 rows=3 at=400
+e-outlet-range|Outlet-Range|Electrical fixtures|115|12|115|plaster|electrical|outlets=1 rows=1 at=400
+e-outlet-communications|Outlet-Communications|Electrical fixtures|70|12|115|plaster|electrical|outlets=1 rows=1 at=400
+e-outlet-single-switch|Outlet-Single & Switch|Electrical fixtures|115|12|115|plaster|electrical|outlets=1 rows=1 switches=1 at=1150
+e-outlet-duplex-switch|Outlet-Duplex & Switch|Electrical fixtures|115|12|115|plaster|electrical|outlets=2 switches=1 at=1150
+e-switch-double|Switch-Double|Electrical fixtures|115|12|115|plaster|electrical|switches=2 at=1150
+e-switch-three-way|Switch-Three Way|Electrical fixtures|70|12|115|plaster|electrical|switches=1 at=1150
+e-switch-four-way|Switch-Four Way|Electrical fixtures|70|12|115|plaster|electrical|switches=1 at=1150
+e-switch-dimmer|Switch-Dimmer|Electrical fixtures|70|12|115|plaster|electrical|switches=1 dial at=1150
+e-outlet-floor-single|Outlet Floor-Single|Electrical fixtures|110|110|8|steel|electrical|is=floor n=1
+e-outlet-floor-duplex|Outlet Floor-Duplex|Electrical fixtures|160|110|8|steel|electrical|is=floor n=2
+e-speaker-ceiling|Speaker-Ceiling|Electrical fixtures|250|250|100|paint-white|electrical|is=speaker at=2700
+e-thermostat|Thermostat|Electrical fixtures|85|25|120|plaster|electrical|is=thermostat at=1500
+e-clock-classroom-wall|Clock Classroom-Wall|Electrical fixtures|320|50|320|plaster|electrical|is=clock at=2100
+panel|Electrical Panel|Electrical equipment|510|150|1000|steel|electrical|is=panel at=900
+m-air-conditioner-outside-unit|Air Conditioner-Outside Unit|Mechanical equipment|800|800|850|steel|mechanical|is=condenser
+m-boiler|Boiler|Mechanical equipment|650|750|1000|steel|mechanical|flue
+m-furnace|Furnace|Mechanical equipment|530|740|1100|steel|mechanical|flue
+m-fan-coil-unit|Fan Coil Unit|Mechanical equipment|1000|250|650|steel|mechanical
+m-oil-tank-residential|Oil Tank-Residential|Mechanical equipment|1520|700|1150|steel|mechanical|is=tank
+m-radiator-cast-iron|Radiator-Cast Iron|Mechanical equipment|900|180|650|steel|mechanical|is=radiator
+m-radiator-hydronic-baseboard|Radiator-Hydronic Baseboard|Mechanical equipment|1500|75|200|steel|mechanical|is=panel at=20
+m-radiator-panel-wall|Radiator-Panel-Wall|Mechanical equipment|1000|100|600|steel|mechanical|is=radiator pitch=40 at=150
+m-round-supply-diffuser|Round Supply Diffuser|Mechanical equipment|300|300|150|steel|mechanical|is=grille round at=2700
+m-square-supply-diffuser|Square Supply Diffuser|Mechanical equipment|600|600|200|steel|mechanical|is=grille at=2700
+m-square-return-register|Square Return Register|Mechanical equipment|600|600|150|steel|mechanical|is=slots at=2700
+m-supply-register-floor|Supply Register-Floor|Mechanical equipment|300|150|60|steel|mechanical|is=slots
+m-wood-stove|Wood Stove|Mechanical equipment|650|550|750|steel|mechanical|is=stove
+ahu|Air handling unit|Mechanical equipment|2000|1000|1400|steel
+pump|Pump|Mechanical equipment|600|400|500|steel
+fan|Extract fan|Mechanical equipment|500|500|2600|steel
+diffuser|Supply diffuser|Air terminals|600|600|2700|aluminium
+valve|Valve|Pipe accessories|250|120|2500|steel
+damper|Damper|Duct accessories|400|200|2500|aluminium
+col-rectangular-column|Rectangular Column|Columns|610|610|3000|concrete|column
+col-round-column|Round Column|Columns|600|600|3000|concrete|column|is=round
+col-chamfered-column|Chamfered Column|Columns|610|610|3000|concrete|column|is=chamfered
+col-column-1|Column 1|Columns|450|450|3000|plaster|column|is=based
+col-doric-column|Doric Column|Columns|600|600|3000|marble|column|is=classical doric
+col-tuscan-column|Tuscan Column|Columns|500|500|3000|marble|column|is=classical
+col-metal-clad-column|Metal Clad Column|Columns|600|600|3000|aluminium|column|is=clad
+col-pilaster-1|Pilaster 1|Columns|450|150|3000|plaster|column|is=based wall
+col-wood-timber-column|Wood Timber Column|Columns|200|200|3000|softwood|column
+site-bench|Park Bench|Site|1800|600|850|hardwood|site|is=bench
+bollard|Bollard 1|Site|150|150|900|steel|site|is=bollard
+site-bollard-2|Bollard 2|Site|220|220|1000|steel|site|is=bollard band
+bikes|Bike Stand|Site|800|500|800|steel|site|is=bikes n=1
+site-building-sign|Building Sign|Site|2400|300|1800|aluminium|site|is=sign clear=500
+site-retail-sign|Retail Sign|Site|2000|300|3500|aluminium|site|is=sign clear=2300
+site-retail-sign-tower|Retail Sign Tower|Site|2500|300|8000|aluminium|site|is=sign tower clear=6000
+site-project-sign|Project Sign|Site|2400|300|2200|plywood|site|is=sign clear=900
+site-dumpster|Dumpster|Site|1830|1500|1400|steel|site|is=bin
+site-trash-can|Trash Can|Site|600|600|950|steel|site|is=bin
+site-flag-pole|Flag Pole|Site|1800|400|8000|steel|site|is=flag
+site-gas-pump|Gas Pump|Site|900|600|1700|steel|site|is=pump
+site-pay-phone|Pay Phone|Site|600|400|2000|steel|site|is=phone
+site-planter|Planter|Site|1200|600|500|concrete|site|is=planter
+site-planting-urn-1|Planting Urn 1|Site|700|700|800|concrete|site|is=planter urn
+site-precast-steps|Precast Steps|Site|1500|1500|500|concrete|site|is=steps n=3
+site-tree-grate-circle|Tree Grate-Circle|Site|1500|1500|30|steel|site|is=grate round
+site-tree-grate-square|Tree Grate-Square|Site|1500|1500|30|steel|site|is=grate
+site-trellis|Trellis|Site|3000|2400|2600|softwood|site|is=trellis
+site-fence-temp-chainlink|Fence_Temp_Chainlink|Site|3000|60|1800|steel|site|is=fence
+site-fence-temp-chainlink-gate-single|Fence_Temp_Chainlink Gate-Single|Site|1200|60|1800|steel|site|is=fence
+site-fence-temp-chainlink-gate-double|Fence_Temp_Chainlink Gate-Double|Site|3600|60|1800|steel|site|is=fence double
+site-safety-barricade|Safety Barricade|Site|2400|600|1050|steel|site|is=barricade
+site-safety-light|Safety Light|Site|250|250|400|steel|site|is=beacon
+site-scaffolding|Scaffolding|Site|2100|1500|4000|steel|site|is=scaffold
+site-storage-container|Storage Container|Site|6060|2440|2590|steel|site|is=container
+site-construction-trailer|Construction Trailer|Site|9000|3000|3200|aluminium|site|is=container door
+site-porta-john|Porta-John|Site|1100|1200|2300|paint-blue|site|is=booth
+site-rubbish-chute|Rubbish Chute|Site|800|800|6000|steel|site|is=chute
+site-surveying-equipment|Surveying Equipment|Site|900|900|1600|steel|site|is=tripod
+site-hay-bail|Hay Bail|Site|1000|500|450|softwood|site|is=bale
+site-fire-hydrant|Fire Hydrant|Site|400|350|850|paint-blue|site|is=hydrant
+site-manhole|Manhole|Site|700|700|30|steel|site|is=manhole
+site-catch-basin|Catch Basin|Site|750|750|50|steel|site|is=basin
+site-utility-pole|Utility Pole|Site|2400|400|10000|softwood|site|is=pole
+lamp|Lamp post|Site|150|150|4000|steel
+parking|Parking Space|Parking|2500|5000|5|paint-white|site|is=space
+par-parking-space-ada|Parking Space - ADA|Parking|4000|5000|5|paint-white|site|is=space ada aisle=1500
+par-parking-island-double-sided|Parking Island-Double Sided|Parking|10000|2000|150|paint-white|site|is=island
+par-parking-island-single-sided|Parking Island-Single Sided|Parking|5000|2000|150|paint-white|site|is=island single
+par-direction-arrows-straight|Direction Arrows - Straight|Parking|1000|3000|5|paint-white|site|is=arrow straight
+par-direction-arrows-turn|Direction Arrows - Turn|Parking|1500|3000|5|paint-white|site|is=arrow turn
+par-direction-arrows-straight-turn|Direction Arrows - Straight & Turn|Parking|1500|3000|5|paint-white|site|is=arrow straight turn
+par-pavement-stripe|Pavement Stripe|Parking|100|5000|5|paint-white|site|is=stripe
+par-shopping-cart-return|Shopping Cart Return|Parking|3500|1500|1100|paint-white|site|is=carts
+tree|Tree - Deciduous|Planting|5000|5000|7000|softwood|plant|is=deciduous
+pl-tree-conifer|Tree - Conifer|Planting|4000|4000|9000|softwood|plant|is=conifer
+pl-shrub|Shrub|Planting|1000|1000|900|softwood|plant|is=shrub
+car|Car|Entourage|1800|4400|1450|steel|vehicle
+en-van|Van|Entourage|2000|5000|2000|steel|vehicle|is=van
+en-semi-truck|Semi Truck|Entourage|2500|15000|4000|steel|vehicle|is=semi
+en-truck-pick-up|Truck - Pick-Up|Entourage|2000|5500|1850|steel|vehicle|is=pickup

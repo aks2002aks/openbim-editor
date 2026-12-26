@@ -182,6 +182,14 @@ fn an_organisation_from_setup_to_working_together() {
     assert_eq!(ben.ok("GET", "projects", Value::Null)[0]["role"], "edit");
     assert_eq!(ben.call("POST", &format!("projects/{id}/share"), json!({ "link": "edit" })).0, 403);
 
+    // The shapes of the file it came from go with it, for those who may open it.
+    let shapes = json!({ "v": 1, "project": {}, "sources": {}, "items": [], "positions": "" });
+    assert_eq!(asha.ok("GET", &format!("projects/{id}/shapes"), Value::Null), Value::Null);
+    assert_eq!(asha.call("POST", &format!("projects/{id}/shapes"), json!({ "v": 2 })).0, 400);
+    asha.ok("POST", &format!("projects/{id}/shapes"), shapes.clone());
+    assert_eq!(ben.ok("GET", &format!("projects/{id}/shapes"), Value::Null), shapes);
+    assert_eq!(Browser::new(port).call("GET", &format!("projects/{id}/shapes"), Value::Null).0, 401);
+
     // Both open it. Until collaboration starts, only Asha, who came first, can draw.
     let (hello_a, hears_a) = asha.follow(&id);
     let (hello_b, hears_b) = ben.follow(&id);

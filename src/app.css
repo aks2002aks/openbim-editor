@@ -412,3 +412,17 @@ h2 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 8px; font-siz
 .quick button.wide[hidden] { display: none; }
 .statusbar select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 3px; }
 :root[data-theme="dark"] #viewpick { background: color-mix(in srgb, var(--panel) 85%, transparent); }
+
+/* The family library. */
+.library { height: min(760px, 88vh); }
+.dialog.library { width: min(1060px, 96vw); }
+.library .dialog-body { grid-template-columns: 200px minmax(0, 1fr); padding: 0; gap: 0; overflow: hidden; }
+.library .settings-tabs { overflow: auto; }
+.library .settings-tabs button { padding: 4px 10px; }
+.library .settings-page > input { width: 100%; margin: 6px 0 10px; }
+.library-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.dialog button.family { display: grid; gap: 1px; align-content: start; padding: 6px; text-align: left; }
+.dialog button.family:hover { border-color: var(--accent); background: var(--accent-soft); }
+.family canvas { width: 100%; aspect-ratio: 15 / 11; background: color-mix(in srgb, var(--raised) 50%, var(--panel)); border-radius: 3px; }
+.family strong { font-weight: 600; overflow-wrap: anywhere; }
+.family small { color: var(--muted); }

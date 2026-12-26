@@ -113,6 +113,11 @@ impl Room {
         (id, events)
     }
 
+    /// The shapes kept with the project have changed: everyone fetches them again.
+    pub fn say_shapes(&mut self) {
+        self.tell(&json!({ "t": "shapes" }).to_string(), None);
+    }
+
     pub fn leave(&mut self, conn: &str, at: u64) {
         let Some(gone) = self.conns.remove(conn) else { return };
         self.used = at;

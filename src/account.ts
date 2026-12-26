@@ -231,19 +231,20 @@ export function openSignIn(message = ''): Promise<void> {
 const ROLE: Record<Role, string> = { owner: 'yours', edit: 'can edit', view: 'can view' };
 
 /** Put a project on the server and open it there. Returns its name. */
-export async function addProject(project: Project, together: Together): Promise<string> {
+export async function addProject(project: Project, together: Together, shapes: object | null = null): Promise<string> {
   const { id, name } = await post<{ id: string; name: string }>('projects', { project });
+  if (shapes) await post(`projects/${id}/shapes`, shapes);
   await together.open(id);
   return name;
 }
 
 /** The projects on the server: open one, make one, put the one on screen there. */
-export function openProjects(store: Store, together: Together, say: Say, empty: () => Project): void {
+export function openProjects(store: Store, together: Together, say: Say, empty: () => Project, toServer: (project: Project) => Promise<string>): void {
   const { box, body, foot } = dialog('Projects on the server', true);
   body.classList.add('stack');
   const list = el('div', {});
-  const add = async (project: Project) => {
-    await addProject(project, together);
+  const add = async (project: Project, put: (project: Project) => Promise<string>) => {
+    await put(project);
     box.close();
     say(`"${project.name}" is on the server. Changes are saved as you make them.`);
   };
@@ -251,9 +252,9 @@ export function openProjects(store: Store, together: Together, say: Say, empty: 
   body.append(
     el('div', { class: 'row' }, name, action(foot, 'New project', async () => {
       if (!name.value.trim()) throw new Error('Type a name for the new project.');
-      await add({ ...empty(), name: name.value.trim() });
+      await add({ ...empty(), name: name.value.trim() }, (project) => addProject(project, together));
     }, true)),
-    ...(together.project ? [] : [el('div', { class: 'row' }, action(foot, `Add "${store.project.name}" to the server`, () => add(structuredClone(store.project))), el('span', { class: 'note inline', textContent: 'The project on screen is only in this browser.' }))]),
+    ...(together.project ? [] : [el('div', { class: 'row' }, action(foot, `Add "${store.project.name}" to the server`, () => add(structuredClone(store.project), toServer)), el('span', { class: 'note inline', textContent: 'The project on screen is only in this browser.' }))]),
     list,
   );
   const show = async () => {
