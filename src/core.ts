@@ -31,6 +31,7 @@ export const library: {
   openingFamilies: import('./model').OpeningType[];
   stairKinds: [string, string][];
   railingKinds: [string, string][];
+  balusters: [string, string][];
 } = JSON.parse(wasm.library());
 
 /**

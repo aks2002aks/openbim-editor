@@ -144,6 +144,7 @@ pub fn library_json() -> String {
         "openingFamilies": crate::openings::library(),
         "stairKinds": crate::solids::STAIR_KINDS,
         "railingKinds": crate::solids::RAILING_KINDS,
+        "balusters": crate::solids::BALUSTERS,
     })
     .to_string()
 }

@@ -2275,6 +2275,7 @@ function openRvt(bytes: Uint8Array, fileName: string): Promise<string> {
           const glb = msg.glb as Uint8Array;
           const segments = await view3d.setReference(
             glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength) as ArrayBuffer,
+            msg.levels,
           );
           if (!segments.length) {
             view3d.clearReference();
@@ -2283,6 +2284,7 @@ function openRvt(bytes: Uint8Array, fileName: string): Promise<string> {
           }
           plan.setUnderlay(segments);
           $<HTMLButtonElement>('clear-rvt').disabled = false;
+          renderFloorList();
           const release = msg.release ? ` (Revit ${msg.release})` : '';
           resolve(
             `${fileName}${release} is shown as a reference: ${msg.entities} elements read. ` +
@@ -2350,7 +2352,8 @@ function importRvtFile(bytes: Uint8Array, fileName: string): Promise<string> {
           showFiled(null);
           store.load(read);
           plan.fit();
-          view3d.fit();
+          view3d.setFloor(null);
+          renderFloorList();
           const count = (n: number, one: string, many = `${one}s`) => (n ? `${n} ${n === 1 ? one : many}` : '');
           const direct = [count(mapped.walls, 'wall'), count(mapped.curtainWalls, 'curtain wall'), count(mapped.doors, 'door'), count(mapped.windows, 'window'), count(mapped.wallOpenings, 'wall opening'), count(mapped.floors, 'floor'), count(mapped.rooms, 'room'), count(mapped.components, 'component'), count(mapped.wallTypes, 'wall type'), count(mapped.materials, 'material')].filter(Boolean).join(', ');
           const fitted = [count(read.slabs.length - mapped.floors, 'floor or roof', 'floors and roofs'), count(read.columns.length, 'column'), count(read.stairs.length, 'stair'), count(read.members.length, 'beam')].filter(Boolean).join(', ');
@@ -2434,7 +2437,10 @@ together.onShapes = async (id) => {
   showFiled(data, false);
   borrowedShapes = true;
 };
-together.onOpened = () => view3d.fit();
+together.onOpened = () => {
+  view3d.setFloor(null);
+  renderFloorList();
+};
 store.onKept = () => {
   if (!borrowedShapes) return;
   borrowedShapes = false;
@@ -2465,10 +2471,11 @@ async function importIfcFile(bytes: Uint8Array, fileName: string): Promise<strin
 
 /** Read an IFC file and show it as the reference model. Resolves with a line about it. */
 async function openIfc(bytes: Uint8Array, fileName: string): Promise<string> {
-  const { root, elements } = await readIfc(bytes);
+  const { root, elements, levels } = await readIfc(bytes);
   if (!root.children.length) throw new Error('It opened, but it holds no geometry to show.');
-  plan.setUnderlay(view3d.setReferenceObject(root));
+  plan.setUnderlay(view3d.setReferenceObject(root, levels));
   $<HTMLButtonElement>('clear-rvt').disabled = false;
+  renderFloorList();
   return `${fileName} is shown as a reference: ${elements} elements with geometry. It is not editable and is not saved with the project.`;
 }
 
@@ -3254,6 +3261,7 @@ function stairProps(stair: Stair): HTMLElement[] {
       }),
     ),
     ...(stair.railings ? [selectField('Railing type', library.railingKinds, stair.railingType ?? 'glass', (v) => edit((t) => (t.railingType = v)))] : []),
+    ...(stair.railings && stair.railingType === 'guardrail-rect' ? [selectField('Balusters', library.balusters, stair.baluster ?? 'square', (v) => edit((t) => (t.baluster = v)))] : []),
     note(
       stair.shape === 'l' || stair.shape === 'u'
         ? `${count} risers of ${lengthWithUnit(riser)}. The line drawn is the first flight; the landing and the second flight follow from its top. It climbs this level's wall height.`
@@ -3469,6 +3477,7 @@ function railingProps(r: Railing): HTMLElement[] {
   const edit = editor('railing', r.id);
   return [
     selectField('Type', library.railingKinds, r.kind ?? 'guardrail-rect', (v) => edit((x) => (x.kind = v))),
+    ...((r.kind ?? 'guardrail-rect') === 'guardrail-rect' ? [selectField('Balusters', library.balusters, r.baluster ?? 'square', (v) => edit((x) => (x.baluster = v)))] : []),
     mmField('Height', r.height, 300, (v) => edit((x) => (x.height = v))),
     mmField('Rise to its end', store.project.data?.[r.id]?.rise ?? 0, -50000, (v) => {
       try {
@@ -4365,8 +4374,26 @@ function sectionProps(x: Section): HTMLElement[] {
   ];
 }
 
+/** The whole building, or one of its floors, for the 3D window. */
+function renderFloorList(): void {
+  const select = $<HTMLSelectElement>('view3d-floor');
+  const wanted: [string, string][] = [['', 'Whole building'], ...view3d.floors().map((f) => [f.key, f.name] as [string, string])];
+  if (wanted.map((w) => w.join('=')).join('|') !== [...select.options].map((o) => `${o.value}=${o.text}`).join('|')) select.replaceChildren(...wanted.map(([value, text]) => new Option(text, value)));
+  // A floor that is no longer there gives way to the whole building.
+  if (view3d.floor !== null && !wanted.some(([key]) => key === view3d.floor)) view3d.setFloor(null);
+  select.value = view3d.floor ?? '';
+}
+$<HTMLSelectElement>('view3d-floor').addEventListener('change', (e) => {
+  const select = e.target as HTMLSelectElement;
+  view3d.setFloor(select.value || null);
+  // The section box is sized to what is shown.
+  applySectionBox();
+  status(select.value ? `Showing ${select.selectedOptions[0].text} by itself${store.project.walls.length ? ', without its ceilings or the roof over it' : ''}. Choose Whole building to see everything.` : 'Showing the whole building.');
+});
+
 /** The 3D window's list of views: the fixed ones, then a view for each section line. */
 function renderViewList(): void {
+  renderFloorList();
   const select = $<HTMLSelectElement>('view3d-view');
   const fixed: [string, string][] = [
     ['3d', '3D'], ['walk', 'Walkthrough'], ['top', 'Top'], ['south', 'South elevation'], ['north', 'North elevation'], ['east', 'East elevation'], ['west', 'West elevation'],

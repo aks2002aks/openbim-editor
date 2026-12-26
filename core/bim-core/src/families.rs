@@ -1563,6 +1563,130 @@ fn equipment(k: &Words, w: f64, d: f64, h: f64) -> Parts {
     }
 }
 
+/// A family described piece by piece in `families.txt`, in hundredths of its width, height and depth. Each piece is
+/// a word: a letter, its numbers and its finish, and at the end, after a star, how often it is repeated and how far apart.
+///
+/// b,x0,x1,y0,y1,z0,z1 a box; c,x,z,y0,y1,r0,r1 an upright cylinder or cone; l,x,y,z,x,y,z,r a round bar;
+/// s,x,y,z,rx,ry,rz a ball; o,x,z,rx,rz,y0,y1 an upright oval; r,x,z,rx,rz,inner,y0,y1 a ring;
+/// p,y0,y1,x,z,... an outline from above; f,z0,z1,x,y,... an outline from the front; t,y,r,y,r,... a turned shape.
+fn kit(words: &str, w: f64, d: f64, h: f64) -> Parts {
+    let mut out = vec![];
+    for word in words.split(' ') {
+        let (piece, repeat) = word.split_once('*').unwrap_or((word, "1"));
+        let mut fields: Vec<&str> = piece.split(',').collect();
+        if fields.len() < 4 {
+            continue;
+        }
+        let look = match fields.pop().unwrap_or("w") {
+            "m" => METAL,
+            "d" => DARK,
+            "g" => GLASS,
+            "h" => WHITE,
+            "b" => BLACK_GLASS,
+            "c" => CLOTH,
+            "o" => WOOD,
+            "r" => RED,
+            "l" => LIGHT,
+            "n" => CONCRETE,
+            "y" => Look::Paint(0xe0b02c, 0.0),
+            "f" => LEAF,
+            "s" => Look::Paint(0xd9a78b, 0.0),
+            "i" => Look::Paint(0x3d5a80, 0.0),
+            "a" => WATER,
+            _ => OWN,
+        };
+        let v: Vec<f64> = fields[1..].iter().filter_map(|n| n.parse::<f64>().ok()).map(|n| n / 100.0).collect();
+        if v.len() != fields.len() - 1 {
+            continue;
+        }
+        let made: Parts = match (fields[0], v.as_slice()) {
+            ("b", [x0, x1, y0, y1, z0, z1]) => vec![bx(x0 * w, x1 * w, y0 * h, y1 * h, z0 * d, z1 * d, look)],
+            ("c", [x, z, y0, y1, r0, r1]) => vec![cyl(x * w, z * d, y0 * h, y1 * h, r0 * w, r1 * w, look)],
+            ("l", [x0, y0, z0, x1, y1, z1, r]) => vec![bar([x0 * w, y0 * h, z0 * d], [x1 * w, y1 * h, z1 * d], r * w, look)],
+            ("s", [x, y, z, rx, ry, rz]) => vec![ball(x * w, y * h, z * d, rx * w, ry * h, rz * d, look)],
+            ("o", [x, z, rx, rz, y0, y1]) => vec![oval(x * w, z * d, rx * w, rz * d, y0 * h, y1 * h, look)],
+            ("r", [x, z, rx, rz, inner, y0, y1]) => ring(x * w, z * d, (rx * w, rz * d), (rx * w * inner, rz * d * inner), y0 * h, y1 * h, look),
+            ("p", [y0, y1, rest @ ..]) if rest.len() >= 6 => vec![(Form::Plan(rest.chunks_exact(2).map(|p| (p[0] * w, p[1] * d)).collect(), y0 * h, y1 * h), look)],
+            ("f", [z0, z1, rest @ ..]) if rest.len() >= 6 => vec![(Form::Side(rest.chunks_exact(2).map(|p| (p[0] * w, p[1] * h)).collect(), z0 * d, z1 * d), look)],
+            ("t", rest) => rest.chunks_exact(2).collect::<Vec<_>>().windows(2).filter(|s| s[1][0] > s[0][0]).map(|s| cyl(0.0, 0.0, s[0][0] * h, s[1][0] * h, s[0][1] * w, s[1][1] * w, look)).collect(),
+            _ => continue,
+        };
+        let mut step = repeat.split(',').map(|n| n.parse::<f64>().unwrap_or(0.0));
+        let times = step.next().unwrap_or(1.0).max(1.0) as usize;
+        let by: Vec<f64> = step.map(|n| n / 100.0).collect();
+        let at = |k: usize| by.get(k).copied().unwrap_or(0.0);
+        for i in 0..times {
+            let i = i as f64;
+            out.extend(made.iter().map(|(form, look)| (form.moved(at(0) * w * i, at(1) * h * i, at(2) * d * i), *look)));
+        }
+    }
+    out
+}
+
+/// What a flat symbol is the drawing of: another family from above, at the symbol's size.
+fn drawn_from(f: &Family) -> Option<&'static str> {
+    (f.build == "flat").then(|| Words(f.words).get("of")).flatten()
+}
+
+/// Pieces seen from above: the outline of each of the larger ones, the lowest first.
+pub fn from_above(parts: Parts, w: f64, d: f64) -> Vec<Vec<[f64; 2]>> {
+    let round = |x: f64, z: f64, rx: f64, rz: f64| (0..24).map(|i| TAU * f64::from(i) / 24.0).map(|t| [x + rx * t.cos(), z + rz * t.sin()]).collect::<Vec<_>>();
+    let flat = |x0: f64, x1: f64, z0: f64, z1: f64| vec![[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+    // A round rim is made of many short pieces side by side: from above it is one oval.
+    let short = |f: &Form| matches!(f, Form::Plan(o, ..) if o.len() == 4 && (0..4).any(|i| (o[i].0 - o[(i + 1) % 4].0).abs() > 1e-6 && (o[i].1 - o[(i + 1) % 4].1).abs() > 1e-6));
+    let mut forms: Vec<Form> = parts.into_iter().map(|p| p.0).collect();
+    let rim: Vec<(f64, f64, f64)> = forms.iter().filter(|f| short(f)).flat_map(|f| if let Form::Plan(o, _, y1) = f { o.iter().map(|p| (p.0, p.1, *y1)).collect() } else { vec![] }).collect();
+    let mut ovals = vec![];
+    if rim.len() >= 64 {
+        forms.retain(|f| !short(f));
+        let ends = |k: fn(&(f64, f64, f64)) -> f64| rim.iter().map(k).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));
+        let (x, z, y) = (ends(|p| p.0), ends(|p| p.1), ends(|p| p.2));
+        let (rx, rz, mx, mz) = ((x.1 - x.0) / 2.0, (z.1 - z.0) / 2.0, (x.0 + x.1) / 2.0, (z.0 + z.1) / 2.0);
+        ovals.push((y.1, 4.0 * rx * rz, round(mx, mz, rx, rz)));
+        ovals.push((y.1 + 1e-6, 3.0 * rx * rz, round(mx, mz, rx * 0.82, rz * 0.85)));
+    }
+    let mut seen: Vec<(f64, f64, Vec<[f64; 2]>)> = forms
+        .into_iter()
+        .map(|form| match form {
+            Form::Box([x0, x1, _, y1, z0, z1]) => (y1, (x1 - x0) * (z1 - z0), flat(x0, x1, z0, z1)),
+            Form::Plan(o, _, y1) => {
+                let ends = |k: fn(&(f64, f64)) -> f64| o.iter().map(k).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));
+                let (x, z) = (ends(|p| p.0), ends(|p| p.1));
+                (y1, (x.1 - x.0) * (z.1 - z.0), o.iter().map(|p| [p.0, p.1]).collect())
+            }
+            Form::Side(o, z0, z1) => {
+                let x = o.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
+                (o.iter().map(|p| p.1).fold(f64::MIN, f64::max), (x.1 - x.0) * (z1 - z0), flat(x.0, x.1, z0, z1))
+            }
+            Form::Bar(a, b, r0, r1) => {
+                let r = r0.max(r1);
+                if (a[0] - b[0]).hypot(a[2] - b[2]) < 1e-6 { (a[1].max(b[1]), 4.0 * r * r, round(a[0], a[2], r, r)) } else {
+                    // Lying or leaning: the strip it covers.
+                    let l = (b[0] - a[0]).hypot(b[2] - a[2]);
+                    let (nx, nz) = (-(b[2] - a[2]) / l * r, (b[0] - a[0]) / l * r);
+                    (a[1].max(b[1]), 2.0 * r * l, vec![[a[0] - nx, a[2] - nz], [b[0] - nx, b[2] - nz], [b[0] + nx, b[2] + nz], [a[0] + nx, a[2] + nz]])
+                }
+            }
+            Form::Ball(m, r) => (m[1] + r[1], 4.0 * r[0] * r[2], round(m[0], m[2], r[0], r[2])),
+        })
+        .chain(ovals)
+        .filter(|(_, area, o)| *area > w * d * 0.004 && !o.is_empty())
+        .collect();
+    // Enough to know it by; the rest would only be a smudge.
+    seen.sort_by(|a, b| b.1.total_cmp(&a.1));
+    seen.truncate(40);
+    seen.sort_by(|a, b| a.0.total_cmp(&b.0));
+    seen.into_iter().map(|(_, _, o)| o).collect()
+}
+
+/// A built-in component from above. A flat symbol is drawn as what it stands for.
+pub fn outlines(id: &str, w: f64, d: f64, h: f64) -> Vec<Vec<[f64; 2]>> {
+    match family(id).and_then(drawn_from).and_then(family) {
+        Some(of) => from_above(parts(of.id, w, d, of.height), w, d),
+        None => from_above(parts(id, w, d, h), w, d),
+    }
+}
+
 /// The pieces a component of a built-in family is made of, at its size.
 pub fn parts(id: &str, w: f64, d: f64, h: f64) -> Parts {
     let Some(f) = family(id) else { return vec![bx(-w / 2.0, w / 2.0, 0.0, h, -d / 2.0, d / 2.0, OWN)] };
@@ -1586,18 +1710,58 @@ pub fn parts(id: &str, w: f64, d: f64, h: f64) -> Parts {
         "plant" => plant(&k, w, d, h),
         "vehicle" => vehicle(&k, w, d, h),
         "equipment" => equipment(&k, w, d, h),
+        "kit" => kit(f.words, w, d, h),
+        "baluster" => crate::solids::baluster(k.get("is").unwrap_or(""), 0.0, h, w / 2.0).into_iter().map(|form| (form, OWN)).collect(),
+        "flat" => {
+            // Lines on the floor, as wide as a pen would make them.
+            let pen = 0.006_f64.max(w.max(d) * 0.003);
+            outlines(id, w, d, h)
+                .into_iter()
+                .flat_map(|o| {
+                    let n = o.len();
+                    (0..n).map(move |i| (o[i], o[(i + 1) % n])).collect::<Vec<_>>()
+                })
+                .filter_map(|(a, b)| {
+                    let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+                    let (nx, nz) = (-(b[1] - a[1]) / l * pen, (b[0] - a[0]) / l * pen);
+                    (l > 1e-6).then(|| (Form::Plan(vec![(a[0] - nx, a[1] - nz), (b[0] - nx, b[1] - nz), (b[0] + nx, b[1] + nz), (a[0] + nx, a[1] + nz)], 0.0, h), DARK))
+                })
+                .collect()
+        }
         // As they were before the library: boxes, for what hangs at its height.
         _ => return crate::geometry::component_parts(id, w, d, h).into_iter().map(|p| bx(p.x - p.sx / 2.0, p.x + p.sx / 2.0, p.y - p.sy / 2.0, p.y + p.sy / 2.0, p.z - p.sz / 2.0, p.z + p.sz / 2.0, OWN)).collect(),
     };
     // Wall and ceiling pieces of a cabinet stand at the height they are hung at.
-    let up = if f.build == "cabinet" { k.mm("at", 0.0) } else { 0.0 };
-    if up > 0.0 { placed(built, 0, 0.0, up, 0.0) } else { built }
+    let up = if ["cabinet", "kit"].contains(&f.build) { k.mm("at", 0.0) } else { 0.0 };
+    let mut built = if up > 0.0 { placed(built, 0, 0.0, up, 0.0) } else { built };
+    // Some come with another inside: a stall with its toilet, against the back.
+    if let Some(with) = k.get("with").and_then(family) {
+        built.extend(placed(parts(with.id, with.width, with.depth, with.height), 0, 0.0, 0.0, -d / 2.0 + with.depth / 2.0 + 0.02));
+    }
+    built
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn every_word_of_every_kit_and_every_reference_is_understood() {
+        for f in FAMILIES.iter() {
+            if f.build == "kit" {
+                for word in f.words.split(' ').filter(|w| !w.contains('=')) {
+                    assert!(!kit(word, f.width, f.depth, f.height).is_empty(), "{}: {word}", f.name);
+                }
+            }
+            for key in ["of", "with"] {
+                if let Some(id) = Words(f.words).get(key) {
+                    assert!(family(id).is_some(), "{}: {id}", f.name);
+                }
+            }
+            assert!(!outlines(f.id, f.width, f.depth, f.height).is_empty() || f.build == "kit" || f.build == "", "{} draws nothing in plan", f.name);
+        }
+    }
 
     #[test]
     fn every_family_is_built_within_reach_of_its_size() {

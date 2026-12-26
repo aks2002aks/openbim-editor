@@ -49,6 +49,8 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 /* A panel keeps its tools on one line and never squeezes: a ribbon wider than the window scrolls sideways inside itself. */
 .tabpanel > * { flex: none; }
 .tabpanel[hidden] { display: none; }
+/* What is hidden stays hidden, whatever way its kind is otherwise laid out. */
+[hidden] { display: none !important; }
 .group { display: grid; grid-template-rows: 1fr auto; padding: 0 8px; border-right: 1px solid var(--line); }
 .tools { display: flex; gap: 2px; align-items: stretch; }
 .caption { text-align: center; font-size: 11px; color: var(--muted); padding-top: 3px; }

@@ -618,7 +618,17 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 }
                 let frame = w.axis(x0, 0.0, o.sill, 1.0, 0.0);
                 let void_placement = w.placement(Some(&wall_placement), &frame);
-                let void_shape = w.box_shape(width, t + 0.1, height);
+                let void_shape = match crate::openings::outline(project.opening_type(&o.kind, o.type_id.as_deref()), &o.kind, width, height) {
+                    // Its own outline, standing up and pushed through the wall.
+                    Some(outline) => {
+                        let profile = w.outline(&outline);
+                        let (at, through, along) = (w.point(&[0.0, t / 2.0 + 0.05, 0.0]), w.direction(&[0.0, -1.0, 0.0]), w.direction(&[1.0, 0.0, 0.0]));
+                        let upright = w.add(format!("IFCAXIS2PLACEMENT3D({at},{through},{along})"));
+                        let solid = w.extrude(&profile, t + 0.1, Some(&upright));
+                        w.shape(&[solid], "SweptSolid")
+                    }
+                    None => w.box_shape(width, t + 0.1, height),
+                };
                 let id = w.guid();
                 let void = w.add(format!("IFCOPENINGELEMENT('{id}',$,'Opening',$,$,{void_placement},{void_shape},$,.OPENING.)"));
                 let id = w.guid();
@@ -1301,5 +1311,27 @@ mod tests {
         let tie = ifc.lines().find(|l| l.contains("=IFCRELASSOCIATESMATERIAL(")).unwrap();
         let walls: Vec<&str> = ifc.lines().filter(|l| l.contains("=IFCWALL(")).map(|l| l.split('=').next().unwrap()).collect();
         assert!(tie.contains(&format!("({},{})", walls[0], walls[1])) && !tie.contains(&format!("{},", walls[2])), "{tie}");
+    }
+
+    #[test]
+    fn a_round_window_is_a_round_hole_and_a_corner_window_opens_both_walls() {
+        let p = crate::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
+            "openingTypes":[{"id":"r","kind":"window","name":"Round","width":0.9,"height":0.9,"sill":1.2,"leaves":1,"style":"fixed","family":"Round with Trim"},
+            {"id":"c","kind":"window","name":"Corner","width":1.2,"height":1.2,"sill":0.9,"leaves":1,"style":"fixed","family":"Fixed-Corner"}],
+            "walls":[{"id":"a","levelId":"l","ax":6,"ay":4,"bx":0,"by":4,"thickness":0.2,"height":3},{"id":"b","levelId":"l","ax":6,"ay":0,"bx":6,"by":4,"thickness":0.2,"height":3}],
+            "openings":[{"id":"o","wallId":"a","kind":"window","type":"r","offset":3,"width":0.9,"height":0.9,"sill":1.2},
+            {"id":"k","wallId":"a","kind":"window","type":"c","offset":0.62,"width":1.2,"height":1.2,"sill":0.9}]}"#,
+        )
+        .unwrap();
+        assert_eq!(p.corner_returns(&p.walls[1]).len(), 1, "the other wall is cut too");
+        assert!(p.corner_returns(&p.walls[0]).is_empty(), "its own wall has only its own opening");
+        let ifc = to_ifc(&p, "2026-01-01T00:00:00", 1);
+        let holes: Vec<&str> = ifc.lines().filter(|l| l.contains("=IFCOPENINGELEMENT(")).collect();
+        assert!(holes.len() >= 2, "{holes:?}");
+        // The round one is drawn round it, not as a rectangle.
+        assert!(ifc.lines().any(|l| l.contains("=IFCPOLYLINE(") && l.matches('#').count() > 16), "a many-sided outline");
+        let count = ifc.lines().filter(|l| l.starts_with('#')).count();
+        assert!(ifc.lines().filter(|l| l.starts_with('#')).all(|l| refs(l).iter().all(|r| *r >= 1 && *r <= count)));
     }
 }
