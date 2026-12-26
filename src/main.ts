@@ -47,7 +47,7 @@ import { importIfc, readIfc, readParts } from './ifc-link';
 import { openGraph, readGraph, runGraph } from './graph';
 import { openFilters } from './filters';
 import { readCloud } from './points-link';
-import { fillLegend, PLAN_TYPES, tradeOf, TRADES, ViewSettings } from './visibility';
+import { fillLegend, PLAN_TYPES, TRADES, tradesOf, type Trade, ViewSettings } from './visibility';
 import { readDxf } from './dxf';
 import { readPdfPage } from './pdf-link';
 import { fetchCentral, merge, readLink, sendCentral, watchCentral, writeLink } from './share';
@@ -2748,39 +2748,51 @@ function branch(text: string, sub = false): HTMLElement {
   return el;
 }
 
-/** A box for each trade the project has runs of, to show them or leave them out of the plan and 3D. */
+/** A box for each trade the project has anything of, to show it or leave it out of the plan and 3D. */
 function tradeRows(query: string, rows: HTMLElement[]): void {
-  const { project } = store;
-  const found = TRADES.map(([id, name, runs]) => ({ id, name, runs, count: project.members.filter((m) => tradeOf(project, m) === id).length }));
-  if (!found.some((t) => t.count)) return;
-  const matching = found.filter((t) => !query || `${t.name} lines`.toLowerCase().includes(query));
-  if (!matching.length) return;
-  rows.push(branch('Show service lines', true));
-  for (const { id, name, runs, count } of matching) {
-    const row = document.createElement('label');
-    row.className = 'trade';
-    row.title = `${name}: ${runs}`;
+  const all = tradesOf(store.project);
+  const size = (id: Trade) => all[id].runs.length + all[id].items.length;
+  if (!TRADES.some(([id]) => size(id))) return;
+  const row = (id: string, name: string, title: string, on: boolean, detail: string, set: (on: boolean) => string) => {
+    const label = document.createElement('label');
+    label.className = 'trade';
+    label.title = title;
     const box = document.createElement('input');
     box.type = 'checkbox';
     box.id = `trade-${id}`;
-    box.checked = !view.tradesHidden.has(id);
-    box.disabled = !count;
+    box.checked = on;
+    box.disabled = !detail;
     box.addEventListener('change', () => {
-      if (box.checked) view.tradesHidden.delete(id);
-      else view.tradesHidden.add(id);
+      const said = set(box.checked);
       view.applyTrades(store.project);
       // What is left out cannot stay selected.
       if (store.selection && view.isHidden(store.selection.id)) store.select(null);
       view.changed();
       renderBrowser();
-      document.getElementById(`trade-${id}`)?.focus();
-      status(`${name} lines are ${view.tradesHidden.has(id) ? 'hidden in the plan and in 3D. They are still in the project and in what you export' : 'shown'}.`);
+      document.getElementById(box.id)?.focus();
+      status(said);
     });
     const small = document.createElement('small');
-    small.textContent = count ? String(count) : 'none';
-    row.append(box, name, small);
-    rows.push(row);
-  }
+    small.textContent = detail || 'none';
+    label.append(box, name, small);
+    return label;
+  };
+  const found = TRADES.filter(([, name]) => !query || `${name} services`.toLowerCase().includes(query)).map(([id, name, parts]) =>
+    row(id, name, `${name}: ${parts}. Here: ${all[id].runs.length} lines, ${all[id].items.length} fixtures and equipment.`, !view.tradesHidden.has(id), size(id) ? String(size(id)) : '', (on) => {
+      if (on) view.tradesHidden.delete(id);
+      else view.tradesHidden.add(id);
+      return `${name} ${on ? 'is shown' : `${view.linesOnly ? 'lines are' : 'is'} hidden in the plan and in 3D. It is still in the project and in what you export`}.`;
+    }),
+  );
+  if (!found.length) return;
+  rows.push(branch('Show services', true), ...found);
+  if (!query && view.tradesHidden.size)
+    rows.push(
+      row('lines', 'Keep fixtures and equipment', 'Leave out only the lines: lights, sockets, toilets, tanks and air conditioners stay', view.linesOnly, ' ', (on) => {
+        view.linesOnly = on;
+        return on ? 'Only the lines are hidden: fixtures and equipment stay.' : 'Fixtures and equipment are hidden with their lines.';
+      }),
+    );
 }
 
 function renderBrowser(): void {
