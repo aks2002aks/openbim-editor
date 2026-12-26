@@ -238,6 +238,15 @@ h2 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 8px; font-siz
 .statusbar { display: flex; align-items: center; padding: 0 10px; min-height: 24px; background: var(--chrome); border-top: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
 #status { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #status.error { color: var(--danger); }
+/* What was just asked for, over the drawing where it is seen. */
+#notice { position: fixed; z-index: 50; left: 50%; bottom: 44px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; max-width: min(560px, 90vw); padding: 9px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); font-size: 13px; box-shadow: 0 8px 28px rgba(0,0,0,.22); }
+#notice::before { content: '\2713'; color: #1a7f4b; font-weight: 700; }
+#notice[data-state="busy"]::before, .spin { content: ''; flex: none; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: turn .8s linear infinite; }
+#notice[data-state="error"] { border-color: var(--danger); } #notice[data-state="error"]::before { content: '!'; color: var(--danger); }
+@keyframes turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { #notice::before, .spin { animation-duration: 4s; } }
+.statusbar #agent-at-work { flex: none; display: flex; align-items: center; gap: 7px; color: var(--accent-ink); font-weight: 600; } .spin { width: 10px; height: 10px; }
+#save-state[data-state="away"] { color: var(--danger); }
 .cell { padding: 0 12px; border-left: 1px solid var(--line); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* The desktop layout holds down to a narrow window, as a desktop program's does; only a phone-sized one stacks. */

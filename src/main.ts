@@ -175,6 +175,30 @@ function status(message: string, isError = false): void {
   el.classList.toggle('error', isError);
 }
 
+/** A message over the drawing for something just asked for: at work until the next one, gone soon after it is done. */
+let noticeTimer = 0;
+function notice(message: string, state: 'busy' | 'done' | 'error'): void {
+  const el = $('notice');
+  el.hidden = false;
+  el.dataset.state = state;
+  el.textContent = message;
+  window.clearTimeout(noticeTimer);
+  if (state !== 'busy') noticeTimer = window.setTimeout(() => (el.hidden = true), state === 'done' ? 3000 : 9000);
+}
+
+/** What an AI client is doing, in the footer. It thinks between its tools, so the sign stays a while after each. */
+let agentTimer = 0;
+function agentAtWork(tool: string, looks: boolean, by = ''): void {
+  const el = $('agent-at-work');
+  const [verb, ...rest] = tool.split('_');
+  const doing = { set: 'setting', split: 'splitting', cut: 'cutting', undo: 'undoing', redo: 'redoing' }[verb] ?? `${verb.replace(/e$/, '')}ing`;
+  el.hidden = false;
+  el.lastElementChild!.textContent = `Agent is working: ${looks ? 'looking at the project' : [doing, ...rest].join(' ')}`;
+  el.title = by ? `An AI client is working on this project for ${by.replace(/ \(AI\)$/, '')}` : 'An AI client is working on this project';
+  window.clearTimeout(agentTimer);
+  agentTimer = window.setTimeout(() => (el.hidden = true), 20_000);
+}
+
 // ---- ribbon -------------------------------------------------------------
 
 const toolButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-tool]')];
@@ -2177,17 +2201,24 @@ function scanFromFile(scan: unknown): Float32Array | null {
 
 /** Save: on the server when there is one, or else to a file. */
 $('save').addEventListener('click', () => {
-  if (!server()?.me) return void saveFile();
   void (async () => {
+    // Long enough to be seen, however quick the server is.
+    const seen = new Promise((r) => setTimeout(r, 500));
+    notice('Saving…', 'busy');
     try {
-      if (together.project) {
-        status('Saving…');
+      let said: string;
+      if (!server()?.me) {
+        await saveFile();
+        said = 'Saved as a file in your downloads.';
+      } else if (together.project) {
         await together.flush();
-        return status(`"${store.project.name}" is saved on the server.`);
-      }
-      const made = await toServer(store.project);
-      status(`"${made}" is saved on the server. From now on it is saved as you change it.`);
+        said = `"${store.project.name}" is saved on the server.`;
+      } else said = `"${await toServer(store.project)}" is saved on the server. From now on it is saved as you change it.`;
+      status(said);
+      await seen;
+      notice(said, 'done');
     } catch (err) {
+      notice(`Not saved. ${(err as Error).message}`, 'error');
       status((err as Error).message, true);
     }
   })();
@@ -2441,6 +2472,13 @@ together.onShapes = async (id) => {
   if (together.project?.id !== id) return;
   showFiled(data, false);
   borrowedShapes = true;
+};
+together.onAgent = agentAtWork;
+together.onSaving = () => {
+  const el = $('save-state');
+  el.hidden = together.saving === null;
+  el.dataset.state = together.saving ?? '';
+  el.textContent = together.saving === 'saving' ? 'Saving…' : together.saving === 'away' ? 'Not saved yet: no connection' : 'All changes saved';
 };
 together.onOpened = () => {
   view3d.setFloor(null);
@@ -4487,6 +4525,7 @@ const aiLink = startLive(
     project: () => store.project,
     load: (raw) => store.load(parseProject(raw)),
     subscribe: (fn) => store.subscribe(fn),
+    agent: (tool, looks) => agentAtWork(tool, looks),
   },
   $('live-link'),
 );
