@@ -967,25 +967,30 @@ mod tests {
     }
 
     #[test]
-    fn the_pieces_for_homes_can_be_placed_resized_and_hung_at_any_height() {
-        let homes: Vec<_> = bim_core::families::FAMILIES.iter().filter(|f| f.id.starts_with("h-") || f.id.starts_with("eq-")).collect();
-        assert!(homes.len() > 40);
+    fn our_own_pieces_can_be_placed_and_hung_at_any_height() {
+        // Those of our own design have a letter or two before their name.
+        let groups = ["h-", "eq-", "k-", "o-", "n-", "g-", "y-", "v-", "x-", "m-", "t-", "c-", "s-", "z-"];
+        let of = |g: &str| bim_core::families::FAMILIES.iter().filter(|f| f.id.starts_with(g) && f.build_is_ours()).collect::<Vec<_>>();
+        assert!(groups.iter().map(|g| of(g).len()).sum::<usize>() > 180);
         let mut server = Server::new(folder("homes"));
         let art = json!({ "elements": [{ "kind": "component", "family": "h-wall-art", "at": [0, 0], "mountHeight": 1.8 }] });
         assert!(!call(&mut server, "add_elements", art).1);
         let low = |s: &Server| bim_core::mesh::scene(&s.editor.project).positions.chunks_exact(3).map(|p| p[1]).fold(f32::MAX, f32::min);
         assert!((low(&server) - 1.8).abs() < 1e-3, "{}", low(&server));
+        // With PICTURES set, a sheet of each group to look at.
         let Ok(dir) = std::env::var("PICTURES") else { return };
-        for (name, from, to, across) in [("bath", 0, 19, 5), ("living", 19, 39, 5), ("bed", 39, 46, 3), ("plant", 46, 53, 3)] {
-            for (view, turn) in [("south-east", "a"), ("south", "b")] {
+        for g in groups {
+            let mut all = of(g);
+            all.sort_by(|a, b| (b.width.max(b.depth)).total_cmp(&a.width.max(a.depth)));
+            for (n, list) in all.chunks(6).enumerate() {
                 let mut server = Server::new(folder("homes"));
-                let list = &homes[from..to.min(homes.len())];
-                let step = if name == "bath" { 1.9 } else { 3.6 };
-                let items: Vec<Value> = list.iter().enumerate().map(|(i, f)| json!({ "kind": "component", "family": f.id, "at": [(i % across) as f64 * step, (i / across) as f64 * step * if turn == "b" { 0.0 } else { 1.0 }], "mountHeight": if turn == "b" { (i / across) as f64 * 3.0 } else { 0.0 } })).collect();
+                let (dx, dy) = (list.iter().map(|f| f.width).fold(0.0, f64::max) + 0.5, list.iter().map(|f| f.depth.max(f.height * 0.8)).fold(0.0, f64::max) + 0.4);
+                let items: Vec<Value> = list.iter().enumerate().map(|(i, f)| json!({ "kind": "component", "family": f.id, "at": [(i % 3) as f64 * dx, (i / 3) as f64 * dy], "mountHeight": 0.0 })).collect();
                 let (said, failed) = call(&mut server, "add_elements", json!({ "elements": items }));
                 assert!(!failed, "{said}");
-                let seen = server.view(json!({ "from": view }).as_object().unwrap()).unwrap();
-                std::fs::write(format!("{dir}/home-{name}-{turn}.png"), base64::engine::general_purpose::STANDARD.decode(seen.split_once('\0').unwrap().1).unwrap()).unwrap();
+                let seen = server.view(json!({ "from": "south-east" }).as_object().unwrap()).unwrap();
+                std::fs::write(format!("{dir}/sheet-{g}{n}.png"), base64::engine::general_purpose::STANDARD.decode(seen.split_once('\0').unwrap().1).unwrap()).unwrap();
+                println!("sheet-{g}{n}: {}", list.iter().map(|f| f.id).collect::<Vec<_>>().join(", "));
             }
         }
     }

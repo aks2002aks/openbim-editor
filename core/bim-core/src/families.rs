@@ -11,7 +11,11 @@ use serde::Serialize;
 use std::f64::consts::TAU;
 use std::sync::LazyLock;
 
+mod city;
+mod green;
 mod home;
+mod kitchen;
+mod leisure;
 mod machines;
 
 type Parts = Vec<(Form, Look)>;
@@ -32,6 +36,13 @@ pub struct Family {
     build: &'static str,
     #[serde(skip)]
     words: &'static str,
+}
+
+impl Family {
+    /// Whether it is of our own design, and not a shape for a name in a published index.
+    pub fn build_is_ours(&self) -> bool {
+        ["home", "machine", "kitchen", "green", "leisure", "city"].contains(&self.build)
+    }
 }
 
 /// Every family, in the order they are listed.
@@ -1716,6 +1727,10 @@ pub fn parts(id: &str, w: f64, d: f64, h: f64) -> Parts {
         "kit" => kit(f.words, w, d, h),
         "home" => home::home(&k, w, d, h),
         "machine" => machines::machine(&k, w, d, h),
+        "kitchen" => kitchen::kitchen(&k, w, d, h),
+        "green" => green::green(&k, w, d, h),
+        "leisure" => leisure::leisure(&k, w, d, h),
+        "city" => city::city(&k, w, d, h),
         "baluster" => crate::solids::baluster(k.get("is").unwrap_or(""), 0.0, h, w / 2.0).into_iter().map(|form| (form, OWN)).collect(),
         "flat" => {
             // Lines on the floor, as wide as a pen would make them.
@@ -1737,7 +1752,7 @@ pub fn parts(id: &str, w: f64, d: f64, h: f64) -> Parts {
         _ => return crate::geometry::component_parts(id, w, d, h).into_iter().map(|p| bx(p.x - p.sx / 2.0, p.x + p.sx / 2.0, p.y - p.sy / 2.0, p.y + p.sy / 2.0, p.z - p.sz / 2.0, p.z + p.sz / 2.0, OWN)).collect(),
     };
     // Wall and ceiling pieces of a cabinet stand at the height they are hung at.
-    let up = if ["cabinet", "kit", "home", "machine"].contains(&f.build) { k.mm("at", 0.0) } else { 0.0 };
+    let up = if ["cabinet", "kit", "home", "machine", "kitchen", "green", "leisure", "city"].contains(&f.build) { k.mm("at", 0.0) } else { 0.0 };
     let mut built = if up > 0.0 { placed(built, 0, 0.0, up, 0.0) } else { built };
     // Some come with another inside: a stall with its toilet, against the back.
     if let Some(with) = k.get("with").and_then(family) {

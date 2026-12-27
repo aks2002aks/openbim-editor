@@ -4,35 +4,35 @@
 
 use super::*;
 
-const TOWEL: Look = Look::Paint(0xe8e2d6, 0.0);
-const STONE: Look = Look::Paint(0xdcd8d0, 0.0);
-const MIRROR: Look = Look::Paint(0xc4d2d8, 0.0);
-const INK: Look = Look::Paint(0x24272b, 0.0);
-const LINEN: Look = Look::Paint(0xf4f1ea, 0.0);
-const THROW: Look = Look::Paint(0xa98f74, 0.0);
-const FLAME: Look = Look::Paint(0xf0913a, 0.0);
-const GREY: Look = Look::Paint(0x8b8f94, 0.0);
+pub(super) const TOWEL: Look = Look::Paint(0xe8e2d6, 0.0);
+pub(super) const STONE: Look = Look::Paint(0xdcd8d0, 0.0);
+pub(super) const MIRROR: Look = Look::Paint(0xc4d2d8, 0.0);
+pub(super) const INK: Look = Look::Paint(0x24272b, 0.0);
+pub(super) const LINEN: Look = Look::Paint(0xf4f1ea, 0.0);
+pub(super) const THROW: Look = Look::Paint(0xa98f74, 0.0);
+pub(super) const FLAME: Look = Look::Paint(0xf0913a, 0.0);
+pub(super) const GREY: Look = Look::Paint(0x8b8f94, 0.0);
 
 /// A block with rounded corners as seen from above: upholstery, stone, folded cloth.
-fn soft(x0: f64, x1: f64, y0: f64, y1: f64, z0: f64, z1: f64, r: f64, look: Look) -> (Form, Look) {
+pub(super) fn soft(x0: f64, x1: f64, y0: f64, y1: f64, z0: f64, z1: f64, r: f64, look: Look) -> (Form, Look) {
     let r = r.min((x1 - x0) / 2.001).min((z1 - z0) / 2.001);
     let corner = |x: f64, z: f64, from: f64| (0..=4).map(move |i| from + TAU / 4.0 * i as f64 / 4.0).map(move |t| (x + r * t.cos(), z + r * t.sin()));
     let outline = corner(x1 - r, z1 - r, 0.0).chain(corner(x0 + r, z1 - r, TAU / 4.0)).chain(corner(x0 + r, z0 + r, TAU / 2.0)).chain(corner(x1 - r, z0 + r, TAU * 0.75)).collect();
     (Form::Plan(outline, y0, y1), look)
 }
 /// Towels or blankets folded and laid on each other.
-fn folded(x: f64, z: f64, y: f64, w: f64, d: f64, n: usize, look: Look) -> Parts {
+pub(super) fn folded(x: f64, z: f64, y: f64, w: f64, d: f64, n: usize, look: Look) -> Parts {
     (0..n).map(|i| soft(x - w / 2.0, x + w / 2.0, y + i as f64 * 0.05, y + i as f64 * 0.05 + 0.044, z - d / 2.0, z + d / 2.0, 0.03, look)).collect()
 }
-fn bottle(x: f64, z: f64, y: f64, h: f64, r: f64, look: Look) -> Parts {
+pub(super) fn bottle(x: f64, z: f64, y: f64, h: f64, r: f64, look: Look) -> Parts {
     vec![cyl(x, z, y, y + h * 0.72, r, r, look), cyl(x, z, y + h * 0.72, y + h, r * 0.4, r * 0.35, INK)]
 }
 /// A disc standing upright and facing front.
-fn disc(x: f64, y: f64, z0: f64, z1: f64, r: f64, look: Look) -> (Form, Look) {
+pub(super) fn disc(x: f64, y: f64, z0: f64, z1: f64, r: f64, look: Look) -> (Form, Look) {
     (Form::Bar([x, y, z0], [x, y, z1], r, r), look)
 }
 /// Part of a ring as seen from above, from one angle to another (0 to the right, a quarter to the front).
-fn sector(x: f64, z: f64, inner: f64, outer: f64, from: f64, to: f64, y0: f64, y1: f64, look: Look) -> (Form, Look) {
+pub(super) fn sector(x: f64, z: f64, inner: f64, outer: f64, from: f64, to: f64, y0: f64, y1: f64, look: Look) -> (Form, Look) {
     const N: usize = 14;
     let at = |i: usize, r: f64| {
         let t = from + (to - from) * i as f64 / N as f64;
@@ -41,15 +41,15 @@ fn sector(x: f64, z: f64, inner: f64, outer: f64, from: f64, to: f64, y0: f64, y
     (Form::Plan((0..=N).map(|i| at(i, outer)).chain((0..=N).rev().map(|i| at(i, inner))).collect(), y0, y1), look)
 }
 /// A round thing turned on a lathe: heights and radii from the bottom up.
-fn turned(x: f64, z: f64, profile: &[(f64, f64)], look: Look) -> Parts {
+pub(super) fn turned(x: f64, z: f64, profile: &[(f64, f64)], look: Look) -> Parts {
     profile.windows(2).filter(|p| p[1].0 > p[0].0).map(|p| cyl(x, z, p[0].0, p[1].0, p[0].1, p[1].1, look)).collect()
 }
 /// A bent bar through points.
-fn run(points: &[[f64; 3]], r: f64, look: Look) -> Parts {
+pub(super) fn run(points: &[[f64; 3]], r: f64, look: Look) -> Parts {
     points.windows(2).map(|p| bar(p[0], p[1], r, look)).collect()
 }
 /// A pillow or cushion standing on its edge, facing front: full in the middle, with pulled-in sides and pointed corners.
-fn pillow(x: f64, y: f64, z: f64, half: f64, tall: f64, thick: f64, look: Look) -> Parts {
+pub(super) fn pillow(x: f64, y: f64, z: f64, half: f64, tall: f64, thick: f64, look: Look) -> Parts {
     [(1.0, 0.28), (0.9, 0.62), (0.74, 0.86), (0.52, 1.0)]
         .into_iter()
         .map(|(g, t)| {
@@ -59,7 +59,7 @@ fn pillow(x: f64, y: f64, z: f64, half: f64, tall: f64, thick: f64, look: Look) 
         })
         .collect()
 }
-fn plate(x: f64, z: f64, y: f64, r: f64) -> Parts {
+pub(super) fn plate(x: f64, z: f64, y: f64, r: f64) -> Parts {
     vec![cyl(x, z, y, y + 0.006, r * 0.6, r * 0.7, WHITE), cyl(x, z, y + 0.006, y + 0.016, r * 0.7, r, WHITE)]
 }
 
@@ -149,7 +149,7 @@ pub(super) fn home(k: &Words, w: f64, d: f64, h: f64) -> Parts {
             out.push(oval(0.0, 0.0, x * g(0) + 0.004, f * g(0) + 0.004, 0.0, h * 0.12, OWN));
             for i in 0..N {
                 let e = g(i + 1);
-                out.extend(ring(0.0, 0.0, (x * e, f * e), (x * e - 0.014, f * e - 0.014), y(i), y(i + 1), OWN));
+                out.extend(ring(0.0, 0.0, (x * e, f * e), (x * g(i) - 0.012, f * g(i) - 0.012), y(i), y(i + 1), OWN));
             }
             out.push(cyl(0.0, 0.0, h * 0.12, h * 0.12 + 0.004, 0.022, 0.022, METAL));
         }
