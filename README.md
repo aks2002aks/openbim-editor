@@ -20,6 +20,16 @@
 
 ## Draw with AI
 
+> *"Draw me a two-storey family house, 10 by 8 metres. Ground floor: living room, kitchen, dining room, a bathroom and a hall with a stair. Upstairs: three bedrooms and a bathroom. Doors, windows on every side, floors and a roof. Name the rooms and export it to IFC."*
+
+<p align="center">
+  <a href="docs/draw-with-ai.mp4"><img alt="Side by side: the request and Claude's steps on the left, and the house appearing wall by wall in OpenBIM Editor, in plan and 3D, on the right" src="docs/draw-with-ai.gif" width="1000"></a>
+</p>
+
+Left, what was asked and the tools Claude called. Right, the open editor following each call through the AI link: 16 walls, 10 doors, 17 windows, a stair, floors, a roof and ten named rooms, then the IFC file. The calls were written by Claude and sent through the MCP server in this repository. The left side is drawn from their log, thinking time is left out, and it plays 1.4 times faster than it was recorded. [Watch it as a video](docs/draw-with-ai.mp4).
+
+It works on a model you already have, too:
+
 > *"Open the sample house. Add a 4 m by 5 m garage against the east wall with a 2.4 m door, and a store room behind it. Name the rooms and save."*
 
 <p align="center">
