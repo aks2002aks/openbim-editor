@@ -518,6 +518,8 @@ export interface Component {
   width: number;
   depth: number;
   height: number;
+  /** How high above the level its lowest point is, in metres; without one it stands or hangs where its family does. */
+  mountHeight?: number;
   materialId?: string;
   mark?: string;
   manufacturer?: string;
@@ -730,6 +732,7 @@ export class Store {
 
   /** Take a fresh snapshot from the core and drop any selection that no longer exists. */
   private refresh(): void {
+    this.drawn = null;
     this.project = JSON.parse(this.editor.json()) as Project;
     if (!this.project.levels.some((l) => l.id === this.activeLevelId)) {
       this.activeLevelId = this.project.levels[0].id;
@@ -741,6 +744,7 @@ export class Store {
 
   /** The project changed: snapshot, autosave, tell the views. */
   private changed(back: (() => void) | null = () => this.editor.undo()): void {
+    const from = performance.now();
     // Locked dimensions hold their walls, and rooms placed from their walls follow them: both are part of
     // whatever just changed. A drag is put right when it is let go, so that it does not fight the pointer.
     if (!this.dragging) this.editor.solveConstraints();
@@ -757,7 +761,14 @@ export class Store {
       // Storage full or unavailable: the project is still in memory and can be saved to a file.
     }
     this.notify();
+    this.cost = performance.now() - from;
   }
+  /** How long the last change took to show everywhere, in milliseconds. */
+  private cost = 0;
+  /** A drag of a large model is shown on the plan alone; everything else is brought up to date when it is let go. */
+  private behind = false;
+  /** Told of each step of such a drag. */
+  onDragged: () => void = () => {};
 
   private notify(): void {
     for (const fn of this.listeners) fn();
@@ -805,8 +816,10 @@ export class Store {
 
   /** Whether an element is being dragged: what others do waits until it is let go. */
   get isDragging(): boolean {
-    return this.dragging;
+    return this.dragging || this.holding;
   }
+  /** The plan itself is being moved: what others do waits then too, so that it follows the hand. */
+  holding = false;
   /** Open the server's copy: what is changed from here on is measured against it. */
   loadShared(project: unknown): void {
     this.load(core.parseProject(project));
@@ -964,8 +977,11 @@ export class Store {
   // ---- the plan view's geometry: all of it is the core's -------------------
 
   /** Everything to paint for the active level, in painting order. */
+  private drawn: { level: string; items: core.PlanItem[] } | null = null;
   plan(): core.PlanItem[] {
-    return JSON.parse(this.editor.plan(this.activeLevelId)) as core.PlanItem[];
+    // Kept until something changes, so that moving about the plan does not work it out again for every frame.
+    if (this.drawn?.level !== this.activeLevelId) this.drawn = { level: this.activeLevelId, items: JSON.parse(this.editor.plan(this.activeLevelId)) as core.PlanItem[] };
+    return this.drawn.items;
   }
 
   /**
@@ -1735,15 +1751,20 @@ export class Store {
   /** Move what is held so the pointer, at `to`, still holds it. `reach` is the snap distance in metres. */
   dragTo(to: Point, free: boolean, reach: number): void {
     this.editor.dragTo(to.x, to.y, free, reach);
-    this.changed();
+    if (!this.behind && this.cost < 25) return this.changed();
+    this.behind = true;
+    this.drawn = null;
+    this.onDragged();
   }
 
   /** Let go. True if anything moved. */
   dragEnd(): boolean {
     const moved = this.editor.dragEnd();
     this.dragging = false;
+    const behind = this.behind;
+    this.behind = false;
     // Locked dimensions take hold again now that the drag is over.
-    if (moved && this.editor.solveConstraints()) {
+    if ((moved && this.editor.solveConstraints()) || (moved && behind)) {
       this.editor.refreshRooms();
       this.refresh();
       this.notify();

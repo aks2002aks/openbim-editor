@@ -665,3 +665,50 @@ an-floor-drain-annotation|Floor Drain Annotation|Annotation symbols|300|300|5|st
 an-smoke-detector-annotation|Smoke Detector Annotation|Annotation symbols|300|300|5|steel|kit|r,0,0,50,50,92,0,100,d l,14,50,-24,-14,50,-18,4,d l,-14,50,-18,14,50,14,4,d l,14,50,14,-14,50,24,4,d
 an-sprinkler-head-annotation|Sprinkler Head Annotation|Annotation symbols|300|300|5|steel|kit|r,0,0,30,30,85,0,100,d l,-50,50,0,50,50,0,3,d l,0,50,-50,0,50,50,3,d
 an-switch-annotation-w-label|Switch Annotation w Label|Annotation symbols|300|300|5|steel|kit|l,24,50,-34,10,50,-46,4,d l,10,50,-46,-14,50,-44,4,d l,-14,50,-44,-22,50,-28,4,d l,-22,50,-28,-12,50,-8,4,d l,-12,50,-8,14,50,8,4,d l,14,50,8,22,50,28,4,d l,22,50,28,12,50,44,4,d l,12,50,44,-12,50,46,4,d l,-12,50,46,-26,50,32,4,d r,44,40,14,14,78,0,100,d
+# Finer pieces for homes, of our own design (families/home.rs).
+h-towel-rail-heated|Heated Towel Rail w Towels|Toilet accessories|600|120|1000|steel|home|is=towelrail at=600
+h-towel-shelf|Towel Shelf w Towels|Toilet accessories|600|260|320|steel|home|is=towelshelf at=1550
+h-shower-rain|Rain Shower w Hand Shower|Plumbing fixtures|300|450|2250|steel|home|is=rainshower
+h-shower-screen|Shower Screen-Frameless|Plumbing fixtures|1200|300|2100|steel|home|is=showerscreen
+h-wc-wall|Toilet-Wall Hung w Flush Plate|Plumbing fixtures|370|560|1100|ceramic|home|is=wcwall
+h-health-faucet|Health Faucet|Plumbing fixtures|140|100|380|steel|home|is=healthfaucet at=350
+h-basin-mixer-tall|Basin Mixer-Tall|Plumbing fixtures|60|190|320|steel|home|is=mixer at=850
+h-basin-vessel|Basin-Vessel|Plumbing fixtures|420|420|140|ceramic|home|is=vessel at=850
+h-vanity-double|Vanity-Double Basin|Plumbing fixtures|1500|520|860|hardwood|home|is=vanity bowls=2
+h-vanity-single|Vanity-Single Basin|Plumbing fixtures|900|500|860|hardwood|home|is=vanity bowls=1
+h-mirror-round-lit|Mirror-Round Backlit|Toilet accessories|800|50|800|steel|home|is=roundmirror at=1150
+h-mirror-lit|Mirror-Rectangular Backlit|Toilet accessories|1200|50|800|steel|home|is=mirror at=1150
+h-niche|Wall Niche w Bottles|Toilet accessories|600|120|300|marble|home|is=niche at=1150
+h-robe-hook|Robe Hook-Double|Toilet accessories|140|60|90|steel|home|is=hook at=1650
+h-paper-holder|Paper Holder w Shelf|Toilet accessories|160|120|130|steel|home|is=paper at=650
+h-soap-dispenser|Soap Dispenser-Bottle|Toilet accessories|75|75|190|ceramic|home|is=soap at=860
+h-bath-tray|Bath Tray|Toilet accessories|800|200|170|hardwood|home|is=bathtray at=600
+h-laundry-basket|Laundry Basket|Furniture|420|420|620|softwood|home|is=basket
+h-steam-unit|Steam Generator|Specialty equipment|450|180|400|steel|home|is=steam at=300
+h-sofa-curved|Sofa-Curved|Furniture|3000|1350|780|fabric|home|is=curvedsofa
+h-sofa-l|Sofa-L Shaped|Furniture|2900|1800|800|fabric|home|is=lsofa
+h-chaise|Chaise Longue|Furniture|750|1700|800|fabric|home|is=chaise
+h-ottoman|Ottoman|Furniture|800|600|420|fabric|home|is=ottoman
+h-ottoman-round|Ottoman-Round|Furniture|700|700|420|fabric|home|is=ottoman round
+h-cushions|Cushions w Throw|Furniture|1300|450|420|fabric|home|is=cushions at=430
+h-tables-nesting|Coffee Tables-Nesting|Furniture|1250|900|420|marble|home|is=nesting
+h-console|Console Table|Furniture|1400|380|800|marble|home|is=console
+h-dining-table-marble|Dining Table-Marble|Furniture|2400|1100|750|marble|home|is=marbletable
+h-dining-chair|Dining Chair-Upholstered|Furniture|540|580|820|fabric|home|is=diningchair
+h-table-setting|Table Setting|Furniture|460|360|210|steel|home|is=setting at=750
+h-fireplace|Fireplace|Specialty equipment|1600|380|1150|marble|home|is=fireplace
+h-tv-wall|TV Wall Panel|Furniture|3000|400|2500|hardwood|home|is=tvwall
+h-chandelier-tiered|Chandelier-Tiered|Lighting fixtures|900|900|1000|steel|home|is=tiered at=1900
+h-chandelier-rings|Chandelier-Rings|Lighting fixtures|1000|1000|1000|steel|home|is=rings at=1900
+h-lamp-arc|Floor Lamp-Arc|Lighting fixtures|1600|360|2100|steel|home|is=arclamp
+h-wall-art|Wall Art|Furniture|1200|40|900|hardwood|home|is=art at=1100
+h-sculpture|Sculpture on Plinth|Furniture|360|360|1300|steel|home|is=sculpture
+h-vase|Vase w Flowers|Furniture|280|280|650|ceramic|home|is=vase
+h-books|Books w Ornament|Furniture|320|240|220|fabric|home|is=books at=420
+h-bed-king|Bed-King Upholstered|Furniture|2000|2200|1350|fabric|home|is=kingbed
+h-bed-bench|Bed Bench|Furniture|1400|450|460|fabric|home|is=bedbench
+h-wardrobe-open|Wardrobe-Open w Clothes|Furniture|2550|600|2400|hardwood|home|is=wardrobe
+h-dressing-table|Dressing Table w Mirror and Stool|Furniture|1200|950|1500|hardwood|home|is=dresser
+h-curtain|Curtain-Open w Sheer|Furniture|2400|220|2600|fabric|home|is=curtain
+h-curtain-closed|Curtain-Closed w Sheer|Furniture|2400|220|2600|fabric|home|is=curtain closed
+h-blind|Blind-Venetian|Furniture|1500|60|1500|aluminium|home|is=blind at=900

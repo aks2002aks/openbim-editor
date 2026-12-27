@@ -321,7 +321,8 @@ impl Web {
         };
         self.app.visit(me, id);
         let name = self.app.read(|d| d.name_of(me));
-        let (conn, events) = hold(&room).join(me, &name, role, now());
+        let agent = self.app.agent_on(id);
+        let (conn, events) = hold(&room).join(me, &name, role, agent, now());
         let mut out = request.into_writer();
         let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nX-Accel-Buffering: no\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n";
         let mut well = out.write_all(head.as_bytes()).is_ok();
@@ -347,7 +348,7 @@ impl Web {
             if let (Some(s), Some(key)) = (value(&request, "Mcp-Session-Id"), value(&request, "Authorization")) {
                 let good = self.app.read(|d| d.key(key.strip_prefix("Bearer ").unwrap_or(""), now()).is_some());
                 if good {
-                    hold(&self.app.agents).remove(&s);
+                    self.app.agent_left(&s);
                 }
             }
             return send(request, 204, "text/plain", vec![], &[]);

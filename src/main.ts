@@ -108,7 +108,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 const HINTS: Record<Tool, string> = {
-  select: 'Modify: click to select. Drag an element to move it, or drag a handle to stretch it; walls that meet stay joined. Alt turns snapping off. Delete removes it.',
+  select: 'Modify: click to select. Drag open plan or a floor to move about, or hold the space bar; with Shift a drag selects in a box. Drag an element to move it, or drag a handle to stretch it; walls that meet stay joined. Alt turns snapping off. Delete removes it.',
   wall: 'Wall: click to start, click again to place. Type a length in mm and press Enter. Alt frees the angle. Esc stops.',
   door: 'Door: move over a wall and click to place. Esc returns to Select.',
   window: 'Window: move over a wall and click to place. Esc returns to Select.',
@@ -186,17 +186,37 @@ function notice(message: string, state: 'busy' | 'done' | 'error'): void {
   if (state !== 'busy') noticeTimer = window.setTimeout(() => (el.hidden = true), state === 'done' ? 3000 : 9000);
 }
 
-/** What an AI client is doing, in the footer. It thinks between its tools, so the sign stays a while after each. */
+/**
+ * What an AI client is doing, in the footer. Between its tools it thinks, and nothing is heard of it: the sign then
+ * stays and says so, with how long ago its last step was, until it goes or has been silent for half an hour.
+ */
 let agentTimer = 0;
-function agentAtWork(tool: string, looks: boolean, by = ''): void {
+const AGENT_STAYS = 30 * 60;
+function agentGone(): void {
+  window.clearInterval(agentTimer);
+  $('agent-at-work').hidden = true;
+}
+function agentAtWork(tool: string, looks: boolean, by = '', ago = 0): void {
   const el = $('agent-at-work');
   const [verb, ...rest] = tool.split('_');
-  const doing = { set: 'setting', split: 'splitting', cut: 'cutting', undo: 'undoing', redo: 'redoing' }[verb] ?? `${verb.replace(/e$/, '')}ing`;
-  el.hidden = false;
-  el.lastElementChild!.textContent = `Agent is working: ${looks ? 'looking at the project' : [doing, ...rest].join(' ')}`;
+  const doing = { set: 'setting', split: 'splitting', cut: 'cutting', undo: 'undoing', redo: 'redoing', copy: 'copying' }[verb] ?? `${verb.replace(/e$/, '')}ing`;
+  const step = looks ? 'looking at the project' : [doing, ...rest].join(' ');
+  const at = Date.now() - ago * 1000;
   el.title = by ? `An AI client is working on this project for ${by.replace(/ \(AI\)$/, '')}` : 'An AI client is working on this project';
-  window.clearTimeout(agentTimer);
-  agentTimer = window.setTimeout(() => (el.hidden = true), 20_000);
+  const show = () => {
+    const since = (Date.now() - at) / 1000;
+    if (since > AGENT_STAYS) return agentGone();
+    const busy = since < 20;
+    const minutes = Math.floor(since / 60);
+    const text = busy ? `Agent is working: ${step}` : minutes < 10 ? `Agent connected, planning. Last step ${minutes ? `${minutes} min` : 'a moment'} ago` : `Agent connected, quiet for ${minutes} min`;
+    el.hidden = false;
+    el.dataset.state = busy ? 'busy' : 'waiting';
+    // Set only when it changes, so that it is not read out again and again.
+    if (el.lastElementChild!.textContent !== text) el.lastElementChild!.textContent = text;
+  };
+  window.clearInterval(agentTimer);
+  agentTimer = window.setInterval(show, 5000);
+  show();
 }
 
 // ---- ribbon -------------------------------------------------------------
@@ -2476,6 +2496,8 @@ together.onShapes = async (id) => {
   borrowedShapes = true;
 };
 together.onAgent = agentAtWork;
+together.onAgentGone = agentGone;
+plan.onRest = () => together.catchUp();
 together.onSaving = () => {
   const el = $('save-state');
   el.hidden = together.saving === null;
@@ -4233,6 +4255,7 @@ function componentProps(c: Component): HTMLElement[] {
     mmField('Depth', c.depth, 50, (v) => edit((x) => (x.depth = v))),
     mmField('Height', c.height, 50, (v) => edit((x) => (x.height = v))),
     numField('Rotation (degrees)', c.rotation, 0, 359, (v) => edit((x) => (x.rotation = v))),
+    mountRow(c, edit),
     text('Mark', 'mark'),
     text('Manufacturer', 'manufacturer'),
     text('Model', 'model'),
@@ -4240,6 +4263,30 @@ function componentProps(c: Component): HTMLElement[] {
     ...paramRows,
     deleteButton('Delete component'),
   ];
+}
+
+/** How high a component is mounted: empty for where its family stands or hangs by itself. */
+function mountRow(c: Component, edit: (change: (x: Component) => void) => void): HTMLElement {
+  const row = document.createElement('div');
+  row.className = 'field';
+  const label = document.createElement('label');
+  const input = document.createElement('input');
+  input.id = 'component-mount';
+  label.htmlFor = input.id;
+  label.textContent = 'Mounting height';
+  input.type = 'number';
+  input.step = '50';
+  input.placeholder = 'As its family';
+  input.value = c.mountHeight === undefined ? '' : String(Math.round(c.mountHeight * 1000));
+  input.addEventListener('change', () =>
+    edit((x) => {
+      const v = Number(input.value);
+      if (input.value.trim() === '' || !Number.isFinite(v)) delete x.mountHeight;
+      else x.mountHeight = v / 1000;
+    }),
+  );
+  row.append(label, input);
+  return row;
 }
 
 function memberProps(m: Member): HTMLElement[] {

@@ -26,14 +26,15 @@ export interface Request {
 }
 
 type Event_ =
-  | { t: 'hello'; conn: string; rev: number; role: Role; live: boolean; pen: string | null; holds: Holds; people: Person[]; project: unknown }
+  | { t: 'hello'; conn: string; rev: number; role: Role; live: boolean; pen: string | null; holds: Holds; people: Person[]; project: unknown; agent?: { by: string; tool: string; looks: boolean; ago: number } | null }
   | { t: 'people'; people: Person[]; live: boolean; pen: string | null; holds: Holds }
   | { t: 'patch'; rev: number; conn: string | null; email: string; by: string; patch: unknown }
   | { t: 'mode'; live: boolean; by: string }
   | { t: 'pointer'; conn: string; level: string; x: number; y: number }
   | { t: 'ask'; id: string; email: string; name: string }
   | { t: 'answer'; id: string; name: string; yes: boolean }
-  | { t: 'agent'; by: string; tool: string; looks: boolean }
+  | { t: 'agent'; by: string; tool: string; looks: boolean; gone?: false }
+  | { t: 'agent'; gone: true }
   | { t: 'shapes' }
   | { t: 'gone' };
 
@@ -57,7 +58,9 @@ export class Together {
   onOpened: () => void = () => {};
 
   /** Called when an AI client has taken up a tool on this project. */
-  onAgent: (tool: string, looks: boolean, by: string) => void = () => {};
+  onAgent: (tool: string, looks: boolean, by: string, ago?: number) => void = () => {};
+  /** Called when no AI client is on this project any more, or the project is left. */
+  onAgentGone: () => void = () => {};
 
   /** How what was changed here stands with the server; null when no project of it is open to change. */
   saving: 'saving' | 'saved' | 'away' | null = null;
@@ -168,6 +171,7 @@ export class Together {
     this.inFlight = this.seen = this.known = '';
     this.pointers.clear();
     window.clearTimeout(this.sending);
+    this.onAgentGone();
     this.mark(null);
     this.store.unshare();
     this.store.keepHere = true;
@@ -214,7 +218,7 @@ export class Together {
   }
 
   /** Deal with what came while something was being dragged. */
-  private catchUp(): void {
+  catchUp(): void {
     if (this.store.isDragging) return;
     for (const event of this.waiting.splice(0)) this.hear(event);
   }
@@ -224,6 +228,8 @@ export class Together {
     switch (event.t) {
       case 'hello': {
         const first = this.known !== this.project.id;
+        if (event.agent) this.onAgent(event.agent.tool, event.agent.looks, event.agent.by, event.agent.ago);
+        else if (first) this.onAgentGone();
         Object.assign(this, { conn: event.conn, role: event.role, live: event.live, pen: event.pen, people: event.people, holds: event.holds, connected: true, inFlight: '', seen: '' });
         if (first) {
           this.opening = true;
@@ -290,7 +296,8 @@ export class Together {
         this.say(event.yes ? `${event.name} let you have ${this.label(event.id)}.` : `${event.name} still needs ${this.label(event.id)}.`, !event.yes);
         break;
       case 'agent':
-        this.onAgent(event.tool, event.looks, event.by);
+        if (event.gone) this.onAgentGone();
+        else this.onAgent(event.tool, event.looks, event.by);
         break;
       case 'shapes':
         void this.onShapes(this.project.id);

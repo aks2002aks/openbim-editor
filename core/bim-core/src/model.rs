@@ -546,6 +546,9 @@ pub struct Component {
     pub width: f64,
     pub depth: f64,
     pub height: f64,
+    /// How high above the level its lowest point is, in metres. Without one it stands or hangs where its family does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mount_height: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1659,7 +1662,8 @@ impl Project {
             Some(_) => self.component_parts(c).into_iter().map(|p| (Form::Box([p.x - p.sx / 2.0, p.x + p.sx / 2.0, p.y - p.sy / 2.0, p.y + p.sy / 2.0, p.z - p.sz / 2.0, p.z + p.sz / 2.0]), Look::Own)).collect(),
             None => crate::families::parts(&c.family, c.width, c.depth, c.height),
         };
-        forms.into_iter().map(|(form, look)| Solid { origin: Point::new(c.x, c.y), angle: c.rotation.to_radians(), slope: 0.0, base: 0.0, form, look }).collect()
+        let base = c.mount_height.filter(|m| m.is_finite()).map_or(0.0, |m| m - forms.iter().map(|(form, _)| form.low()).fold(f64::MAX, f64::min).min(1e6));
+        forms.into_iter().map(|(form, look)| Solid { origin: Point::new(c.x, c.y), angle: c.rotation.to_radians(), slope: 0.0, base, form, look }).collect()
     }
 
     /// The boxes a component is built from. One of the project's own families is stretched from its family's size to the component's.

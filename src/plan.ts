@@ -57,6 +57,9 @@ interface Drag {
   moved: boolean;
 }
 
+/** What covers whole stretches of the plan, so that a press on it is mostly meant for the plan. */
+const isGround = (sel: NonNullable<Selection>): boolean => ['slab', 'room', 'topo'].includes(sel.kind);
+
 export class PlanView {
   tool: Tool = 'select';
   private ctx: CanvasRenderingContext2D;
@@ -129,15 +132,26 @@ export class PlanView {
     canvas.addEventListener('pointerup', () => this.up());
     canvas.addEventListener('pointercancel', () => this.up());
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    const space = (on: boolean) => (e: Event) => {
+      if (e instanceof KeyboardEvent && e.code !== 'Space') return;
+      if (on) e.preventDefault();
+      if (this.space === on) return;
+      this.space = on;
+      if (!this.pan) this.pointer();
+    };
+    canvas.addEventListener('keydown', space(true));
+    canvas.addEventListener('keyup', space(false));
+    canvas.addEventListener('blur', space(false));
     canvas.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
     store.subscribe(() => this.draw());
+    store.onDragged = () => this.drawSoon();
   }
 
   setTool(tool: Tool): void {
     this.tool = tool;
     this.measured = null;
     this.cancel();
-    this.canvas.style.cursor = tool === 'select' ? 'default' : 'crosshair';
+    this.pointer();
     this.onToolChange();
   }
 
@@ -427,13 +441,38 @@ export class PlanView {
     }
   }
 
+  /** Take hold of the plan itself, to move it. `tap` is what a press that does not move picks. */
+  private takeHold(e: PointerEvent, tap: { sel: Selection | null } | null = null): void {
+    this.pan = { x: e.clientX, y: e.clientY };
+    this.tap = tap && { ...tap, x: e.clientX, y: e.clientY };
+    this.store.holding = true;
+    if (!tap) this.canvas.style.cursor = 'grabbing';
+    this.capture(e);
+  }
+  /** A floor or room under a box that was begun with Shift. */
+  private under: Selection | null = null;
+  private tap: { sel: Selection | null; x: number; y: number } | null = null;
+  /** The space bar is down: the plan is moved with any tool in hand. */
+  private space = false;
+  /** Called when the plan is let go. */
+  onRest: () => void = () => {};
+  private pointer(): void {
+    this.canvas.style.cursor = this.space ? 'grab' : this.tool === 'select' ? 'default' : 'crosshair';
+  }
+  private soon = 0;
+  /** Draw once before the next picture, however many moves come in until then. */
+  private drawSoon(): void {
+    this.soon ||= requestAnimationFrame(() => {
+      this.soon = 0;
+      this.draw();
+    });
+  }
+
   private down(e: PointerEvent): void {
     this.canvas.focus();
-    if (e.button === 1 || e.button === 2) {
+    if (e.button === 1 || e.button === 2 || this.space) {
       if (e.button === 2 && (this.start || this.poly.length)) return this.cancel();
-      this.pan = { x: e.clientX, y: e.clientY };
-      this.capture(e);
-      return;
+      return this.takeHold(e);
     }
     const tool = this.tool;
     const world = this.world(e);
@@ -544,22 +583,30 @@ export class PlanView {
 
   private move(e: PointerEvent): void {
     if (this.pan) {
+      if (this.tap) {
+        // A press becomes a move once the pointer has gone a little way.
+        if (Math.hypot(e.clientX - this.tap.x, e.clientY - this.tap.y) < 4) return;
+        this.tap = null;
+        this.canvas.style.cursor = 'grabbing';
+      }
       this.cx -= (e.clientX - this.pan.x) / this.scale;
       this.cy -= (e.clientY - this.pan.y) / this.scale;
       this.pan = { x: e.clientX, y: e.clientY };
-      return this.draw();
+      return this.drawSoon();
     }
     const tool = this.tool;
     const world = this.world(e);
     if (this.marquee) {
       this.marquee.to = world;
-      this.draw();
+      this.drawSoon();
     }
     if (this.drag) {
       // A press becomes a drag once the pointer has moved a little.
       if (this.drag.moved || Math.hypot(e.clientX - this.drag.screen.x, e.clientY - this.drag.screen.y) >= 4) {
         this.drag.moved = true;
-        this.store.dragTo(world, e.altKey, SNAP_PX / this.scale);
+        // Only the last place the pointer was at before each picture counts.
+        this.carry = { world, free: e.altKey };
+        this.carrying ||= requestAnimationFrame(() => this.carryOn());
       }
     }
     if (tool === 'select') return this.onCursor(world.x, world.y);
@@ -590,9 +637,12 @@ export class PlanView {
   /** A press with the select tool: pick what is under it and take hold of it. */
   private press(world: Point, e: PointerEvent): void {
     if (e.shiftKey) {
-      // Shift adds what is under the pointer to the selection, or takes it out.
+      // Shift adds what is under the pointer to the selection, or takes it out. Dragged over open plan it is a box.
       const picked = this.hit(world, false);
-      if (picked) this.store.select(picked, true);
+      if (picked && !isGround(picked)) return this.store.select(picked, true);
+      this.marquee = { from: world, to: world };
+      this.under = picked;
+      this.capture(e);
       return;
     }
     const current = this.store.selection;
@@ -609,22 +659,39 @@ export class PlanView {
         this.cycle = world; // stay on it for a drag; a plain click moves on to the next area
       } else {
         sel = first;
+        // Open plan, or a floor or room that is not selected: a drag moves the plan, a click picks what is there.
+        if (!first || (isGround(first) && !this.store.isSelected(first.id))) return this.takeHold(e, { sel: first });
         // Pressing one of several selected elements keeps them all, to move together.
         if (!(first && several && this.store.isSelected(first.id))) this.store.select(sel);
       }
     }
-    if (!sel) {
-      this.marquee = { from: world, to: world };
-      this.capture(e);
-      return;
-    }
+    if (!sel) return;
     this.store.dragBegin(sel, part, world);
     this.drag = { screen: { x: e.clientX, y: e.clientY }, moved: false };
     this.capture(e);
   }
 
+  private carry: { world: Point; free: boolean } | null = null;
+  private carrying = 0;
+  /** Bring what is held to where the pointer is now. */
+  private carryOn(): void {
+    this.carrying = 0;
+    const to = this.carry;
+    this.carry = null;
+    if (to && this.drag) this.store.dragTo(to.world, to.free, SNAP_PX / this.scale);
+  }
+
   private up(): void {
-    this.pan = null;
+    this.carryOn();
+    const [held, tap, under] = [this.pan, this.tap, this.under];
+    this.pan = this.tap = this.under = null;
+    if (held) {
+      this.store.holding = false;
+      this.pointer();
+      if (tap) this.store.select(tap.sel);
+      this.onRest();
+      return;
+    }
     const drag = this.drag;
     this.drag = null;
     const box = this.marquee;
@@ -637,10 +704,11 @@ export class PlanView {
         const inside = this.store.inside(min, max);
         this.store.selectMany(inside);
         if (inside.length > 1) this.onMessage(`${inside.length} elements selected. Drag one to move them all.`);
-      }
+      } else if (under) this.store.select(under, true);
       this.draw();
     }
     if (drag) this.store.dragEnd();
+    if (drag) this.onRest();
     if (!drag?.moved && this.cycle) this.store.select(this.hit(this.cycle, true));
     this.cycle = null;
   }

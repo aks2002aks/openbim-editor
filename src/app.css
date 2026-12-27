@@ -251,6 +251,7 @@ h2 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 8px; font-siz
 @keyframes turn { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { #notice::before, .spin { animation-duration: 4s; } }
 .statusbar #agent-at-work { flex: none; display: flex; align-items: center; gap: 7px; color: var(--accent-ink); font-weight: 600; } .spin { width: 10px; height: 10px; }
+#agent-at-work[data-state="waiting"] .spin { animation: none; border: 0; border-radius: 50%; background: currentColor; }
 #save-state[data-state="away"] { color: var(--danger); }
 .cell { padding: 0 12px; border-left: 1px solid var(--line); white-space: nowrap; font-variant-numeric: tabular-nums; }
 

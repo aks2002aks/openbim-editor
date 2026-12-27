@@ -11,6 +11,8 @@ use serde::Serialize;
 use std::f64::consts::TAU;
 use std::sync::LazyLock;
 
+mod home;
+
 type Parts = Vec<(Form, Look)>;
 
 /// A family of placeable components: its category and the size a new one starts at.
@@ -39,7 +41,7 @@ pub static FAMILIES: LazyLock<Vec<Family>> = LazyLock::new(|| {
         .filter_map(|l| {
             let f: Vec<&'static str> = l.split('|').collect();
             let mm = |i: usize| f.get(i)?.parse::<f64>().ok().map(|v| v / 1000.0);
-            Some(Family { id: f[0], name: f[1], category: f[2], width: mm(3)?, depth: mm(4)?, height: mm(5)?, material_id: f.get(6)?, build: f.get(7)?, words: f.get(8).copied().unwrap_or("") })
+            Some(Family { id: f[0], name: f[1], category: f[2], width: mm(3)?, depth: mm(4)?, height: mm(5)?, material_id: f.get(6)?, build: f.get(7).copied().unwrap_or(""), words: f.get(8).copied().unwrap_or("") })
         })
         .collect()
 });
@@ -1711,6 +1713,7 @@ pub fn parts(id: &str, w: f64, d: f64, h: f64) -> Parts {
         "vehicle" => vehicle(&k, w, d, h),
         "equipment" => equipment(&k, w, d, h),
         "kit" => kit(f.words, w, d, h),
+        "home" => home::home(&k, w, d, h),
         "baluster" => crate::solids::baluster(k.get("is").unwrap_or(""), 0.0, h, w / 2.0).into_iter().map(|form| (form, OWN)).collect(),
         "flat" => {
             // Lines on the floor, as wide as a pen would make them.
@@ -1732,7 +1735,7 @@ pub fn parts(id: &str, w: f64, d: f64, h: f64) -> Parts {
         _ => return crate::geometry::component_parts(id, w, d, h).into_iter().map(|p| bx(p.x - p.sx / 2.0, p.x + p.sx / 2.0, p.y - p.sy / 2.0, p.y + p.sy / 2.0, p.z - p.sz / 2.0, p.z + p.sz / 2.0, OWN)).collect(),
     };
     // Wall and ceiling pieces of a cabinet stand at the height they are hung at.
-    let up = if ["cabinet", "kit"].contains(&f.build) { k.mm("at", 0.0) } else { 0.0 };
+    let up = if ["cabinet", "kit", "home"].contains(&f.build) { k.mm("at", 0.0) } else { 0.0 };
     let mut built = if up > 0.0 { placed(built, 0, 0.0, up, 0.0) } else { built };
     // Some come with another inside: a stall with its toilet, against the back.
     if let Some(with) = k.get("with").and_then(family) {

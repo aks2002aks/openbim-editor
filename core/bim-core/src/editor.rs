@@ -56,6 +56,8 @@ struct Clip {
 }
 
 pub struct Editor {
+    /// How each level with rooms was when their boundaries were last found (`Project::room_marks`).
+    rooms_seen: std::collections::BTreeMap<String, u64>,
     pub project: Project,
     undo: Vec<Project>,
     redo: Vec<Project>,
@@ -266,6 +268,7 @@ impl Editor {
     /// A new editor on an empty project. `session` should differ between sessions.
     pub fn new(session: &str) -> Self {
         let mut editor = Editor {
+            rooms_seen: Default::default(),
             project: new_project("level"),
             undo: vec![],
             redo: vec![],
@@ -296,6 +299,8 @@ impl Editor {
     /// Replace the whole project. Clears the history.
     pub fn load(&mut self, project: Project) {
         self.project = project;
+        // A saved project's rooms were found when it was last changed.
+        self.rooms_seen = self.project.room_marks();
         self.undo.clear();
         self.redo.clear();
         self.drag = None;
@@ -897,11 +902,18 @@ impl Editor {
     pub fn refresh_rooms(&mut self) -> usize {
         // A wall drawn by a line of its core follows its type's layers.
         self.project.refresh_wall_cores();
+        // A level where neither the walls nor the rooms are other than they were last time has nothing to find again.
+        let now = self.project.room_marks();
+        let other: Vec<String> = now.iter().filter(|(level, mark)| self.rooms_seen.get(*level) != Some(mark)).map(|(level, _)| level.clone()).collect();
+        if other.is_empty() {
+            return 0;
+        }
         let found: Vec<(usize, Vec<Point>)> = self
             .project
             .rooms
             .iter()
             .enumerate()
+            .filter(|(_, r)| other.contains(&r.level_id))
             .filter_map(|(i, r)| Some((i, self.project.room_boundary_at(&r.level_id, r.seed?)?)))
             .filter(|(i, points)| &self.project.rooms[*i].points != points)
             .collect();
@@ -909,6 +921,7 @@ impl Editor {
         for (i, points) in found {
             self.project.rooms[i].points = points;
         }
+        self.rooms_seen = self.project.room_marks();
         changed
     }
 
@@ -1010,6 +1023,7 @@ impl Editor {
             width: f.width,
             depth: f.depth,
             height: f.height,
+            mount_height: None,
             material_id: None,
             mark: None,
             manufacturer: None,
@@ -1792,6 +1806,28 @@ impl Editor {
             }
             _ => {}
         }
+        Ok(())
+    }
+
+    /// Delete a level with nothing on it. Says what is on it, or tied to it, where there is something.
+    pub fn delete_level(&mut self, id: &str) -> Result<(), String> {
+        let level = self.project.level(id).ok_or("There is no such level.")?.name.clone();
+        if self.project.levels.len() < 2 {
+            return Err("A project needs a level: this is its only one.".into());
+        }
+        let all = serde_json::to_value(&self.project).map_err(|e| e.to_string())?;
+        let mut on = vec![];
+        for (kind, list) in all.as_object().into_iter().flatten().filter_map(|(k, v)| Some((k, v.as_array()?))) {
+            let n = list.iter().filter(|e| ["levelId", "topLevel"].iter().any(|f| e[*f] == id)).count();
+            if n > 0 {
+                on.push(format!("{n} {kind}"));
+            }
+        }
+        if !on.is_empty() {
+            return Err(format!("\"{level}\" was not deleted: on it, or tied to it, are {}. Move or delete them first.", on.join(", ")));
+        }
+        self.checkpoint();
+        self.project.levels.retain(|l| l.id != id);
         Ok(())
     }
 
@@ -2618,6 +2654,30 @@ mod tests {
         assert_eq!(e.project, before);
         assert!(e.redo() && e.redo() && e.redo() && !e.redo());
         assert_eq!(e.project.walls.len(), 3);
+    }
+
+    #[test]
+    fn rooms_are_found_again_only_where_something_they_follow_has_changed() {
+        let (mut e, level, walls) = room();
+        let id = e.add_room_at(&level, p(1.0, 1.0)).unwrap();
+        e.refresh_rooms();
+        let area = |e: &Editor| crate::geometry::polygon_area(&e.project.rooms.iter().find(|r| r.id == id).unwrap().points);
+        let was = area(&e);
+        e.add_column(&level, p(1.0, 1.0));
+        assert_eq!(e.refresh_rooms(), 0, "a column bounds no room");
+        // A wall moved, by hand or through undo, is followed; so is a boundary somebody else set wrongly.
+        for w in e.project.walls.iter_mut() {
+            for x in [&mut w.ax, &mut w.bx] {
+                if *x > 3.0 { *x += 1.0 }
+            }
+        }
+        assert_eq!(e.refresh_rooms(), 1);
+        assert!(area(&e) > was + 2.0);
+        e.project.rooms[0].points.truncate(3);
+        assert_eq!(e.refresh_rooms(), 1);
+        e.project.walls.iter_mut().find(|w| w.id == walls[0]).unwrap().thickness += 0.2;
+        assert_eq!(e.refresh_rooms(), 1);
+        assert_eq!(e.refresh_rooms(), 0);
     }
 
     #[test]

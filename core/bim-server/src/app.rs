@@ -44,6 +44,8 @@ pub struct App {
     pub setup_code: String,
     rooms: Mutex<HashMap<String, Arc<Mutex<Room>>>>,
     pub agents: Mutex<HashMap<String, Arc<Mutex<crate::mcp::Agent>>>>,
+    /// What each AI client last did, by its session.
+    pub at_work: Mutex<HashMap<String, crate::mcp::AtWork>>,
     /// Where the server is reached on this machine, for individual use.
     pub local_url: String,
 }
@@ -66,7 +68,7 @@ impl App {
             Err(e) => return Err(e),
         };
         let vault = Vault::open(&dir, secret)?;
-        Ok(App { vault, data: Mutex::new(data), unsaved: Mutex::new(false), codes: Default::default(), pending: Default::default(), setup_code: secret::token()[..24].to_string(), rooms: Default::default(), agents: Default::default(), dir, local_url })
+        Ok(App { vault, data: Mutex::new(data), unsaved: Mutex::new(false), codes: Default::default(), pending: Default::default(), setup_code: secret::token()[..24].to_string(), rooms: Default::default(), agents: Default::default(), at_work: Default::default(), dir, local_url })
     }
 
     pub fn dir(&self) -> &Path {
@@ -610,6 +612,23 @@ impl App {
         }
     }
 
+    /// The AI client that was last at work on a project, if one is still about, for a screen that has just opened it.
+    pub fn agent_on(&self, id: &str) -> Value {
+        let all = hold(&self.at_work);
+        all.values().filter(|w| w.project == id).max_by_key(|w| w.at).map_or(Value::Null, |w| json!({ "by": w.by, "tool": w.tool, "looks": w.looks, "ago": now().saturating_sub(w.at) }))
+    }
+
+    /// An AI client is done with its session. Whoever has its project open is told, unless another one is there.
+    pub fn agent_left(&self, session: &str) {
+        hold(&self.agents).remove(session);
+        let Some(was) = hold(&self.at_work).remove(session) else { return };
+        if self.agent_on(&was.project).is_null() {
+            if let Ok(room) = self.room(&was.project) {
+                hold(&room).say_agent_left();
+            }
+        }
+    }
+
     pub fn set_live(&self, me: &str, id: &str, conn: &str, on: bool) -> Answer {
         if self.individual() {
             return no(409, "This server is set up for individual use. Set up an organisation in Settings to work together.");
@@ -659,6 +678,7 @@ impl App {
                 !r.empty() || r.dirty || at < r.used + 300
             }
         });
+        hold(&self.at_work).retain(|_, w| at < w.at + crate::mcp::STAYS);
         hold(&self.agents).retain(|_, a| Arc::strong_count(a) > 1 || at < hold(a).used + 6 * 3600);
         if std::mem::take(&mut *hold(&self.unsaved)) {
             let mut data = hold(&self.data);

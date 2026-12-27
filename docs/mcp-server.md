@@ -11,13 +11,22 @@ Every change goes through the same Rust core the editor's interface uses. A wall
 | `new_project`, `open_project`, `save_project` | Start, open and save a `.bim.json` project |
 | `describe_project` | Levels, walls with their doors and windows, rooms and slabs, with ids, positions and sizes |
 | `list_elements` | Every element of one kind in full |
-| `add_level` | A level above the highest |
+| `list_library` | What there is to build with: materials, families (furniture, fittings, plants, cars) and types |
+| `describe_fields` | Every field that can be set on a kind of element, with what it means |
+| `view_project` | A picture of the model or of one level, so that the AI can check its work without opening the editor |
+| `add_elements` | Many elements of any kind in one step: all of them, or none if one cannot be made |
+| `add_level`, `update_level`, `delete_level` | A level above the highest; change one; delete one with nothing on it |
+| `set_system` | A services system, with the ducts, pipes and equipment in it |
 | `add_walls` | Walls through a run of points; `closed` joins the last to the first |
 | `add_door`, `add_window` | An opening in a wall, at a distance along it |
 | `add_slab` | A floor, roof or ceiling |
 | `add_room` | A room from the walls around a point, with a name |
 | `add_column`, `add_stair` | A column; a straight stair |
 | `update_element` | Set fields of an element: move a wall's ends, change a height, rename a room |
+| `update_elements` | The same for many at once |
+| `copy_to_levels` | Repeat a floor, or some elements, on other levels |
+| `repeat_around` | Copies round a point, such as fins round a tower |
+| `set_material` | Add or change a material |
 | `delete_elements` | Delete elements |
 | `undo`, `redo` | Step back and forward |
 | `export_ifc` | Write IFC4, which Revit and other BIM programs open |
@@ -79,5 +88,5 @@ The link is refused to any page that is not served from this machine, and the se
 - **One editor, one server.** The AI link joins one open editor to one running server. It is not worksharing: with two editors linked, the last to change wins.
 - **A change taken from the other side clears undo history** on the side that takes it. The AI can undo its own steps until you draw something; you can undo yours until the AI changes something.
 - **Your model goes to the AI provider.** The server itself sends nothing anywhere, but the client passes what the tools return (wall positions, room names) to whichever AI service it uses.
-- **Not every kind of element has its own tool yet.** Walls, openings, slabs, rooms, columns and stairs do. Others can be read with `list_elements` and changed with `update_element`.
+- **It works through these tools only.** The server tells every client not to open the editor's window: you have it open, and see each change as it is made.
 - **Check the result.** A model can misjudge geometry. `describe_project` after a change shows what is really there, and `undo` takes a step back.
