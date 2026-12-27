@@ -230,6 +230,9 @@ export function openSettings(store: Store, together: Together, signOut: (everywh
   }
   const code = (text: string): HTMLElement => el('div', { class: 'snippet' }, el('pre', { textContent: text }), copyButton(() => text));
 
+  /** Tells Claude Code for good to use the connection and not the window. Run twice, it adds nothing the second time. */
+  const ONLY_MCP = `mkdir -p ~/.claude && { grep -qs '^## OpenBIM Editor$' ~/.claude/CLAUDE.md || printf '\\n## OpenBIM Editor\\nWork on OpenBIM Editor projects only with the tools of the openbim MCP server. Never open the editor in a browser or drive its window; to look at a model use the view_project tool.\\n' >> ~/.claude/CLAUDE.md; }`;
+
   /** What to tell the AI: how the tools work and how to go about it. It carries no key. */
   const prompt = (): string => `You are connected to OpenBIM Editor, a building modelling program, through the MCP server called "openbim". Use its tools to read and change my building model.
 
@@ -238,7 +241,7 @@ ${together.project ? `Work on the project "${together.project.name}" (id ${toget
 How to work:
 1. Call list_projects, then open_project with the project's id. Use create_project to start a new one. Projects are on the server, not in files on this computer: do not look for them there.
 2. Call describe_project before you change anything. It lists the levels, walls, doors, windows, rooms and floors with their ids and positions.
-3. Make the change with the tools: add_level, add_walls, add_door, add_window, add_slab (floor, roof or ceiling), add_room, add_column, add_stair, update_element, delete_elements.
+3. Make the change with the tools: add_level, add_walls, add_door, add_window, add_slab (floor, roof or ceiling), add_room, add_column, add_stair, update_element, delete_elements. add_elements makes many of any kind in one step, and copy_to_levels repeats a floor.
 4. Call describe_project again and check that the result is what I asked for. Use undo if it is not.
 
 Good to know:
@@ -248,6 +251,8 @@ Good to know:
 - list_elements shows every field of one kind of element; update_element can set any of them.
 - Every change is saved on the server at once and others may have the project open. If a change is refused because somebody is working on that element, leave it alone and tell me.
 - Ask me before you delete anything I did not ask you to delete.
+
+- Do all of your work with these tools. Never open the editor in a browser or drive its window: I have it open and see each change as you make it. To look at the model use view_project, for materials and furniture list_library.
 
 Start by telling me what is in the project.`;
 
@@ -278,7 +283,7 @@ Start by telling me what is in the project.`;
       commands.replaceChildren(
         note(fresh ? 'Your new key is already in these. Run the command for your client in a terminal, once.' : 'Make a key in step 1 and it is filled in here.'),
         clients([
-          ['Claude Code', [code(`claude mcp add --transport http --scope user openbim ${url} --header "${bearer}"`), note('Then start claude and type /mcp to see that openbim is connected.')]],
+          ['Claude Code', [code(`claude mcp add --transport http --scope user openbim ${url} --header "${bearer}"`), note('Then start claude and type /mcp to see that openbim is connected.'), note('Run this too, once. It tells Claude in every session to work on your projects through this connection only, and never to open the editor window. It adds two lines to your file ~/.claude/CLAUDE.md, and no key.'), code(ONLY_MCP)]],
           ['Codex', [note('Add this to the file ~/.codex/config.toml, then start Codex again.'), code(`[mcp_servers.openbim]\nurl = "${url}"\nhttp_headers = { "Authorization" = "Bearer ${key}" }`)]],
           ['Gemini (Antigravity)', [code(`agy mcp add --type http -H "${bearer}" openbim ${url}`), note('Then start agy and type /mcp to see that openbim is connected.')]],
           ['Other', [note('Most other clients take a block like this in their MCP settings.'), code(JSON.stringify({ mcpServers: { openbim: { type: 'http', url, headers: { Authorization: `Bearer ${key}` } } } }, null, 2))]],

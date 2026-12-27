@@ -8,6 +8,10 @@
 //! Lengths are metres. Plan positions are `[x, y]` with x to the right and y down the page, as the editor draws.
 //! The server only reads and writes files inside the folder it was started for.
 
+mod fields;
+mod picture;
+
+use base64::Engine as _;
 use bim_core::model::{Kind, Point, Sel};
 use bim_core::Editor;
 use serde_json::{json, Map, Value};
@@ -36,7 +40,19 @@ pub struct Server {
 /// The tools that work on files, which a hosted project does not have.
 pub const FILE_TOOLS: [&str; 4] = ["new_project", "open_project", "save_project", "export_ifc"];
 /// The tools that only look, and so leave the project's version as it is.
-pub const READ_ONLY: [&str; 4] = ["describe_project", "list_elements", "save_project", "export_ifc"];
+pub const READ_ONLY: [&str; 7] = ["describe_project", "list_elements", "list_library", "describe_fields", "view_project", "save_project", "export_ifc"];
+/// What every client is told first: it works here, and not in the editor's window.
+pub const ONLY_HERE: &str = "Do all of your work with these tools. Do not open the editor in a browser or drive its window: the person has it open and sees each change as you make it. To look at the model use view_project, for materials and furniture list_library, and for what can be set on an element describe_fields.";
+
+/// What a tool said, as the protocol sends it. A picture goes as a picture.
+pub fn content(tool: &str, said: &str) -> Value {
+    if tool == "view_project" {
+        if let Some((words, data)) = said.split_once('\0') {
+            return json!([{ "type": "image", "data": data, "mimeType": "image/png" }, { "type": "text", "text": words }]);
+        }
+    }
+    json!([{ "type": "text", "text": said }])
+}
 
 /// Whether a page may use the live link: only one served from this machine.
 pub fn local_origin(origin: &str) -> bool {
@@ -109,7 +125,7 @@ impl Server {
                     "protocolVersion": version,
                     "capabilities": { "tools": {} },
                     "serverInfo": { "name": "openbim-editor", "version": env!("CARGO_PKG_VERSION") },
-                    "instructions": "Tools to read and change an OpenBIM Editor project (.bim.json). Lengths are metres. Plan positions are [x, y], x to the right and y down the page. Start with open_project or new_project, call describe_project to see ids, make changes, then save_project. Every change can be undone with undo."
+                    "instructions": format!("{} {ONLY_HERE}", "Tools to read and change an OpenBIM Editor project (.bim.json). Lengths are metres. Plan positions are [x, y], x to the right and y down the page. Start with open_project or new_project, call describe_project to see ids, make changes, then save_project. Every change can be undone with undo.")
                 }))
             }
             "ping" => Ok(json!({})),
@@ -125,7 +141,7 @@ impl Server {
                             self.version += 1;
                             self.source = "ai";
                         }
-                        json!({ "content": [{ "type": "text", "text": text }], "isError": false })
+                        json!({ "content": content(name, &text), "isError": false })
                     }
                     Err(text) => json!({ "content": [{ "type": "text", "text": text }], "isError": true }),
                 })
@@ -338,19 +354,303 @@ impl Server {
                 self.editor.delete(&sels);
                 Ok(format!("Deleted {} element(s). Doors and windows of a deleted wall go with it.", sels.len()))
             }
+            "list_library" => self.library(args),
+            "describe_fields" => {
+                let kind = text(args, "kind")?.to_ascii_lowercase();
+                fields::describe(&kind).map(|v| serde_json::to_string_pretty(&v).unwrap_or_default()).ok_or_else(|| format!("There is no kind \"{kind}\". {KINDS}"))
+            }
+            "view_project" => self.view(args),
+            "add_elements" => {
+                let list = args.get("elements").and_then(Value::as_array).filter(|l| !l.is_empty()).ok_or("Give elements: a list of what to add.")?;
+                let level = args.get("level").cloned();
+                let mut made = vec![];
+                self.all_or_nothing(list, |server, one| {
+                    let mut one = one.clone();
+                    if let (None, Some(level)) = (one.get("level"), &level) {
+                        one.insert("level".into(), level.clone());
+                    }
+                    made.push(server.add(&one)?);
+                    Ok(())
+                })?;
+                Ok(format!("Added {}: {}.", made.len(), made.iter().map(|s| format!("{} {}", s.kind.word(), s.id)).collect::<Vec<_>>().join(", ")))
+            }
+            "update_elements" => {
+                let list = args.get("elements").and_then(Value::as_array).filter(|l| !l.is_empty()).ok_or("Give elements: a list of {kind, id, changes}.")?;
+                self.all_or_nothing(list, |server, one| {
+                    let sel = Sel::new(kind(text(one, "kind")?)?, text(one, "id")?);
+                    server.change(&sel, one.get("changes").and_then(Value::as_object).ok_or("Give changes: an object of the fields to set.")?)
+                })?;
+                Ok(format!("Changed {} element(s).", list.len()))
+            }
+            "copy_to_levels" => {
+                let from = args.get("from_level").map(|l| self.level(&one_arg("level", l))).transpose()?;
+                let sels = match (args.get("elements").is_some(), &from) {
+                    (true, _) => sels(args)?,
+                    (false, Some(level)) => self.on_level(level)?,
+                    _ => return Err("Give elements, or from_level for everything on a level.".into()),
+                };
+                let gone: Vec<&str> = sels.iter().filter(|s| !self.editor.project.has(s)).map(|s| s.id.as_str()).collect();
+                if !gone.is_empty() {
+                    return Err(format!("Nothing was copied: not in the project: {}.", gone.join(", ")));
+                }
+                let to = args.get("to_levels").and_then(Value::as_array).filter(|l| !l.is_empty()).ok_or("Give to_levels: a list of levels.")?.iter().map(|l| self.level(&one_arg("level", l))).collect::<Result<Vec<_>, _>>()?;
+                if from.as_ref().is_some_and(|f| to.contains(f)) {
+                    return Err("A level cannot be copied onto itself.".into());
+                }
+                self.editor.begin_batch();
+                self.editor.copy(&sels, from.as_deref().unwrap_or(""));
+                let counts: Vec<String> = to.iter().map(|l| (l, self.editor.paste(l))).collect::<Vec<_>>().iter().map(|(l, made)| format!("{} on {}", made.len(), self.editor.project.level(l).map_or("", |l| l.name.as_str()))).collect();
+                self.editor.end_batch();
+                Ok(format!("Copied: {}. Doors and windows went with their walls.", counts.join(", ")))
+            }
+            "repeat_around" => {
+                let (sels, centre) = (sels(args)?, point(args.get("centre").ok_or("Give centre: [x, y].")?)?);
+                let count = args.get("count").and_then(Value::as_u64).filter(|n| (2..=360).contains(n)).ok_or("Give count: 2 to 360, the first one included.")?;
+                let made = self.editor.array_radial(&sels, centre, count as u32, args.get("degrees").and_then(Value::as_f64).unwrap_or(360.0));
+                if made.is_empty() {
+                    return Err("Nothing was copied: the elements are not in the project, or are pinned.".into());
+                }
+                Ok(format!("Added {}: {}.", made.len(), made.iter().map(|s| format!("{} {}", s.kind.word(), s.id)).collect::<Vec<_>>().join(", ")))
+            }
+            "set_material" => {
+                let named = text(args, "name")?;
+                let id = args.get("id").and_then(Value::as_str).map_or_else(|| named.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("-"), str::to_string);
+                if id.is_empty() {
+                    return Err("Give an id for this material.".into());
+                }
+                let had = self.editor.project.materials.iter().find(|m| m.id == id).map(serde_json::to_value).transpose().map_err(|e| e.to_string())?;
+                let mut next = had.unwrap_or_else(|| json!({ "id": id, "color": 0xcccccc }));
+                for (key, value) in args.iter().filter(|(k, _)| k.as_str() != "id") {
+                    if !fields::names("material").contains(key) {
+                        return Err(format!("A material has no field \"{key}\". Fields: {}.", fields::names("material").join(", ")));
+                    }
+                    next[key.as_str()] = match value.as_str().and_then(|v| v.strip_prefix('#')) {
+                        Some(hex) if key == "color" && hex.len() == 6 => json!(u32::from_str_radix(hex, 16).map_err(|_| "Give color as #rrggbb.")?),
+                        _ => value.clone(),
+                    };
+                }
+                self.editor.put_material(&next.to_string())?;
+                Ok(format!("The material {id} is there. Use it as materialId."))
+            }
+            "update_level" => {
+                let id = self.level(&one_arg("level", args.get("level").ok_or("Give level: its id or name.")?))?;
+                let mut level = self.editor.project.level(&id).cloned().ok_or("There is no such level.")?;
+                if let Some(name) = args.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()) {
+                    level.name = name.into();
+                }
+                if args.get("elevation").is_some() {
+                    level.elevation = number(args, "elevation")?;
+                }
+                if args.get("height").is_some() {
+                    level.height = number(args, "height").ok().filter(|h| *h > 0.0).ok_or("A level's height is above zero.")?;
+                }
+                self.editor.put_level(&id, &serde_json::to_string(&level).map_err(|e| e.to_string())?)?;
+                Ok(format!("The level \"{}\" (id {id}) is at {} m, {} m high. Walls that stood on it kept their own height unless tied to a level.", level.name, level.elevation, level.height))
+            }
+            "delete_level" => {
+                let id = self.level(&one_arg("level", args.get("level").ok_or("Give level: its id or name.")?))?;
+                let name = self.editor.project.level(&id).map_or(String::new(), |l| l.name.clone());
+                self.editor.delete_level(&id)?;
+                Ok(format!("Deleted the level \"{name}\" (id {id}). Nothing was on it."))
+            }
+            "set_system" => {
+                let name = text(args, "name")?;
+                let mut systems = serde_json::to_value(&self.editor.project.systems).map_err(|e| e.to_string())?;
+                let list = systems.as_array_mut().ok_or("The systems cannot be read.")?;
+                let id = args.get("id").and_then(Value::as_str).map_or_else(|| list.iter().find(|s| s["name"] == name).and_then(|s| s["id"].as_str()).map_or_else(|| format!("system-{}", name.to_ascii_lowercase().replace(|c: char| !c.is_ascii_alphanumeric(), "-")), str::to_string), str::to_string);
+                let at = list.iter().position(|s| s["id"] == id.as_str());
+                let mut next = at.map_or_else(|| json!({ "id": id, "kind": "", "design": 0.0 }), |i| list[i].clone());
+                next["name"] = json!(name);
+                if let Some(kind) = args.get("kind") {
+                    next["kind"] = kind.clone();
+                }
+                if args.get("design").is_some() {
+                    next["design"] = json!(number(args, "design")?);
+                }
+                if !SYSTEMS.contains(&next["kind"].as_str().unwrap_or("")) {
+                    return Err(format!("Give kind: {}.", SYSTEMS.join(", ")));
+                }
+                match at {
+                    Some(i) => list[i] = next,
+                    None => list.push(next),
+                }
+                let members = if args.get("elements").is_some() { sels(args)? } else { vec![] };
+                if let Some(gone) = members.iter().find(|s| !self.editor.project.has(s)) {
+                    return Err(format!("Nothing was changed: there is no {} {}.", gone.kind.word(), gone.id));
+                }
+                self.editor.begin_batch();
+                let done = self.editor.put_systems(&systems.to_string()).and_then(|()| if members.is_empty() { Ok(()) } else { self.editor.set_data(&members, "system", &json!(id).to_string()) });
+                self.editor.end_batch();
+                done.map(|()| format!("The system \"{name}\" (id {id}) is there; {} element(s) were put in it.", members.len()))
+            }
             "undo" => Ok(if self.editor.undo() { "Undone.".into() } else { "There is nothing to undo.".into() }),
             "redo" => Ok(if self.editor.redo() { "Redone.".into() } else { "There is nothing to redo.".into() }),
             _ => Err(format!("There is no tool called {name}.")),
         }
     }
 
+    /// Do something for each of a list as one step, or for none of them if one cannot be done.
+    fn all_or_nothing(&mut self, list: &[Value], mut each: impl FnMut(&mut Self, &Args) -> Result<(), String>) -> Result<(), String> {
+        if list.len() > 1000 {
+            return Err("At most 1000 at a time.".into());
+        }
+        self.editor.begin_batch();
+        let done = list.iter().enumerate().try_for_each(|(at, one)| one.as_object().ok_or("Each one is an object.".to_string()).and_then(|o| each(self, o)).map_err(|e| format!("Nothing was changed. Number {} of the list: {e}", at + 1)));
+        let steps = self.editor.undo_steps();
+        self.editor.end_batch();
+        // Without a change in it the batch left no step to take back.
+        if done.is_err() && self.editor.undo_steps() == steps {
+            self.editor.undo();
+        }
+        done
+    }
+
+    /// Add one element: what the editor makes by itself, then the fields that were given.
+    fn add(&mut self, given: &Args) -> Result<Sel, String> {
+        let word = text(given, "kind")?.to_ascii_lowercase().replace([' ', '-'], "_");
+        let level = if ["door", "window", "opening", "grid"].contains(&word.as_str()) { String::new() } else { self.level(given)? };
+        let line = || -> Result<(Point, Point), String> {
+            if let (Some(a), Some(b)) = (given.get("from"), given.get("to")) {
+                return Ok((point(a)?, point(b)?));
+            }
+            let n = |k: &str| number(given, k).map_err(|_| "Give from and to: [x, y] each.".to_string());
+            Ok((Point::new(n("ax")?, n("ay")?), Point::new(n("bx")?, n("by")?)))
+        };
+        let at = || match given.get("at") {
+            Some(p) => point(p),
+            None => Ok(Point::new(number(given, "x").map_err(|_| "Give at: [x, y].")?, number(given, "y").map_err(|_| "Give at: [x, y].")?)),
+        };
+        let outline = || points(given, "points").and_then(|p| if p.len() < 3 { Err("Give at least three points.".to_string()) } else { Ok(p) });
+        // The fields used up in making it.
+        let mut used = vec!["kind", "level", "from", "to", "at", "ax", "ay", "bx", "by", "x", "y"];
+        let e = &mut self.editor;
+        let sel = match word.as_str() {
+            "wall" => { let (a, b) = line()?; Sel::new(Kind::Wall, e.add_wall(&level, a, b, given.get("type").and_then(Value::as_str))) }
+            "glass_wall" | "curtain_wall" => { let (a, b) = line()?; Sel::new(Kind::Wall, e.add_curtain_wall(&level, a, b)) }
+            "door" | "window" => {
+                used.extend(["wall", "offset", "type"]);
+                let wall = text(given, "wall")?;
+                e.project.wall(wall).ok_or_else(|| format!("There is no wall with the id {wall}."))?;
+                Sel::new(Kind::Opening, e.add_opening(wall, &word, number(given, "offset")?, given.get("type").and_then(Value::as_str)).ok_or_else(|| format!("There is no such {word} type."))?)
+            }
+            "floor" | "roof" | "ceiling" | "pad" => { used.push("points"); Sel::new(Kind::Slab, e.add_slab(&level, &word, outline()?, given.get("type").and_then(Value::as_str))) }
+            "column" => Sel::new(Kind::Column, e.add_column(&level, at()?)),
+            "footing" => Sel::new(Kind::Footing, e.add_footing(&level, at()?)),
+            "stair" => { let (a, b) = line()?; Sel::new(Kind::Stair, e.add_stair(&level, a, b)) }
+            "railing" => { let (a, b) = line()?; Sel::new(Kind::Railing, e.add_railing(&level, a, b)) }
+            "ramp" => { let (a, b) = line()?; Sel::new(Kind::Ramp, e.add_ramp(&level, a, b)) }
+            "grid" => { let (a, b) = line()?; Sel::new(Kind::Grid, e.add_grid(a, b)) }
+            "component" | "furniture" => {
+                used.push("family");
+                let family = text(given, "family")?;
+                Sel::new(Kind::Component, e.add_component(&level, family, at()?).ok_or_else(|| format!("There is no family \"{family}\". Find one with list_library."))?)
+            }
+            "beam" | "brace" | "pipe" | "duct" | "tray" | "conduit" => { let (a, b) = line()?; Sel::new(Kind::Member, e.add_member(&level, &word, a, b)) }
+            "extrusion" => { used.push("points"); Sel::new(Kind::Extrusion, e.add_extrusion(&level, outline()?)) }
+            "shaft" => { used.push("points"); Sel::new(Kind::Shaft, e.add_shaft(&level, outline()?)) }
+            "topo" => {
+                used.extend(["points", "heights"]);
+                let heights = given.get("heights").and_then(Value::as_array).ok_or("Give heights: one number for each point.")?.iter().filter_map(Value::as_f64).collect();
+                Sel::new(Kind::Topo, e.add_topo(&level, outline()?, heights)?)
+            }
+            "room" => {
+                e.refresh_rooms();
+                Sel::new(Kind::Room, e.add_room_at(&level, at()?)?)
+            }
+            "text" => Sel::new(Kind::Text, e.add_text(&level, at()?)),
+            _ => return Err(format!("\"{word}\" cannot be added. {ADDS}")),
+        };
+        let rest: Args = given.iter().filter(|(k, _)| !used.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+        if !rest.is_empty() {
+            self.change(&sel, &rest)?;
+        }
+        Ok(sel)
+    }
+
+    /// Everything that stands on a level, but for doors and windows, which go with their walls.
+    fn on_level(&self, level: &str) -> Result<Vec<Sel>, String> {
+        let project = serde_json::to_value(&self.editor.project).map_err(|e| e.to_string())?;
+        let mut out = vec![];
+        for word in ["wall", "slab", "column", "stair", "room", "railing", "ramp", "component", "member", "footing", "extrusion", "shaft"] {
+            for e in project.get(format!("{word}s")).and_then(Value::as_array).into_iter().flatten().filter(|e| e["levelId"] == level) {
+                out.push(Sel::new(kind(word)?, e["id"].as_str().unwrap_or("")));
+            }
+        }
+        if out.is_empty() { Err("There is nothing on that level.".into()) } else { Ok(out) }
+    }
+
+    fn library(&self, args: &Args) -> Result<String, String> {
+        let p = &self.editor.project;
+        let search = args.get("search").and_then(Value::as_str).unwrap_or("").to_lowercase();
+        let category = args.get("category").and_then(Value::as_str).unwrap_or("").to_lowercase();
+        let fits = |all: &[&str], own: &str| (category.is_empty() || own.to_lowercase() == category) && search.split_whitespace().all(|w| all.iter().any(|t| t.to_lowercase().contains(w)));
+        let mm = |v: f64| (v * 1000.0).round() / 1000.0;
+        let lines: Vec<String> = match text(args, "what")? {
+            "materials" => p.materials.iter().filter(|m| fits(&[&m.id, &m.name, &m.category], &m.category)).map(|m| format!("{} | {} | {} | #{:06x}{}", m.id, m.name, m.category, m.color, if m.transparency > 0.0 { format!(" | {}% clear", m.transparency) } else { String::new() })).collect::<Vec<_>>(),
+            "families" | "furniture" => {
+                let own = p.families.iter().map(|f| (f.id.clone(), f.name.clone(), f.category.clone(), f.width, f.depth, f.height));
+                let all: Vec<_> = own.chain(bim_core::families::FAMILIES.iter().map(|f| (f.id.into(), f.name.into(), f.category.into(), f.width, f.depth, f.height))).filter(|f: &(String, String, String, f64, f64, f64)| fits(&[&f.0, &f.1, &f.2], &f.2)).collect();
+                // Without a word to look for there are far too many: say which categories there are.
+                if search.is_empty() && category.is_empty() {
+                    let mut counts = std::collections::BTreeMap::new();
+                    all.iter().for_each(|f| *counts.entry(f.2.clone()).or_insert(0) += 1);
+                    return Ok(format!("{} families. Give search or category. Categories: {}.", all.len(), counts.iter().map(|(c, n)| format!("{c} ({n})")).collect::<Vec<_>>().join(", ")));
+                }
+                let more = all.len().saturating_sub(150);
+                let settings = |id: &str| {
+                    let takes = bim_core::families::family(id).map_or("", |f| f.takes);
+                    let names: Vec<&str> = [("hob", "hobAt"), ("sink", "sinkAt"), ("second", "secondMaterialId")].into_iter().filter(|(word, _)| takes.split(',').any(|t| t == *word)).map(|(_, name)| name).collect();
+                    if names.is_empty() { String::new() } else { format!(" | can have {}", names.join(", ")) }
+                };
+                let mut lines: Vec<String> = all.iter().take(150).map(|f| format!("{} | {} | {} | {} x {} x {} m{}", f.0, f.1, f.2, mm(f.3), mm(f.4), mm(f.5), settings(&f.0))).collect();
+                if more > 0 {
+                    lines.push(format!("and {more} more: search with another word."));
+                }
+                lines
+            }
+            "types" => p.types.iter().filter(|t| fits(&[&t.id, &t.name], &t.kind)).map(|t| format!("{} | {} type | {} | {} m thick", t.id, t.kind, t.name, mm(t.thickness()))).chain(p.opening_types.iter().filter(|t| fits(&[&t.id, &t.name], &t.kind)).map(|t| format!("{} | {} type | {} | {} x {} m", t.id, t.kind, t.name, mm(t.width), mm(t.height)))).collect(),
+            other => return Err(format!("There is no list of {other}. Give what: materials, families or types.")),
+        };
+        Ok(if lines.is_empty() { "Nothing fits. Try one plain word, such as bed, sink, car or tree.".into() } else { lines.join("\n") })
+    }
+
+    /// A picture of the model: the words about it, a zero, and the file as text.
+    fn view(&self, args: &Args) -> Result<String, String> {
+        use picture::From;
+        let given = args.get("from").and_then(Value::as_str).unwrap_or("south-east");
+        let from = match given {
+            "top" | "plan" => From::Top,
+            "south" => From::Side(0.0),
+            "east" => From::Side(90.0),
+            "north" => From::Side(180.0),
+            "west" => From::Side(270.0),
+            "south-east" => From::Corner(45.0),
+            "north-east" => From::Corner(135.0),
+            "north-west" => From::Corner(225.0),
+            "south-west" => From::Corner(315.0),
+            _ => return Err("Give from: top, south, east, north, west, south-east, north-east, north-west or south-west.".into()),
+        };
+        let level = args.get("level").map(|_| self.level(args)).transpose()?;
+        let scene = bim_core::mesh::scene(&self.editor.project);
+        // One level is shown without what lies over it.
+        let shot = picture::draw(&scene, from, 1000, 750, |i| i.role != "void" && i.role != "mass" && level.as_ref().is_none_or(|l| i.level_id == *l && i.role != "roof" && i.role != "ceiling")).ok_or("There is nothing to see there yet.")?;
+        let what = level.and_then(|l| self.editor.project.level(&l).map(|l| l.name.clone())).unwrap_or_else(|| "The whole model".into());
+        let place = if from == From::Top { format!(" The middle of the picture is at [{:.2}, {:.2}]; x goes right and y goes down.", shot.centre[0], shot.centre[1]) } else { String::new() };
+        let words = format!("{what} from the {given}, {} x {} dots, {:.3} m to a dot.{place}", shot.width, shot.height, shot.metres);
+        Ok(format!("{words}\0{}", base64::engine::general_purpose::STANDARD.encode(&shot.png)))
+    }
+
     /// Set some fields of an element, through the editor so that it is checked and can be undone.
     fn change(&mut self, sel: &Sel, changes: &Args) -> Result<(), String> {
         let mut element = self.element(sel)?;
         let fields = element.as_object_mut().ok_or("That element cannot be changed.")?;
+        let known = fields::names(sel.kind.word());
         for (key, value) in changes {
             if key == "id" {
                 return Err("An element's id cannot be changed.".into());
+            }
+            if !known.contains(key) {
+                return Err(format!("A {} has no field \"{key}\". Fields: {}.", sel.kind.word(), known.join(", ")));
             }
             if value.is_null() {
                 fields.remove(key);
@@ -411,6 +711,15 @@ impl Server {
     }
 }
 
+const KINDS: &str = "Kinds: wall, opening, slab, column, stair, room, railing, ramp, component, member, footing, extrusion, shaft, topo, grid, dimension, text, level, material.";
+const SYSTEMS: [&str; 12] = ["supply air", "return air", "exhaust air", "cold water", "hot water", "sanitary", "rainwater", "fire", "refrigerant", "power", "lighting", "data"];
+const ADDS: &str = "Kinds to add: wall, glass_wall, floor, roof, ceiling, pad, column, stair, railing, ramp, beam, brace, pipe, duct, tray, conduit, footing, shaft, extrusion, topo, component, door, window, room, grid, text.";
+
+/// A tool's arguments with one in them.
+fn one_arg(key: &str, value: &Value) -> Args {
+    Map::from_iter([(key.to_string(), value.clone())])
+}
+
 fn text<'a>(args: &'a Args, key: &str) -> Result<&'a str, String> {
     args.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or_else(|| format!("Give {key}."))
 }
@@ -420,7 +729,12 @@ fn number(args: &Args, key: &str) -> Result<f64, String> {
 }
 
 fn kind(word: &str) -> Result<Kind, String> {
-    serde_json::from_value(json!(word.to_ascii_lowercase())).map_err(|_| format!("\"{word}\" is not a kind of element. Kinds: wall, opening, slab, column, stair, room, railing, ramp, component, member, footing, grid, dimension, text."))
+    match word.to_ascii_lowercase().as_str() {
+        "level" => return Err("A level is changed with update_level and deleted with delete_level.".into()),
+        "material" => return Err("A material is changed with set_material, and listed with list_library.".into()),
+        _ => {}
+    }
+    serde_json::from_value(json!(word.to_ascii_lowercase())).map_err(|_| format!("\"{word}\" is not a kind of element. {KINDS}"))
 }
 
 /// A plan position: `[x, y]` or `{"x": .., "y": ..}`, in metres.
@@ -470,6 +784,17 @@ pub fn tools() -> Value {
         tool("add_stair", "Add a straight stair from its foot to its top.", json!({ "level": level, "from": position, "to": position }), &["from", "to"]),
         tool("update_element", "Set fields of one element, such as a wall's ax, ay, bx, by, height or thickness, an opening's offset or width, or a room's name. See list_elements for an element's fields. A field set to null is cleared.", json!({ "kind": { "type": "string" }, "id": { "type": "string" }, "changes": { "type": "object" } }), &["kind", "id", "changes"]),
         tool("delete_elements", "Delete elements. A wall's doors and windows go with it.", json!({ "elements": { "type": "array", "items": { "type": "object", "properties": { "kind": { "type": "string" }, "id": { "type": "string" } }, "required": ["kind", "id"] }, "minItems": 1 } }), &["elements"]),
+        tool("list_library", "What there is to build with: materials, component families (furniture, kitchen and bathroom fittings, lights, plants, cars, equipment) or wall, floor, door and window types. One to a line, the id first.", json!({ "what": { "type": "string", "enum": ["materials", "families", "types"] }, "search": { "type": "string", "description": "Words to look for, such as sofa or tree" }, "category": { "type": "string" } }), &["what"]),
+        tool("describe_fields", "Every field that can be set on a kind of element, with what it means: for example how a wall is curved (bulge), leans (slant) or is made of glass (curtain).", json!({ "kind": { "type": "string", "description": "wall, opening, slab, column, stair, room, railing, ramp, component, member, footing, extrusion, shaft, topo, grid, dimension, text, level or material" } }), &["kind"]),
+        tool("view_project", "A picture of the model as it now is, to check your work. With a level, only that level without its ceiling; from top that is its plan.", json!({ "from": { "type": "string", "enum": ["south-east", "south-west", "north-east", "north-west", "south", "north", "east", "west", "top"] }, "level": { "type": "string", "description": "A level's id or name. Left out: the whole model." } }), &[]),
+        tool("add_elements", "Add many elements at once, as one step: all of them, or none if one cannot be made. Each has a kind and where it goes: from and to for wall, glass_wall, stair, railing, ramp, beam, brace, pipe, duct, tray, conduit and grid; points (its outline; use many for a curved edge) for floor, roof, ceiling, pad, shaft, extrusion and topo (with heights); at for column, footing, component (with family), room and text; wall and offset for door and window. Any field from describe_fields can be given too, such as height, rotation, mountHeight (how high a component hangs), materialId or bulge. A glass wall is always straight: make a curved front of short ones end to end.", json!({ "level": { "type": "string", "description": "The level for those that do not name their own" }, "elements": { "type": "array", "minItems": 1, "maxItems": 1000, "items": { "type": "object", "properties": { "kind": { "type": "string" }, "level": { "type": "string" } }, "required": ["kind"] } } }), &["elements"]),
+        tool("update_elements", "Set fields of many elements at once, as one step: all, or none if one cannot be changed.", json!({ "elements": { "type": "array", "minItems": 1, "maxItems": 1000, "items": { "type": "object", "properties": { "kind": { "type": "string" }, "id": { "type": "string" }, "changes": { "type": "object" } }, "required": ["kind", "id", "changes"] } } }), &["elements"]),
+        tool("copy_to_levels", "Copy elements, or everything on a level, to other levels at the same place in plan. This is how a typical floor is repeated.", json!({ "from_level": { "type": "string" }, "elements": { "type": "array", "items": { "type": "object", "properties": { "kind": { "type": "string" }, "id": { "type": "string" } }, "required": ["kind", "id"] } }, "to_levels": { "type": "array", "items": { "type": "string" }, "minItems": 1 } }), &["to_levels"]),
+        tool("repeat_around", "Repeat elements round a point, such as fins round a tower. count includes the first one.", json!({ "elements": { "type": "array", "items": { "type": "object", "properties": { "kind": { "type": "string" }, "id": { "type": "string" } }, "required": ["kind", "id"] }, "minItems": 1 }, "centre": position, "count": { "type": "integer" }, "degrees": { "type": "number", "description": "360 for a full circle, which is the default" } }), &["elements", "centre", "count"]),
+        tool("set_material", "Add a material, or change the one with this id.", json!({ "id": { "type": "string" }, "name": { "type": "string" }, "color": { "type": "string", "description": "#rrggbb" }, "category": { "type": "string" }, "transparency": { "type": "number", "description": "0 opaque to 100 invisible" }, "roughness": { "type": "number", "description": "0 to 1" }, "metalness": { "type": "number", "description": "0 to 1" } }), &["name"]),
+        tool("update_level", "Change a level's name, elevation or storey height.", json!({ "level": { "type": "string", "description": "Its id or name" }, "name": { "type": "string" }, "elevation": { "type": "number", "description": "metres" }, "height": { "type": "number", "description": "metres" } }), &["level"]),
+        tool("delete_level", "Delete a level with nothing on it. If something is on it, nothing is deleted and you are told what.", json!({ "level": { "type": "string", "description": "Its id or name" } }), &["level"]),
+        tool("set_system", "Add a building services system or change the one with this name or id, and put ducts, pipes, cable runs and equipment in it.", json!({ "id": { "type": "string" }, "name": { "type": "string" }, "kind": { "type": "string", "enum": SYSTEMS }, "design": { "type": "number", "description": "What it is sized for: litres a second for air and water, volts for a circuit" }, "elements": { "type": "array", "items": { "type": "object", "properties": { "kind": { "type": "string" }, "id": { "type": "string" } }, "required": ["kind", "id"] } } }), &["name"]),
         tool("undo", "Undo the last change.", json!({}), &[]),
         tool("redo", "Redo the change last undone.", json!({}), &[]),
     ])
@@ -565,6 +890,121 @@ mod tests {
         }
         for no in ["https://example.com", "http://localhost.example.com", "http://127.0.0.1.evil.test:80", "null", "http://localhost:80@evil.test", ""] {
             assert!(!local_origin(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn a_client_finds_builds_repeats_and_sees_without_the_editors_window() {
+        let mut server = Server::new(folder("only"));
+        call(&mut server, "add_level", json!({ "name": "First", "elevation": 3 }));
+        assert!(call(&mut server, "list_library", json!({ "what": "materials" })).0.contains("glass | Glass, clear"));
+        assert!(call(&mut server, "list_library", json!({ "what": "families" })).0.contains("Categories: "));
+        let (sofas, _) = call(&mut server, "list_library", json!({ "what": "families", "search": "sofa" }));
+        let sofa = sofas.split(" | ").next().unwrap().to_string();
+        assert!(call(&mut server, "describe_fields", json!({ "kind": "wall" })).0.contains("bulge"));
+        assert!(!call(&mut server, "set_material", json!({ "name": "Champagne metal", "color": "#c8b28a", "metalness": 0.8 })).1);
+        assert_eq!(server.editor.project.materials.iter().find(|m| m.id == "champagne-metal").unwrap().color, 0xc8b28a);
+        let ring: Vec<Value> = (0..40).map(|i| { let a = f64::from(i) / 40.0 * std::f64::consts::TAU; json!([10.0 + 8.0 * a.cos(), 10.0 + 8.0 * a.sin()]) }).collect();
+        let (said, failed) = call(&mut server, "add_elements", json!({ "level": "Ground floor", "elements": [
+            { "kind": "floor", "points": ring },
+            { "kind": "glass_wall", "from": [4, 10], "to": [16, 10], "bulge": 2.0, "height": 2.8 },
+            { "kind": "column", "at": [18, 10], "width": 0.1, "depth": 0.8, "rotation": 30, "materialId": "champagne-metal" },
+            { "kind": "component", "family": sofa, "at": [10, 12], "rotation": 90 },
+            { "kind": "railing", "from": [4, 14], "to": [16, 14] },
+            { "kind": "shaft", "points": [[9, 9], [11, 9], [11, 11], [9, 11]] },
+            { "kind": "duct", "from": [6, 9], "to": [14, 9] }
+        ] }));
+        assert!(!failed, "{said}");
+        let p = &server.editor.project;
+        assert!(p.walls[0].curtain.is_some() && p.walls[0].bulge == Some(2.0) && p.columns[0].rotation == 30.0 && p.components[0].rotation == 90.0 && p.shafts.len() == 1 && p.members[0].role == "duct");
+        let fin = p.columns[0].id.clone();
+        assert!(!call(&mut server, "repeat_around", json!({ "elements": [{ "kind": "column", "id": fin }], "centre": [10, 10], "count": 24 })).1);
+        assert_eq!(server.editor.project.columns.len(), 24);
+        assert!(!call(&mut server, "update_elements", json!({ "elements": [{ "kind": "column", "id": fin, "changes": { "height": 4 } }] })).1);
+        let (copied, failed) = call(&mut server, "copy_to_levels", json!({ "from_level": "Ground floor", "to_levels": ["First"] }));
+        assert!(!failed && server.editor.project.columns.len() == 48 && server.editor.project.walls.len() == 2, "{copied}");
+        call(&mut server, "undo", json!({}));
+        assert_eq!(server.editor.project.columns.len(), 24, "one step for the whole level");
+        // One that cannot be made leaves nothing of the others, and says which it was.
+        let before = server.editor.project.clone();
+        let (why, failed) = call(&mut server, "add_elements", json!({ "elements": [{ "kind": "column", "at": [0, 0] }, { "kind": "column", "at": [1, 0], "colour": "red" }] }));
+        assert!(failed && why.contains("Number 2") && why.contains("no field \"colour\""), "{why}");
+        assert_eq!(server.editor.project, before);
+        // A picture is sent as a picture.
+        for (from, level) in [("south-east", None), ("top", Some("Ground floor"))] {
+            let mut args = json!({ "from": from });
+            if let Some(l) = level { args["level"] = json!(l); }
+            let answer = server.handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "view_project", "arguments": args } })).unwrap();
+            assert_eq!(answer["result"]["content"][0]["mimeType"], "image/png", "{answer}");
+            let png = base64::engine::general_purpose::STANDARD.decode(answer["result"]["content"][0]["data"].as_str().unwrap()).unwrap();
+            assert!(png.starts_with(b"\x89PNG") && png.len() > 3000);
+            if let Ok(dir) = std::env::var("PICTURES") { std::fs::write(format!("{dir}/mcp-{from}.png"), png).unwrap(); }
+        }
+        assert!(call(&mut Server::new(folder("only")), "view_project", json!({})).1, "an empty model has no picture");
+    }
+
+    #[test]
+    fn levels_are_changed_and_deleted_only_when_empty_and_services_are_put_in_systems() {
+        let mut server = Server::new(folder("levels"));
+        call(&mut server, "add_level", json!({ "name": "First", "elevation": 3 }));
+        let (duct, _) = call(&mut server, "add_elements", json!({ "level": "First", "elements": [{ "kind": "duct", "from": [0, 0], "to": [3, 0] }] }));
+        let duct = duct.trim_end_matches('.').rsplit(' ').next().unwrap().to_string();
+        let (why, failed) = call(&mut server, "delete_level", json!({ "level": "First" }));
+        assert!(failed && why.contains("1 members") && server.editor.project.levels.len() == 2, "{why}");
+        assert!(!call(&mut server, "update_level", json!({ "level": "First", "name": "Floor 1", "elevation": 3.6 })).1);
+        assert!(server.editor.project.levels.iter().any(|l| l.name == "Floor 1" && l.elevation == 3.6));
+        let (said, failed) = call(&mut server, "set_system", json!({ "name": "Supply 1", "kind": "supply air", "design": 400, "elements": [{ "kind": "member", "id": duct }] }));
+        assert!(!failed && server.editor.project.data[&duct]["system"] == "system-supply-1", "{said}");
+        assert!(!call(&mut server, "set_system", json!({ "name": "Supply 1", "design": 500 })).1);
+        assert!(server.editor.project.systems.len() == 1 && server.editor.project.systems[0].design == 500.0);
+        for kind in ["fire", "refrigerant", "rainwater", "data"] {
+            assert!(!call(&mut server, "set_system", json!({ "name": format!("{kind} 1"), "kind": kind })).1, "{kind}");
+        }
+        assert!(call(&mut server, "set_system", json!({ "name": "Odd", "kind": "magic" })).1);
+        let (said, failed) = call(&mut server, "delete_level", json!({ "level": "Ground floor" }));
+        assert!(!failed && server.editor.project.levels.len() == 1, "{said}");
+        assert!(call(&mut server, "delete_level", json!({ "level": "Floor 1" })).1, "the only one stays");
+        call(&mut server, "undo", json!({}));
+        assert_eq!(server.editor.project.levels.len(), 2);
+        assert!(call(&mut server, "delete_elements", json!({ "elements": [{ "kind": "level", "id": "x" }] })).0.contains("delete_level"));
+        let (all, _) = call(&mut server, "list_library", json!({ "what": "families", "search": "pump" }));
+        assert!(all.lines().any(|l| l.starts_with("pump | ")), "{all}");
+    }
+
+    #[test]
+    fn our_own_pieces_can_be_placed_and_hung_at_any_height() {
+        // Those of our own design have a letter or two before their name.
+        let groups = ["h-", "eq-", "k-", "o-", "n-", "g-", "y-", "v-", "x-", "m-", "t-", "c-", "s-", "z-"];
+        let of = |g: &str| bim_core::families::FAMILIES.iter().filter(|f| f.id.starts_with(g) && f.build_is_ours()).collect::<Vec<_>>();
+        assert!(groups.iter().map(|g| of(g).len()).sum::<usize>() > 180);
+        let mut server = Server::new(folder("homes"));
+        let art = json!({ "elements": [{ "kind": "component", "family": "h-wall-art", "at": [0, 0], "mountHeight": 1.8 }] });
+        assert!(!call(&mut server, "add_elements", art).1);
+        let low = |s: &Server| bim_core::mesh::scene(&s.editor.project).positions.chunks_exact(3).map(|p| p[1]).fold(f32::MAX, f32::min);
+        assert!((low(&server) - 1.8).abs() < 1e-3, "{}", low(&server));
+        // A fitted kitchen takes its hob, its sink and its stone, and says so in the list.
+        let (list, _) = call(&mut server, "list_library", json!({ "what": "families", "search": "k-fit-base" }));
+        assert!(list.contains("k-fit-base | ") && list.contains("can have hobAt, sinkAt, secondMaterialId"), "{list}");
+        let run = json!({ "elements": [{ "kind": "component", "family": "k-fit-base", "at": [5, 5], "width": 2.45, "hobAt": 0.5, "sinkAt": 1.7, "secondMaterialId": "concrete" }] });
+        let (said, failed) = call(&mut server, "add_elements", run);
+        assert!(!failed, "{said}");
+        let stone = server.editor.project.material("concrete").unwrap().color;
+        assert!(bim_core::mesh::scene(&server.editor.project).items.iter().any(|i| i.color == Some(stone)));
+        // With PICTURES set, a sheet of each group to look at.
+        let Ok(dir) = std::env::var("PICTURES") else { return };
+        for g in groups {
+            let mut all = of(g);
+            all.sort_by(|a, b| (b.width.max(b.depth)).total_cmp(&a.width.max(a.depth)));
+            for (n, list) in all.chunks(6).enumerate() {
+                let mut server = Server::new(folder("homes"));
+                let (dx, dy) = (list.iter().map(|f| f.width).fold(0.0, f64::max) + 0.5, list.iter().map(|f| f.depth.max(f.height * 0.8)).fold(0.0, f64::max) + 0.4);
+                let items: Vec<Value> = list.iter().enumerate().map(|(i, f)| json!({ "kind": "component", "family": f.id, "at": [(i % 3) as f64 * dx, (i / 3) as f64 * dy], "mountHeight": 0.0 })).collect();
+                let (said, failed) = call(&mut server, "add_elements", json!({ "elements": items }));
+                assert!(!failed, "{said}");
+                let seen = server.view(json!({ "from": "south-east" }).as_object().unwrap()).unwrap();
+                std::fs::write(format!("{dir}/sheet-{g}{n}.png"), base64::engine::general_purpose::STANDARD.decode(seen.split_once('\0').unwrap().1).unwrap()).unwrap();
+                println!("sheet-{g}{n}: {}", list.iter().map(|f| f.id).collect::<Vec<_>>().join(", "));
+            }
         }
     }
 

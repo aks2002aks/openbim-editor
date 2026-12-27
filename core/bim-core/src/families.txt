@@ -665,3 +665,211 @@ an-floor-drain-annotation|Floor Drain Annotation|Annotation symbols|300|300|5|st
 an-smoke-detector-annotation|Smoke Detector Annotation|Annotation symbols|300|300|5|steel|kit|r,0,0,50,50,92,0,100,d l,14,50,-24,-14,50,-18,4,d l,-14,50,-18,14,50,14,4,d l,14,50,14,-14,50,24,4,d
 an-sprinkler-head-annotation|Sprinkler Head Annotation|Annotation symbols|300|300|5|steel|kit|r,0,0,30,30,85,0,100,d l,-50,50,0,50,50,0,3,d l,0,50,-50,0,50,50,3,d
 an-switch-annotation-w-label|Switch Annotation w Label|Annotation symbols|300|300|5|steel|kit|l,24,50,-34,10,50,-46,4,d l,10,50,-46,-14,50,-44,4,d l,-14,50,-44,-22,50,-28,4,d l,-22,50,-28,-12,50,-8,4,d l,-12,50,-8,14,50,8,4,d l,14,50,8,22,50,28,4,d l,22,50,28,12,50,44,4,d l,12,50,44,-12,50,46,4,d l,-12,50,46,-26,50,32,4,d r,44,40,14,14,78,0,100,d
+# Finer pieces for homes, of our own design (families/home.rs).
+h-towel-rail-heated|Heated Towel Rail w Towels|Toilet accessories|600|120|1000|steel|home|is=towelrail at=600
+h-towel-shelf|Towel Shelf w Towels|Toilet accessories|600|260|320|steel|home|is=towelshelf at=1550
+h-shower-rain|Rain Shower w Hand Shower|Plumbing fixtures|300|450|2250|steel|home|is=rainshower
+h-shower-screen|Shower Screen-Frameless|Plumbing fixtures|1200|300|2100|steel|home|is=showerscreen
+h-wc-wall|Toilet-Wall Hung w Flush Plate|Plumbing fixtures|370|560|1100|ceramic|home|is=wcwall
+h-health-faucet|Health Faucet|Plumbing fixtures|140|100|380|steel|home|is=healthfaucet at=350
+h-basin-mixer-tall|Basin Mixer-Tall|Plumbing fixtures|60|190|320|steel|home|is=mixer at=850
+h-basin-vessel|Basin-Vessel|Plumbing fixtures|420|420|140|ceramic|home|is=vessel at=850
+h-vanity-double|Vanity-Double Basin|Plumbing fixtures|1500|520|860|hardwood|home|is=vanity bowls=2
+h-vanity-single|Vanity-Single Basin|Plumbing fixtures|900|500|860|hardwood|home|is=vanity bowls=1
+h-mirror-round-lit|Mirror-Round Backlit|Toilet accessories|800|50|800|steel|home|is=roundmirror at=1150
+h-mirror-lit|Mirror-Rectangular Backlit|Toilet accessories|1200|50|800|steel|home|is=mirror at=1150
+h-niche|Wall Niche w Bottles|Toilet accessories|600|120|300|marble|home|is=niche at=1150
+h-robe-hook|Robe Hook-Double|Toilet accessories|140|60|90|steel|home|is=hook at=1650
+h-paper-holder|Paper Holder w Shelf|Toilet accessories|160|120|130|steel|home|is=paper at=650
+h-soap-dispenser|Soap Dispenser-Bottle|Toilet accessories|75|75|190|ceramic|home|is=soap at=860
+h-bath-tray|Bath Tray|Toilet accessories|800|200|170|hardwood|home|is=bathtray at=600
+h-laundry-basket|Laundry Basket|Furniture|420|420|620|softwood|home|is=basket
+h-steam-unit|Steam Generator|Specialty equipment|450|180|400|steel|home|is=steam at=300
+h-sofa-curved|Sofa-Curved|Furniture|3000|1350|780|fabric|home|is=curvedsofa
+h-sofa-l|Sofa-L Shaped|Furniture|2900|1800|800|fabric|home|is=lsofa
+h-chaise|Chaise Longue|Furniture|750|1700|800|fabric|home|is=chaise
+h-ottoman|Ottoman|Furniture|800|600|420|fabric|home|is=ottoman
+h-ottoman-round|Ottoman-Round|Furniture|700|700|420|fabric|home|is=ottoman round
+h-cushions|Cushions w Throw|Furniture|1300|450|420|fabric|home|is=cushions at=430
+h-tables-nesting|Coffee Tables-Nesting|Furniture|1250|900|420|marble|home|is=nesting
+h-console|Console Table|Furniture|1400|380|800|marble|home|is=console
+h-dining-table-marble|Dining Table-Marble|Furniture|2400|1100|750|marble|home|is=marbletable
+h-dining-chair|Dining Chair-Upholstered|Furniture|540|580|820|fabric|home|is=diningchair
+h-table-setting|Table Setting|Furniture|460|360|210|steel|home|is=setting at=750
+h-fireplace|Fireplace|Specialty equipment|1600|380|1150|marble|home|is=fireplace
+h-tv-wall|TV Wall Panel|Furniture|3000|400|2500|hardwood|home|is=tvwall
+h-chandelier-tiered|Chandelier-Tiered|Lighting fixtures|900|900|1000|steel|home|is=tiered at=1900
+h-chandelier-rings|Chandelier-Rings|Lighting fixtures|1000|1000|1000|steel|home|is=rings at=1900
+h-lamp-arc|Floor Lamp-Arc|Lighting fixtures|1600|360|2100|steel|home|is=arclamp
+h-wall-art|Wall Art|Furniture|1200|40|900|hardwood|home|is=art at=1100
+h-sculpture|Sculpture on Plinth|Furniture|360|360|1300|steel|home|is=sculpture
+h-vase|Vase w Flowers|Furniture|280|280|650|ceramic|home|is=vase
+h-books|Books w Ornament|Furniture|320|240|220|fabric|home|is=books at=420
+h-bed-king|Bed-King Upholstered|Furniture|2000|2200|1350|fabric|home|is=kingbed
+h-bed-bench|Bed Bench|Furniture|1400|450|460|fabric|home|is=bedbench
+h-wardrobe-open|Wardrobe-Open w Clothes|Furniture|2550|600|2400|hardwood|home|is=wardrobe
+h-dressing-table|Dressing Table w Mirror and Stool|Furniture|1200|950|1500|hardwood|home|is=dresser
+h-curtain|Curtain-Open w Sheer|Furniture|2400|220|2600|fabric|home|is=curtain
+h-curtain-closed|Curtain-Closed w Sheer|Furniture|2400|220|2600|fabric|home|is=curtain closed
+h-blind|Blind-Venetian|Furniture|1500|60|1500|aluminium|home|is=blind at=900
+# Plant for a building's services, of our own design (families/machines.rs).
+eq-generator|Generator-Standby w Canopy|Electrical equipment|3600|1300|2100|aluminium|machine|is=generator
+eq-fire-pump-electric|Fire Pump-Electric|Mechanical equipment|1700|800|1100|steel|machine|is=firepump
+eq-fire-pump-diesel|Fire Pump-Diesel|Mechanical equipment|2500|950|1500|steel|machine|is=firepump diesel
+eq-jockey-pump|Jockey Pump|Mechanical equipment|420|320|950|steel|machine|is=jockey
+eq-fire-pump-controller|Fire Pump Controller|Electrical equipment|700|320|1600|steel|machine|is=controller
+eq-ev-charger-wall|EV Charger-Wall|Electrical equipment|300|180|620|aluminium|machine|is=charger at=700
+eq-ev-charger-post|EV Charger-Post w Two Outlets|Electrical equipment|360|340|1500|aluminium|machine|is=charger post
+# Finer kitchens, of our own design (families/kitchen.rs).
+k-island-waterfall|Kitchen Island-Waterfall|Casework|2600|1100|920|marble|kitchen|is=island
+k-island-waterfall-sink|Kitchen Island-Waterfall w Sink|Casework|3000|1200|920|marble|kitchen|is=island sink
+k-tall-oven-coffee|Tall Unit w Oven and Coffee Machine|Casework|600|600|2300|hardwood|kitchen|is=tall
+k-fridge-french|Refrigerator-French Door|Specialty equipment|920|720|1800|steel|kitchen|is=fridge
+k-wine-cooler|Wine Cooler-Under Counter|Specialty equipment|600|580|860|steel|kitchen|is=cooler
+k-wine-cooler-tall|Wine Cooler-Tall|Specialty equipment|600|620|1800|steel|kitchen|is=cooler
+k-hob-induction|Hob-Induction|Specialty equipment|900|520|8|steel|kitchen|is=hob
+k-hood-canopy|Range Hood-Slim Canopy|Specialty equipment|900|500|900|steel|kitchen|is=hood at=1650
+k-sink-workstation|Sink-Workstation w Pull-Out Tap|Plumbing fixtures|1000|500|230|steel|kitchen|is=sink at=690
+k-shelves-open|Open Shelves w Crockery|Casework|1500|280|1100|hardwood|kitchen|is=shelves rows=3 at=1350
+k-fruit-bowl|Fruit Bowl|Furniture|340|340|200|ceramic|kitchen|is=fruit at=920
+k-worktop-set|Worktop Appliances|Specialty equipment|1300|260|340|steel|kitchen|is=worktop at=920
+k-bar-stool|Bar Stool-Upholstered|Furniture|460|460|950|fabric|kitchen|is=stool
+# One fitted kitchen system without handles, of our own design (families/fitted.rs). Its stone is the second material.
+k-fit-base|Fitted Base Run-Handleless|Casework|2400|620|920|paint-white|fitted|is=base takes=hob,sink,second
+k-fit-base-oven|Fitted Base Run-Handleless w Oven|Casework|2400|620|920|paint-white|fitted|is=base oven takes=hob,sink,second
+k-fit-splashback|Fitted Splashback-Stone w Light|Casework|2400|20|600|marble|fitted|is=splash at=920
+k-fit-wall|Fitted Wall Units-Handleless|Casework|2400|350|800|paint-white|fitted|is=wall at=1520 takes=hob
+k-fit-wall-glass|Fitted Wall Units-Glass w Lit Shelves|Casework|1200|350|800|paint-white|fitted|is=wall glass at=1520
+k-fit-tall-fridge|Fitted Tall Unit-Fridge Freezer|Casework|600|620|2350|paint-white|fitted|is=tall for=fridge
+k-fit-tall-oven|Fitted Tall Unit-Oven and Microwave|Casework|600|620|2350|paint-white|fitted|is=tall for=oven
+k-fit-tall-oven-coffee|Fitted Tall Unit-Oven and Coffee Machine|Casework|600|620|2350|paint-white|fitted|is=tall for=oven coffee
+k-fit-tall-pantry|Fitted Tall Unit-Pull-Out Pantry|Casework|450|620|2350|paint-white|fitted|is=tall for=pantry
+k-fit-tall-laundry|Fitted Tall Unit-Laundry|Casework|650|620|2350|paint-white|fitted|is=tall for=laundry
+k-fit-filler|Fitted Filler to Ceiling|Casework|2400|600|50|paint-white|fitted|is=filler at=2350
+k-fit-end-panel|Fitted End Panel|Casework|20|620|2350|paint-white|fitted|is=filler
+k-fit-island|Fitted Island-Handleless w Waterfall Ends|Casework|2000|900|920|paint-white|fitted|is=island downdraft takes=hob,sink,second
+k-fit-bar|Fitted Breakfast Bar-Stone|Casework|1400|500|920|marble|fitted|is=bar
+k-fit-pendant|Pendant Light-Slim Linear|Lighting fixtures|1200|40|850|steel|fitted|is=pendant at=1550
+k-fit-stool|Bar Stool-Slim Metal Base|Furniture|430|430|860|fabric|fitted|is=stool
+k-fit-tap|Tap-Tall Pull-Out|Plumbing fixtures|60|260|420|steel|fitted|is=tap at=920
+# Terraces, gardens and indoor plants, of our own design (families/green.rs).
+o-sun-lounger|Sun Lounger|Furniture|720|2000|850|hardwood|green|is=lounger
+o-parasol|Parasol|Furniture|3000|3000|2700|fabric|green|is=parasol
+o-sofa-set|Outdoor Sofa Set|Furniture|2700|2600|760|hardwood|green|is=outsofa
+o-dining-set|Outdoor Dining Set|Furniture|2700|2100|850|hardwood|green|is=outdining
+o-fire-pit-round|Fire Pit-Round|Specialty equipment|1100|1100|560|concrete|green|is=firepit
+o-fire-pit-long|Fire Pit-Long|Specialty equipment|1600|700|560|concrete|green|is=firepit long
+o-barbecue-island|Barbecue Island|Casework|2800|750|1250|concrete|green|is=barbecue
+o-daybed|Daybed w Canopy|Furniture|2100|2000|2100|hardwood|green|is=daybed
+o-hot-tub|Spa Pool-Outdoor|Plumbing fixtures|2200|2200|900|hardwood|green|is=hottub
+o-shower|Outdoor Shower|Plumbing fixtures|900|900|2250|steel|green|is=outshower
+o-vertical-garden|Vertical Garden|Planting|2400|240|2400|hardwood|green|is=wallgarden
+o-planter-hedge|Planter Box w Hedge|Planting|1600|420|1000|concrete|green|is=planterbox
+o-planter-grass|Planter Box w Grasses|Planting|1600|420|1200|concrete|green|is=planterbox grass
+n-palm-potted|Palm-Potted|Planting|2000|2000|2600|ceramic|green|is=palm
+n-olive-potted|Olive Tree-Potted|Planting|1300|1300|2100|ceramic|green|is=olive
+n-fiddle-leaf-fig|Fiddle-Leaf Fig|Planting|800|800|1800|ceramic|green|is=fig
+n-monstera|Monstera|Planting|1000|1000|1100|ceramic|green|is=monstera
+n-snake-plant|Snake Plant|Planting|360|360|950|ceramic|green|is=snake
+n-orchid|Orchid|Planting|360|260|600|ceramic|green|is=orchid
+n-hanging|Hanging Planter|Planting|420|420|1100|ceramic|green|is=hanging at=1500
+n-pampas|Pampas Grass in Vase|Planting|500|500|1500|ceramic|green|is=pampas
+n-bonsai|Bonsai|Planting|560|380|520|ceramic|green|is=bonsai at=750
+# Gyms, spas, lobbies, cinemas and showpieces, of our own design (families/leisure.rs).
+g-cable-machine|Cable Machine|Specialty equipment|3300|800|2250|steel|leisure|is=cable
+g-dumbbell-rack|Dumbbell Rack|Specialty equipment|2200|620|1000|steel|leisure|is=dumbbells
+g-rower|Rowing Machine|Specialty equipment|600|2400|1000|steel|leisure|is=rower
+g-power-rack|Power Rack w Barbell and Bench|Specialty equipment|2200|1300|2250|steel|leisure|is=rack
+g-elliptical|Elliptical Trainer|Specialty equipment|700|2000|1700|steel|leisure|is=elliptical
+g-spin-bike|Spin Bike|Specialty equipment|520|1200|1250|steel|leisure|is=spinbike
+g-yoga-mats|Yoga Mats w Ball|Specialty equipment|2600|1900|650|fabric|leisure|is=yoga
+g-mirror-wall|Mirror Wall|Specialty equipment|4000|30|2200|aluminium|leisure|is=wallmirror at=150
+g-mirror-barre|Mirror Wall w Ballet Barre|Specialty equipment|4000|30|2100|aluminium|leisure|is=wallmirror barre at=100
+g-massage-table|Massage Table|Furniture|760|2100|780|fabric|leisure|is=massage
+g-sauna|Sauna Cabin|Specialty equipment|2200|1800|2100|softwood|leisure|is=sauna
+y-reception-stone|Reception Desk-Stone|Furniture|3200|900|1100|marble|leisure|is=desk
+y-luggage-trolley|Luggage Trolley|Specialty equipment|1100|620|1850|steel|leisure|is=luggage
+y-mail-boxes|Mail Boxes|Specialty equipment|1600|400|1500|aluminium|leisure|is=mailboxes
+y-water-wall|Water Wall|Specialty equipment|2400|700|2400|marble|leisure|is=waterwall
+v-recliners-3|Cinema Recliners-Three|Furniture|2700|1650|1100|fabric|leisure|is=recliners seats=3
+v-recliners-2|Cinema Recliners-Two|Furniture|1850|1650|1100|fabric|leisure|is=recliners seats=2
+v-projector|Projector-Ceiling|Specialty equipment|420|380|450|steel|leisure|is=projector at=2250
+v-screen|Cinema Screen|Specialty equipment|3600|60|2100|aluminium|leisure|is=screen at=600
+v-acoustic-wall|Acoustic Wall Panels|Specialty equipment|3000|90|2400|fabric|leisure|is=acoustic at=100
+v-star-ceiling|Star Ceiling|Lighting fixtures|3600|3000|60|hardwood|leisure|is=stars at=2640
+v-popcorn-cart|Popcorn Cart|Food service|700|480|1650|paint-white|leisure|is=popcorn
+x-grand-piano|Grand Piano-Black w Bench|Furniture|1500|1900|1650|hardwood|leisure|is=piano black
+x-grand-piano-colour|Grand Piano-Any Finish w Bench|Furniture|1500|1900|1650|paint-white|leisure|is=piano
+x-billiard-table|Billiard Table|Specialty equipment|2850|1580|830|hardwood|leisure|is=billiard
+x-table-tennis|Table Tennis|Specialty equipment|2740|1525|910|steel|leisure|is=tabletennis
+x-foosball|Table Football|Specialty equipment|1400|760|900|hardwood|leisure|is=foosball
+x-wine-wall|Wine Wall|Casework|2400|420|2400|hardwood|leisure|is=winewall
+x-home-bar|Home Bar w Back Shelves|Casework|3000|2000|2500|hardwood|leisure|is=bar
+x-aquarium|Aquarium|Specialty equipment|2000|600|1600|hardwood|leisure|is=aquarium
+x-chandelier-crystal|Chandelier-Crystal Cascade|Lighting fixtures|900|900|1600|steel|leisure|is=crystal at=1100
+x-tub-stone|Tub-Freestanding Stone w Floor Tap|Plumbing fixtures|1750|850|560|marble|leisure|is=stonetub
+x-egg-chair|Hanging Egg Chair|Furniture|1100|1100|2000|softwood|leisure|is=eggchair
+# Malls, offices and tech parks, estates, plant rooms and vehicles, of our own design (families/city.rs).
+m-shopfront|Shopfront w Sign|Store fixtures|6000|180|3400|aluminium|city|is=shopfront
+m-kiosk|Mall Kiosk|Store fixtures|3000|2400|2600|hardwood|city|is=kiosk
+m-food-table-4|Food Court Table w Four Seats|Food service|1500|1500|750|hardwood|city|is=foodtable seats=4
+m-food-table-2|Food Court Table w Two Seats|Food service|1300|900|750|hardwood|city|is=foodtable seats=2
+m-food-counter|Food Court Stall|Food service|4000|2400|3000|ceramic|city|is=foodcounter
+m-mannequin|Mannequin|Store fixtures|560|420|1850|paint-white|city|is=mannequin
+m-clothes-rail|Clothes Rail w Garments|Store fixtures|1500|480|1500|steel|city|is=clothes
+m-fitting-rooms|Fitting Rooms-Three|Store fixtures|3300|1300|2300|hardwood|city|is=fitting rooms=3
+m-jewellery-counter|Jewellery Counter|Store fixtures|1800|600|1050|hardwood|city|is=jewels
+m-atm|ATM|Specialty equipment|560|750|1650|steel|city|is=atm
+m-self-checkout|Self Checkout|Store fixtures|1000|650|1650|steel|city|is=selfcheckout
+m-directory|Digital Directory-Two Sided|Specialty equipment|800|400|2100|steel|city|is=totem
+m-queue-barrier|Queue Barrier-Two Rows|Specialty equipment|3400|1400|1000|fabric|city|is=queue rows=2
+m-atrium-planter|Atrium Planter w Round Bench|Furniture|2800|2800|3600|concrete|city|is=atrium
+m-moving-walkway|Moving Walkway|Specialty equipment|10000|1600|1000|steel|city|is=walkway
+m-glass-lift|Panoramic Glass Lift|Specialty equipment|1800|1800|7000|steel|city|is=glasslift
+m-shopping-trolley|Shopping Trolley|Store fixtures|560|950|1020|paint-blue|city|is=trolley
+t-bench-desk-4|Bench Desks-Four w Chairs|Furniture systems|2800|2600|1150|hardwood|city|is=benchdesk each=2
+t-bench-desk-6|Bench Desks-Six w Chairs|Furniture systems|4200|2600|1150|hardwood|city|is=benchdesk each=3
+t-sit-stand-desk|Sit-Stand Desk|Furniture systems|1600|800|1050|hardwood|city|is=standdesk
+t-phone-booth|Phone Booth|Furniture systems|1050|1000|2250|steel|city|is=booth
+t-meeting-pod|Meeting Pod-Four|Furniture systems|2400|1500|2300|steel|city|is=booth meeting
+t-boardroom|Boardroom Table w Chairs|Furniture|5400|2700|750|hardwood|city|is=boardroom
+t-high-back-booth|High-Back Booth w Screen|Furniture|2200|1300|1450|fabric|city|is=highback
+t-whiteboard|Whiteboard-Mobile|Office equipment|1500|600|1900|aluminium|city|is=whiteboard
+t-coffee-point|Coffee Point|Casework|2400|620|2200|hardwood|city|is=coffee
+t-server-rack|Server Rack|Electrical equipment|600|1100|2050|steel|city|is=server racks=1
+t-server-row|Server Racks-Four|Electrical equipment|2400|1100|2050|steel|city|is=server racks=4
+t-speed-gates|Speed Gates-Two Lanes|Specialty equipment|2000|1400|1000|steel|city|is=speedgate lanes=2
+t-metal-detector|Walk-Through Metal Detector|Specialty equipment|900|560|2200|aluminium|city|is=detector
+t-baggage-scanner|Baggage Scanner|Specialty equipment|2600|900|1350|aluminium|city|is=xray
+t-video-wall|Video Wall|Specialty equipment|3700|120|2100|steel|city|is=videowall cols=3 rows=3 at=600
+c-ac-cassette|Air Conditioner-Ceiling Cassette|Mechanical equipment|900|900|300|aluminium|city|is=cassette at=2650
+c-vrf-outdoor|VRF Outdoor Unit|Mechanical equipment|1250|770|1700|aluminium|city|is=vrf fans=2
+c-chiller|Chiller-Air Cooled|Mechanical equipment|6000|2200|2400|aluminium|city|is=chiller
+c-cooling-tower|Cooling Tower|Mechanical equipment|2600|2600|3200|aluminium|city|is=coolingtower cells=1
+c-transformer|Transformer|Electrical equipment|1900|1300|1900|steel|city|is=transformer
+c-main-panel|Main Electrical Panel|Electrical equipment|3200|800|2200|aluminium|city|is=panelboard
+c-ups|UPS Cabinet|Electrical equipment|800|850|1900|steel|city|is=ups
+c-water-tank-panel|Water Tank-Panel|Plumbing fixtures|4000|3000|2200|steel|city|is=tank
+c-solar-array|Solar Panels-Roof Array|Electrical equipment|4200|3200|1500|aluminium|city|is=solar rows=2
+c-cctv-bullet|CCTV Camera-Bullet|Electrical fixtures|90|260|130|aluminium|city|is=camera at=2700
+c-cctv-dome|CCTV Camera-Dome|Electrical fixtures|130|130|100|aluminium|city|is=camera dome at=2600
+c-video-door-phone|Video Door Phone|Electrical fixtures|110|30|240|steel|city|is=doorphone at=1350
+s-play-tower|Play Tower w Slide|Site|4200|2400|3000|hardwood|city|is=playground
+s-swings|Swings-Two|Site|3200|1700|2300|steel|city|is=swings
+s-seesaw|Seesaw|Site|2800|400|750|steel|city|is=seesaw
+s-guard-house|Guard House|Site|2200|1800|2700|aluminium|city|is=guardhouse
+s-boom-barrier|Boom Barrier|Parking|4200|320|1050|paint-white|city|is=barrier
+s-entrance-gate|Entrance Gate w Side Gate|Site|7500|350|2300|steel|city|is=gate
+s-gazebo|Gazebo|Site|3800|3800|3700|hardwood|city|is=gazebo
+s-pergola|Pergola|Site|4000|3000|2700|hardwood|city|is=pergola
+s-fountain|Fountain-Two Tier|Site|3000|3000|2000|marble|city|is=fountain
+s-recycling-bins|Recycling Bins-Three|Site|1700|650|1100|steel|city|is=bins bins=3
+s-bus-shelter|Bus Shelter|Site|4000|1600|2600|steel|city|is=busstop
+s-solar-street-light|Street Light-Solar|Site|600|1100|5000|steel|city|is=solarlight
+s-basketball-hoop|Basketball Hoop|Sports fields|1800|2400|3950|steel|city|is=hoop
+s-badminton-court|Badminton Court|Sports fields|15000|7300|1550|paint-blue|city|is=court
+s-car-stacker|Car Stacker-Two Level|Parking|2600|4600|3300|steel|city|is=carlift
+z-sports-car|Sports Car|Entourage|4500|1950|1230|paint-blue|city|is=sportscar
+z-bicycle|Bicycle|Entourage|1750|550|1080|steel|city|is=bicycle
+z-scooter|Scooter|Entourage|1800|700|1150|paint-white|city|is=scooter
+z-bus|City Bus|Entourage|11000|2550|3100|paint-white|city|is=bus

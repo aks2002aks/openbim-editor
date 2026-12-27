@@ -24,6 +24,33 @@ fn foot(p: Point, a: Point, b: Point) -> (f64, f64) {
 }
 
 impl Project {
+    /// For each level with rooms, a number that is another one as soon as anything its rooms' boundaries follow from is.
+    pub fn room_marks(&self) -> std::collections::BTreeMap<String, u64> {
+        use std::hash::{Hash, Hasher};
+        let mut marks: std::collections::BTreeMap<&str, std::collections::hash_map::DefaultHasher> = Default::default();
+        fn put(h: &mut impl Hasher, points: &[Point]) {
+            points.len().hash(h);
+            points.iter().for_each(|p| (p.x.to_bits(), p.y.to_bits()).hash(h));
+        }
+        for r in self.rooms.iter().filter(|r| r.seed.is_some()) {
+            let h = marks.entry(&r.level_id).or_default();
+            r.id.hash(h);
+            put(h, &r.points);
+            put(h, r.seed.as_slice());
+        }
+        for w in &self.walls {
+            let Some(h) = marks.get_mut(w.level_id.as_str()) else { continue };
+            put(h, &[w.a(), w.b(), Point::new(w.thickness, w.bulge.unwrap_or(0.0))]);
+            (w.location, w.core.map(|c| c.map(f64::to_bits))).hash(h);
+        }
+        for d in self.details.iter().filter(|d| d.shape == "separator") {
+            if let Some(h) = marks.get_mut(d.level_id.as_str()) {
+                put(h, &d.points);
+            }
+        }
+        marks.into_iter().map(|(level, h)| (level.to_string(), h.finish())).collect()
+    }
+
     /// The boundary of the room around `p` on a level: the innermost closed
     /// loop of walls and room separation lines, at the walls' faces. None if
     /// the point is not enclosed.

@@ -99,7 +99,7 @@ impl Room {
     }
 
     /// Somebody opens the project: what they are sent from now on starts with all of it.
-    pub fn join(&mut self, email: &str, name: &str, role: Role, at: u64) -> (String, Receiver<String>) {
+    pub fn join(&mut self, email: &str, name: &str, role: Role, agent: Value, at: u64) -> (String, Receiver<String>) {
         let id = crate::secret::id();
         let (out, events) = sync_channel(2000);
         self.used = at;
@@ -107,7 +107,7 @@ impl Room {
         self.conns.insert(id.clone(), Conn { out: out.clone(), email: email.into(), name: name.into(), role, selection: vec![], level: String::new() });
         self.hand_pen();
         // The project goes in as the text that is kept, not read and written again.
-        let head = json!({ "t": "hello", "conn": id, "rev": self.rev, "role": role, "live": self.live, "pen": self.pen, "holds": self.holds_json(), "people": self.people_json() }).to_string();
+        let head = json!({ "t": "hello", "conn": id, "rev": self.rev, "role": role, "live": self.live, "pen": self.pen, "holds": self.holds_json(), "people": self.people_json(), "agent": agent }).to_string();
         let _ = out.try_send(format!("{},\"project\":{}}}", &head[..head.len() - 1], self.json));
         self.tell_people();
         (id, events)
@@ -121,6 +121,11 @@ impl Room {
     /// An AI client is at work on the project: which tool it has just taken up, and for whom.
     pub fn say_agent(&mut self, by: &str, tool: &str, looks: bool) {
         self.tell(&json!({ "t": "agent", "by": by, "tool": tool, "looks": looks }).to_string(), None);
+    }
+
+    /// The AI client has gone.
+    pub fn say_agent_left(&mut self) {
+        self.tell(&json!({ "t": "agent", "gone": true }).to_string(), None);
     }
 
     pub fn leave(&mut self, conn: &str, at: u64) {
@@ -382,9 +387,9 @@ mod tests {
     #[test]
     fn one_edits_until_collaboration_starts_then_all_do_on_different_elements() {
         let (mut r, a, b) = setting();
-        let (asha, ra) = r.join("asha", "Asha", Role::Owner, 0);
-        let (ben, rb) = r.join("ben", "Ben", Role::Edit, 0);
-        let (eve, _re) = r.join("eve", "Eve", Role::View, 0);
+        let (asha, ra) = r.join("asha", "Asha", Role::Owner, Value::Null, 0);
+        let (ben, rb) = r.join("ben", "Ben", Role::Edit, Value::Null, 0);
+        let (eve, _re) = r.join("eve", "Eve", Role::View, Value::Null, 0);
         assert!(events(&rb)[0]["project"]["walls"].as_array().unwrap().len() == 2);
         let p = raise(&r, &a, 3.5);
         assert!(r.change("ben", Some(&ben), "Ben", &p, 1, NAME).unwrap_err().0.contains("Asha is editing"));
@@ -416,8 +421,8 @@ mod tests {
     #[test]
     fn what_is_held_comes_free_in_time_and_when_people_go() {
         let (mut r, a, b) = setting();
-        let (asha, _ra) = r.join("asha", "Asha", Role::Owner, 0);
-        let (ben, _rb) = r.join("ben", "Ben", Role::Edit, 0);
+        let (asha, _ra) = r.join("asha", "Asha", Role::Owner, Value::Null, 0);
+        let (ben, _rb) = r.join("ben", "Ben", Role::Edit, Value::Null, 0);
         r.set_live(true, &asha, "Asha");
         r.change("ben", Some(&ben), "Ben", &raise(&r, &b, 3.2), 10, NAME).unwrap();
         r.at(&ben, "l".into(), vec![b.clone()]);
@@ -454,8 +459,8 @@ mod tests {
     #[test]
     fn sharing_that_ends_sends_people_away() {
         let (mut r, ..) = setting();
-        let (_, _ra) = r.join("asha", "Asha", Role::Owner, 0);
-        let (ben, rb) = r.join("ben", "Ben", Role::Edit, 0);
+        let (_, _ra) = r.join("asha", "Asha", Role::Owner, Value::Null, 0);
+        let (ben, rb) = r.join("ben", "Ben", Role::Edit, Value::Null, 0);
         r.admit(|e| (e == "asha").then_some(Role::Owner));
         assert!(!r.is_here(&ben, "ben") && events(&rb).iter().any(|e| e["t"] == "gone"));
     }

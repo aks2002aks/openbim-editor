@@ -251,6 +251,8 @@ h2 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 8px; font-siz
 @keyframes turn { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { #notice::before, .spin { animation-duration: 4s; } }
 .statusbar #agent-at-work { flex: none; display: flex; align-items: center; gap: 7px; color: var(--accent-ink); font-weight: 600; } .spin { width: 10px; height: 10px; }
+#agent-at-work[data-state="idle"] { color: var(--muted); font-weight: 400; }
+#agent-at-work[data-state="idle"] .spin { animation: none; border: 0; border-radius: 50%; background: currentColor; }
 #save-state[data-state="away"] { color: var(--danger); }
 .cell { padding: 0 12px; border-left: 1px solid var(--line); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
@@ -442,3 +444,8 @@ h2 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 8px; font-siz
 .family canvas { width: 100%; aspect-ratio: 15 / 11; background: color-mix(in srgb, var(--raised) 50%, var(--panel)); border-radius: 3px; }
 .family strong { font-weight: 600; overflow-wrap: anywhere; }
 .family small { color: var(--muted); }
+
+#updated { position: fixed; z-index: 49; left: 50%; top: 52px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: min(680px, 94vw); padding: 9px 12px 9px 16px; border: 1px solid var(--accent); border-radius: 8px; background: var(--chrome); color: var(--text); box-shadow: 0 6px 24px rgb(0 0 0 / .18); font-size: 13px; }
+#updated[hidden] { display: none; }
+#updated button { padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--chrome); color: var(--text); font: inherit; cursor: pointer; white-space: nowrap; }
+#updated button.primary { background: var(--accent-solid); border-color: var(--accent-solid); color: #fff; }

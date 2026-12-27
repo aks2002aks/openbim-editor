@@ -28,11 +28,11 @@ export type Trade = 'mechanical' | 'electrical' | 'plumbing';
 export const TRADES: [id: Trade, name: string, parts: string][] = [
   ['mechanical', 'Mechanical', 'ducts, refrigerant and heating pipes, air conditioners, fans, boilers and radiators'],
   ['electrical', 'Electrical', 'conduits, cable trays, lights, ceiling fans, sockets, switches, panels and alarms'],
-  ['plumbing', 'Plumbing', 'water, waste and rainwater pipes, toilets, sinks, showers, water heaters, tanks and water pumps'],
+  ['plumbing', 'Plumbing', 'water, waste and rainwater pipes, toilets, sinks, showers, water heaters, tanks, water pumps and fire pumps'],
 ];
 
 const AIR = /refrigerant|chilled|condenser|heating|\b(hvac|air|ac)\b/i;
-const WATER = /water|rain|drain|sewage|septic|sewer|sanitary|waste|sprinkler|borewell/i;
+const WATER = /fire pump|jockey|water|rain|drain|sewage|septic|sewer|sanitary|waste|sprinkler|borewell/i;
 const FOLDERS: Record<string, Trade> = {
   'Mechanical equipment': 'mechanical', 'Air terminals': 'mechanical', 'Duct accessories': 'mechanical',
   'Electrical equipment': 'electrical', 'Electrical fixtures': 'electrical', 'Lighting fixtures': 'electrical',
@@ -55,7 +55,7 @@ export function tradeOfComponent(c: Component, family: { name: string; category:
   if (!family) return null;
   const folder = FOLDERS[family.category];
   // A tank or a pump is for whatever its mark says: the library has one shape for oil, water and the rest.
-  if (folder === 'mechanical') return WATER.test(c.mark ?? '') && !AIR.test(c.mark ?? '') ? 'plumbing' : 'mechanical';
+  if (folder === 'mechanical') return (WATER.test(c.mark ?? '') || /fire pump|jockey/i.test(family.name)) && !AIR.test(c.mark ?? '') ? 'plumbing' : 'mechanical';
   if (folder) return folder;
   if (/smoke detector|exit sign|fire alarm|outlet annotation|switch annotation/i.test(family.name)) return 'electrical';
   return /^(sprinkler|floor drain)/i.test(family.name) ? 'plumbing' : null;

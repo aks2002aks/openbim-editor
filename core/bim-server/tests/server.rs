@@ -251,11 +251,21 @@ fn an_organisation_from_setup_to_working_together() {
         if e["patch"]["set"]["openings"].is_array() { break e }
     };
     assert_eq!((seen["by"].as_str(), seen["patch"]["set"]["openings"][0]["kind"].as_str()), (Some("Asha (AI)"), Some("window")));
+    // Somebody who opens the project between its tools sees that it is there, and hears when it goes.
+    assert_eq!((app.agent_on(&id)["tool"].as_str(), app.agent_on(&id)["by"].as_str()), (Some("add_window"), Some("Asha (AI)")));
+    let hi = rpc(&cli, &key, "", "initialize", json!({})).2;
+    assert!(hi["result"]["instructions"].as_str().unwrap().contains("Do not open the editor in a browser"));
+    let seen = rpc(&cli, &key, &session, "tools/call", json!({ "name": "view_project", "arguments": { "from": "top" } })).2;
+    assert_eq!(seen["result"]["content"][0]["mimeType"], "image/png");
     // It keeps off what Ben is working on, as Asha has to.
     let (fine, said) = tool("update_element", json!({ "kind": "wall", "id": b, "changes": { "height": 9 } }));
     assert!(!fine && said.contains("Ben"), "{said}");
     assert!(tool("undo", json!({})).0);
     assert!(app.room(&id).unwrap().lock().unwrap().project.openings.is_empty());
+
+    cli.raw("DELETE", "/mcp", &format!("Authorization: Bearer {key}\r\nMcp-Session-Id: {session}\r\n"), "");
+    while wait(&hears_b, "agent")["gone"] != true {}
+    assert!(app.agent_on(&id).is_null());
 
     // It is all on disk within a moment, and Ben is sent away when the sharing ends.
     app.tend();

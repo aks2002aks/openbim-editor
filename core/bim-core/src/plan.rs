@@ -215,7 +215,9 @@ impl Project {
         for r in self.railings.iter().filter(|r| here(&r.level_id)) {
             out.push(Draw::Railing { id: r.id.clone(), ax: r.ax, ay: r.ay, bx: r.bx, by: r.by });
         }
-        for c in self.components.iter().filter(|c| here(&c.level_id)) {
+        // Cupboards hung on a wall go under what stands below them, or they would hide a worktop with its sink and hob.
+        let (hung, standing): (Vec<_>, Vec<_>) = self.components.iter().filter(|c| here(&c.level_id)).partition(|c| self.hung_cupboard(c));
+        for c in hung.into_iter().chain(standing) {
             // The family's short name: "Bed" for "Bed, double".
             let label = self.family_info(&c.family).map_or(String::new(), |f| f.name.split(',').next().unwrap_or("").to_string());
             out.push(Draw::Component { id: c.id.clone(), x: c.x, y: c.y, rotation: c.rotation, width: c.width, depth: c.depth, label, lines: self.component_outlines(c) });
@@ -550,6 +552,19 @@ mod tests {
 
     fn pt(x: f64, y: f64) -> Point {
         Point::new(x, y)
+    }
+
+    #[test]
+    fn hung_cupboards_do_not_hide_the_worktop_below() {
+        let p = parse_project(
+            r#"{"version":1,"name":"T","levels":[{"id":"g","name":"Ground","elevation":0,"height":3}],"components":[
+            {"id":"base","levelId":"g","family":"k-fit-base","x":1,"y":1,"rotation":0,"width":2.4,"depth":0.62,"height":0.92,"hobAt":0.5},
+            {"id":"wall","levelId":"g","family":"k-fit-wall","x":1,"y":1,"rotation":0,"width":2.4,"depth":0.35,"height":0.8},
+            {"id":"lamp","levelId":"g","family":"k-fit-pendant","x":1,"y":1,"rotation":0,"width":1.2,"depth":0.04,"height":0.85}]}"#,
+        )
+        .unwrap();
+        let order: Vec<String> = p.plan("g").into_iter().filter_map(|d| if let Draw::Component { id, .. } = d { Some(id) } else { None }).collect();
+        assert_eq!(order, ["wall", "base", "lamp"]);
     }
 
     fn house() -> Project {

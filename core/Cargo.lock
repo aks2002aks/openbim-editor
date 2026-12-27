@@ -96,7 +96,9 @@ dependencies = [
 name = "bim-mcp"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "bim-core",
+ "miniz_oxide 0.8.9",
  "serde_json",
  "tiny_http",
 ]

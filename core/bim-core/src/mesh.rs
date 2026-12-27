@@ -391,6 +391,18 @@ impl Builder<'_> {
             }
             match look {
                 Look::Own => self.item(start, kind, id, level_id, "structure", true),
+                Look::Second(color) => {
+                    let project = self.project;
+                    let given = project.components.iter().find(|c| kind == Kind::Component && c.id == id).and_then(|c| project.material(c.second_material_id.as_deref()?));
+                    let count = self.mark() - start;
+                    if count > 0 {
+                        self.scene.items.push(Item {
+                            kind, id: id.into(), level_id: level_id.into(), role: "structure", start, count,
+                            color: Some(given.map_or(color, |m| m.color)), transparency: Some(given.map_or(0.0, |m| m.transparency)),
+                            material: given.filter(|m| m.texture.is_some()).map(|m| m.id.clone()), roughness: given.and_then(|m| m.roughness), metalness: given.and_then(|m| m.metalness),
+                        });
+                    }
+                }
                 Look::Paint(color, clear) => {
                     let count = self.mark() - start;
                     if count > 0 {
@@ -422,7 +434,7 @@ impl Builder<'_> {
                 Look::Own => self.item(start, Kind::Opening, &o.id, level_id, "door", false),
                 crate::solids::GLASS => self.item(start, Kind::Opening, &o.id, level_id, "glass", false),
                 Look::Paint(color, clear) if count > 0 => self.scene.items.push(Item { kind: Kind::Opening, id: o.id.clone(), level_id: level_id.into(), role: "structure", color: Some(color), transparency: Some(clear), material: None, roughness: None, metalness: None, start, count }),
-                Look::Paint(..) => {}
+                Look::Paint(..) | Look::Second(_) => {}
             }
         }
     }

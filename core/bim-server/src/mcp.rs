@@ -10,11 +10,25 @@ use std::sync::{Arc, Mutex};
 
 /// One client's session: the project it has open and its own history of undo.
 pub struct Agent {
+    /// The session's own name.
+    name: String,
     key: String,
     tools: bim_mcp::Server,
     project: Option<String>,
     pub used: u64,
 }
+
+/// What an AI client last did on a project. Between its tools it thinks, and nobody hears of it.
+#[derive(Clone)]
+pub struct AtWork {
+    pub project: String,
+    pub by: String,
+    pub tool: String,
+    pub looks: bool,
+    pub at: u64,
+}
+/// For how long after its last tool a client still counts as being there, in seconds.
+pub const STAYS: u64 = 30 * 60;
 
 const HOW: &str = "Tools to read and change building models in OpenBIM Editor. Lengths are metres. Plan positions are [x, y], x to the right and y down the page. Start with list_projects, then open_project. Call describe_project to see what is there and the ids, before changing anything and again after, to check. Every change is saved at once and shows to everyone who has the project open. When a change is refused because somebody is working on an element, leave that element and tell the user. undo takes back your own last change.";
 
@@ -69,7 +83,7 @@ pub fn answer(app: &App, bearer: &str, session: Option<&str>, body: &str) -> Res
         if agents.len() >= 1000 && !agents.contains_key(&name) {
             return no(503, "Too many AI clients are connected. Try again later.");
         }
-        Arc::clone(agents.entry(name).or_insert_with(|| Arc::new(Mutex::new(Agent { key: id.clone(), tools: bim_mcp::Server::hosted(), project: None, used: now() }))))
+        Arc::clone(agents.entry(name.clone()).or_insert_with(|| Arc::new(Mutex::new(Agent { name, key: id.clone(), tools: bim_mcp::Server::hosted(), project: None, used: now() }))))
     };
     let mut agent = hold(&agent);
     agent.used = now();
@@ -91,18 +105,19 @@ fn one(app: &App, agent: &mut Agent, key: &Key, message: &Value) -> Option<Value
         "initialize" => {
             let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("");
             let version = if bim_mcp::VERSIONS.contains(&asked) { asked } else { bim_mcp::VERSIONS[0] };
-            json!({ "protocolVersion": version, "capabilities": { "tools": {} }, "serverInfo": { "name": "openbim-editor", "version": env!("CARGO_PKG_VERSION") }, "instructions": HOW })
+            json!({ "protocolVersion": version, "capabilities": { "tools": {} }, "serverInfo": { "name": "openbim-editor", "version": env!("CARGO_PKG_VERSION") }, "instructions": format!("{HOW} {}", bim_mcp::ONLY_HERE) })
         }
         "ping" => json!({}),
         "tools/list" => json!({ "tools": tools(key) }),
         "tools/call" => {
             let none = Map::new();
             let args = params.get("arguments").and_then(Value::as_object).unwrap_or(&none);
-            let (said, wrong) = match call(app, agent, key, params.get("name").and_then(Value::as_str).unwrap_or(""), args) {
+            let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+            let (said, wrong) = match call(app, agent, key, name, args) {
                 Ok(text) => (text, false),
                 Err(text) => (text, true),
             };
-            json!({ "content": [{ "type": "text", "text": said }], "isError": wrong })
+            json!({ "content": if wrong { json!([{ "type": "text", "text": said }]) } else { bim_mcp::content(name, &said) }, "isError": wrong })
         }
         method => return Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("Unknown method: {method}") } })),
     };
@@ -165,15 +180,18 @@ fn call(app: &App, agent: &mut Agent, key: &Key, name: &str, args: &Map<String, 
     let room = app.room(&id).map_err(said)?;
     // Said first and let go of, so that everyone sees it while the tool is at work.
     let by = format!("{} (AI)", app.read(|d| d.name_of(me)));
+    hold(&app.at_work).insert(agent.name.clone(), AtWork { project: id.clone(), by: by.clone(), tool: name.into(), looks, at: now() });
     hold(&room).say_agent(&by, name, looks);
     let mut room = hold(&room);
     // Start from the project as everyone now has it.
     let since = diff(&agent.tools.editor().project, &room.project);
     agent.tools.editor().apply_remote(&since)?;
-    let out = agent.tools.run(name, args);
     if looks {
-        return out;
+        // Looking takes a while on a large model, and nobody has to wait for it.
+        drop(room);
+        return agent.tools.run(name, args);
     }
+    let out = agent.tools.run(name, args);
     agent.tools.editor().refresh_rooms();
     let change = diff(&room.project, &agent.tools.editor().project);
     let taken = room.change(me, None, &by, &change, now(), |e| app.read(|d| d.name_of(e)));
@@ -197,6 +215,7 @@ fn open(app: &App, agent: &mut Agent, me: &str, id: &str) -> Result<(), String> 
     };
     agent.tools.editor().load(project);
     agent.project = Some(id.to_string());
+    hold(&app.at_work).insert(agent.name.clone(), AtWork { project: id.into(), by, tool: "open_project".into(), looks: true, at: now() });
     Ok(())
 }
 

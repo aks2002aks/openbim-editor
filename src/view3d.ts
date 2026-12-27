@@ -387,25 +387,57 @@ export class View3D {
     store.subscribe(() => (this.dirty = true));
     const tick = () => {
       requestAnimationFrame(tick);
-      this.resize();
-      if (this.dirty) this.rebuild();
+      const now = performance.now();
+      if (this.resize()) this.wake();
+      // A large model takes a while to build. While changes pour in it is built again only now and then, so that the
+      // page keeps answering; and not while the plan is being moved.
+      if (this.dirty && !(store.isDragging && this.cost > 60) && now - this.builtAt > Math.min(this.cost * 3, 4000)) {
+        this.rebuild();
+        this.builtAt = performance.now();
+        this.cost = this.builtAt - now;
+        this.wake();
+      }
       this.controls.update();
+      this.active.updateMatrixWorld();
+      const seat = [...this.active.matrixWorld.elements, ...this.active.projectionMatrix.elements].join();
+      // Nothing moved and nothing changed: the picture on screen is still right. A look once a second catches the rest.
+      if (seat === this.seat && now > this.awake && now - this.drawn < 1000) return;
+      this.seat = seat;
+      this.drawn = now;
       this.renderer.render(this.scene, this.active);
       this.onFrame?.();
     };
+    // Whatever is pressed, chosen or typed may change what is shown. Moving about the plan does not.
+    for (const type of ['pointerdown', 'pointerup', 'click', 'input', 'change', 'keydown', 'wheel'] as const)
+      window.addEventListener(type, (e) => (e.target as Element | null)?.id !== 'plan' && this.wake(), { capture: true, passive: true });
+    store.subscribe(() => this.wake());
     tick();
   }
 
-  private resize(): void {
+  /** Until when every frame is drawn, when the last was, and from where it was seen. */
+  private awake = 0;
+  private drawn = 0;
+  private seat = '';
+  /** When the model was last built, and how long that took. */
+  private builtAt = -1e9;
+  private cost = 0;
+  /** Draw for a moment: something may have changed. */
+  private wake(): void {
+    this.awake = performance.now() + 600;
+  }
+
+  /** Whether the size changed. */
+  private resize(): boolean {
     const w = this.canvas.clientWidth;
     const h = this.canvas.clientHeight;
-    if (!w || !h) return;
+    if (!w || !h) return false;
     const size = this.renderer.getSize(new THREE.Vector2());
-    if (size.x === w && size.y === h) return;
+    if (size.x === w && size.y === h) return false;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.frameOrtho();
+    return true;
   }
 
   /** The floor shown by itself, by its key in floors(); null shows the whole building. */
@@ -467,7 +499,23 @@ export class View3D {
   }
 
   /** Draw the model again from the core's triangles. */
+  /** What is slow to work out about each element's shape, kept for as long as the shape stays as it is. */
+  private shapes = new Map<string, Shape>();
   private rebuild(): void {
+    const had = this.shapes;
+    this.shapes = new Map();
+    const seen = new Map<string, number>();
+    /** The shape of a run of triangles, the one from last time where nothing moved. */
+    const shapeOf = (id: string, run: Float32Array): Shape => {
+      const nth = seen.get(id) ?? 0;
+      seen.set(id, nth + 1);
+      const key = `${id} ${nth}`;
+      const old = had.get(key);
+      const same = !!old && old.run.length === run.length && old.run.every((v, i) => v === run[i]);
+      const shape: Shape = same ? old : { run, normals: null, edges: null, closed: null };
+      this.shapes.set(key, shape);
+      return shape;
+    };
     this.dirty = false;
     this.group.traverse((obj) => !obj.userData.filed && (obj as THREE.Mesh).geometry?.dispose());
     this.group.clear();
@@ -551,10 +599,15 @@ export class View3D {
       const filedAt = part?.geometry.getAttribute('position').array as Float32Array | undefined;
       const run = part ? carried(filedAt!, at!) : positions.slice(item.start * 3, (item.start + item.count) * 3);
       const still = run === filedAt;
+      const shape = part ? null : shapeOf(`${item.kind} ${item.id}`, run);
       const geometry = still ? part!.geometry : new THREE.BufferGeometry();
       if (!still) {
         geometry.setAttribute('position', new THREE.BufferAttribute(run, 3));
-        geometry.computeVertexNormals();
+        if (shape?.normals) geometry.setAttribute('normal', new THREE.BufferAttribute(shape.normals, 3));
+        else {
+          geometry.computeVertexNormals();
+          if (shape) shape.normals = geometry.getAttribute('normal').array as Float32Array;
+        }
       }
       if ((material as THREE.MeshStandardMaterial).map) {
         // Where the picture falls on each face: by the metre, across whichever way the face looks.
@@ -586,7 +639,8 @@ export class View3D {
         edges.userData.rule = true;
         mesh.add(edges);
       }
-      mesh.userData.closed = part ? (part.closed ??= isClosed(part.geometry.getAttribute('position').array as Float32Array)) : isClosed(geometry.getAttribute('position').array as Float32Array);
+      mesh.userData.closed = part ? (part.closed ??= isClosed(part.geometry.getAttribute('position').array as Float32Array)) : (shape!.closed ??= isClosed(run));
+      mesh.userData.shape = shape;
       // Its colour as shaded, for the fill where a section cuts it.
       mesh.userData.colour = (material as THREE.MeshStandardMaterial).color?.getHex?.();
       this.group.add(mesh);
@@ -610,7 +664,13 @@ export class View3D {
         mesh.material = lit ? this.wireLitMaterial : this.wireMaterial;
         continue;
       }
-      const lines = new THREE.LineSegments((mesh.userData.edges as THREE.EdgesGeometry | undefined) ?? new THREE.EdgesGeometry(mesh.geometry, 20), lit ? this.edgeLitMaterial : this.edgeMaterial);
+      const shape = mesh.userData.shape as Shape | null;
+      let own = mesh.userData.edges as THREE.BufferGeometry | undefined;
+      if (!own && shape) {
+        shape.edges ??= new THREE.EdgesGeometry(mesh.geometry, 20).getAttribute('position').array as Float32Array;
+        own = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(shape.edges, 3));
+      }
+      const lines = new THREE.LineSegments(own ?? new THREE.EdgesGeometry(mesh.geometry, 20), lit ? this.edgeLitMaterial : this.edgeMaterial);
       lines.userData.filed = !!mesh.userData.edges;
       mesh.add(lines);
       if (this.style === 'hidden' && !lit) mesh.material = this.paperMaterial;
@@ -1207,6 +1267,14 @@ function stencilMaterial(side: THREE.Side, op: THREE.StencilOp): THREE.MeshBasic
     stencilZFail: op,
     stencilZPass: op,
   });
+}
+
+/** An element's triangles, with what was worked out from them. */
+interface Shape {
+  run: Float32Array;
+  normals: Float32Array | null;
+  edges: Float32Array | null;
+  closed: boolean | null;
 }
 
 /** Whether a triangle soup is a closed solid: every edge is shared by exactly two triangles, running opposite ways. */

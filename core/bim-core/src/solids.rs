@@ -29,6 +29,8 @@ pub enum Form {
 pub enum Look {
     /// In the element's own material.
     Own,
+    /// In the element's second material, such as a kitchen's worktop; without one, in this colour.
+    Second(u32),
     /// In a colour of its own, so clear (0 to 100).
     Paint(u32, f64),
 }
@@ -235,6 +237,20 @@ fn finish(mut out: Vec<Solid>, rails: Vec<crate::geometry::StairRail>, stair: &S
 }
 
 impl Form {
+    /// The height of its lowest point.
+    pub fn low(&self) -> f64 {
+        match self {
+            Form::Box([_, _, y0, y1, ..]) => y0.min(*y1),
+            Form::Side(o, ..) => o.iter().map(|p| p.1).fold(f64::MAX, f64::min),
+            Form::Plan(_, y0, y1) => y0.min(*y1),
+            // An upright bar ends flat; one that lies has its radius below it.
+            Form::Bar(a, b, r, s) => {
+                let flat = (b[0] - a[0]).hypot(b[2] - a[2]) / (b[1] - a[1]).hypot((b[0] - a[0]).hypot(b[2] - a[2])).max(1e-9);
+                (a[1] - r * flat).min(b[1] - s * flat)
+            }
+            Form::Ball(m, r) => m[1] - r[1],
+        }
+    }
     pub fn moved(&self, dx: f64, dy: f64, dz: f64) -> Form {
         match self {
             Form::Box([a, b, c, d, e, f]) => Form::Box([a + dx, b + dx, c + dy, d + dy, e + dz, f + dz]),

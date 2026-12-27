@@ -162,7 +162,7 @@ impl Project {
             + self.stairs.iter().filter(|x| painted(&x.material_id)).count()
             + self.ramps.iter().filter(|x| painted(&x.material_id)).count()
             + self.railings.iter().filter(|x| painted(&x.material_id)).count()
-            + self.components.iter().filter(|x| painted(&x.material_id)).count()
+            + self.components.iter().filter(|x| painted(&x.material_id) || painted(&x.second_material_id)).count()
             + self.members.iter().filter(|x| painted(&x.material_id)).count()
             + self.footings.iter().filter(|x| painted(&x.material_id)).count()
             + self.extrusions.iter().filter(|x| painted(&x.material_id)).count();

@@ -108,7 +108,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 const HINTS: Record<Tool, string> = {
-  select: 'Modify: click to select. Drag an element to move it, or drag a handle to stretch it; walls that meet stay joined. Alt turns snapping off. Delete removes it.',
+  select: 'Modify: click to select. Drag open plan or a floor to move about, or hold the space bar; with Shift a drag selects in a box. Drag an element to move it, or drag a handle to stretch it; walls that meet stay joined. Alt turns snapping off. Delete removes it.',
   wall: 'Wall: click to start, click again to place. Type a length in mm and press Enter. Alt frees the angle. Esc stops.',
   door: 'Door: move over a wall and click to place. Esc returns to Select.',
   window: 'Window: move over a wall and click to place. Esc returns to Select.',
@@ -186,17 +186,39 @@ function notice(message: string, state: 'busy' | 'done' | 'error'): void {
   if (state !== 'busy') noticeTimer = window.setTimeout(() => (el.hidden = true), state === 'done' ? 3000 : 9000);
 }
 
-/** What an AI client is doing, in the footer. It thinks between its tools, so the sign stays a while after each. */
+/**
+ * What an AI client is doing, in the footer. It is said to work only while it builds or changes something. When it
+ * only looks, or has gone quiet, the sign is grey and says that, with how long ago its last step was: nothing is
+ * heard of a client between its tools, so whether it thinks or has finished is not known here. It goes with the
+ * client, or after half an hour of silence.
+ */
 let agentTimer = 0;
-function agentAtWork(tool: string, looks: boolean, by = ''): void {
+const AGENT_STAYS = 30 * 60;
+function agentGone(): void {
+  window.clearInterval(agentTimer);
+  $('agent-at-work').hidden = true;
+}
+function agentAtWork(tool: string, looks: boolean, by = '', ago = 0): void {
   const el = $('agent-at-work');
   const [verb, ...rest] = tool.split('_');
-  const doing = { set: 'setting', split: 'splitting', cut: 'cutting', undo: 'undoing', redo: 'redoing' }[verb] ?? `${verb.replace(/e$/, '')}ing`;
-  el.hidden = false;
-  el.lastElementChild!.textContent = `Agent is working: ${looks ? 'looking at the project' : [doing, ...rest].join(' ')}`;
-  el.title = by ? `An AI client is working on this project for ${by.replace(/ \(AI\)$/, '')}` : 'An AI client is working on this project';
-  window.clearTimeout(agentTimer);
-  agentTimer = window.setTimeout(() => (el.hidden = true), 20_000);
+  const doing = { set: 'setting', split: 'splitting', cut: 'cutting', undo: 'undoing', redo: 'redoing', copy: 'copying' }[verb] ?? `${verb.replace(/e$/, '')}ing`;
+  const step = [doing, ...rest].join(' ');
+  const at = Date.now() - ago * 1000;
+  el.title = by ? `An AI client has this project open for ${by.replace(/ \(AI\)$/, '')}` : 'An AI client has this project open';
+  const show = () => {
+    const since = (Date.now() - at) / 1000;
+    if (since > AGENT_STAYS) return agentGone();
+    const recent = since < 20;
+    const minutes = Math.floor(since / 60);
+    const text = recent && !looks ? `Agent is working: ${step}` : recent ? 'Agent connected, looking at the project' : `Agent connected, idle. Last step ${minutes ? `${minutes} min` : 'a moment'} ago`;
+    el.hidden = false;
+    el.dataset.state = recent && !looks ? 'busy' : 'idle';
+    // Set only when it changes, so that it is not read out again and again.
+    if (el.lastElementChild!.textContent !== text) el.lastElementChild!.textContent = text;
+  };
+  window.clearInterval(agentTimer);
+  agentTimer = window.setInterval(show, 5000);
+  show();
 }
 
 // ---- ribbon -------------------------------------------------------------
@@ -2476,6 +2498,30 @@ together.onShapes = async (id) => {
   borrowedShapes = true;
 };
 together.onAgent = agentAtWork;
+together.onAgentGone = agentGone;
+
+/** Say so when the server has a newer editor than the one on screen: new tools and pieces are there only after a reload. */
+const ownScript = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute('src') ?? '';
+async function lookForUpdate(): Promise<void> {
+  const bar = document.getElementById('updated');
+  if (!ownScript || !bar?.hidden) return;
+  try {
+    const page = await (await fetch(location.pathname, { cache: 'no-store' })).text();
+    const now = /<script type="module"[^>]* src="([^"]+)"/.exec(page)?.[1];
+    if (now && now !== ownScript) bar.hidden = false;
+  } catch {
+    // The server is away for a moment. The next look will tell.
+  }
+}
+if (/assets\//.test(ownScript)) {
+  // The server was restarted, most likely with something new; or the page has stood open for long.
+  together.onBack = () => void lookForUpdate();
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void lookForUpdate());
+  window.setInterval(() => void lookForUpdate(), 5 * 60_000);
+}
+$('reload-now').addEventListener('click', () => location.reload());
+$('reload-later').addEventListener('click', () => $('updated').remove());
+plan.onRest = () => together.catchUp();
 together.onSaving = () => {
   const el = $('save-state');
   el.hidden = together.saving === null;
@@ -2916,9 +2962,10 @@ function renderBrowser(): void {
     [branch('Sections', true)],
     project.sections.map((x) => [x.name, '', selection?.id === x.id, () => store.select({ kind: 'section', id: x.id })]),
   );
+  const names = new Map(allFamilies(project).map((f) => [f.id, f.name]));
   group(
     [branch('Components', true)],
-    onLevel(project.components).map((c) => [store.label({ kind: 'component', id: c.id }) ?? 'Component', allFamilies(store.project).find((f) => f.id === c.family)?.name ?? '', selection?.id === c.id, () => store.select({ kind: 'component', id: c.id })]),
+    onLevel(project.components).map((c) => [names.get(c.family) ?? c.family, store.label({ kind: 'component', id: c.id }) ?? '', selection?.id === c.id, () => store.select({ kind: 'component', id: c.id })]),
   );
   group(
     [branch('Railings', true)],
@@ -3642,6 +3689,9 @@ function renderPieces(chosen: { index: number; alone: boolean } | null = null): 
   if (chosen) list.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
 }
 
+/** What a component is called. A page that was open while the library grew does not know the newest pieces. */
+const familyName = (c: Component): string => allFamilies(store.project).find((f) => f.id === c.family)?.name ?? `${c.family} (reload to see its name)`;
+
 function renderProps(): void {
   if (store.others.length) {
     // Several elements: say how many of what, and offer what applies to all of them.
@@ -3714,6 +3764,9 @@ function renderProps(): void {
   $('props-sub').textContent = kind === 'level' ? 'Floor plan' : kind === 'grid' ? 'All levels' : store.activeLevel.name;
   $('props-kind').textContent =
     room?.name ?? section?.name ?? (member ? member.role[0].toUpperCase() + member.role.slice(1) : grid ? `Grid ${grid.label}` : kind[0].toUpperCase() + kind.slice(1));
+  // A piece of furniture or equipment goes by its own name.
+  const placed = store.selected('component');
+  if (placed) $('props-kind').textContent = familyName(placed);
   const tool = store.selection ? null : toolProps();
   if (tool) {
     $('props-icon').replaceChildren(icon(KIND_ICONS[tool.icon]));
@@ -4205,6 +4258,7 @@ function componentProps(c: Component): HTMLElement[] {
   // Its family's parameters, with this component's own values where it has been given any.
   const family = store.project.families?.find((f) => f.id === c.family);
   const own = store.project.data?.[c.id]?.params ?? {};
+  const takes = (allFamilies(store.project).find((f) => f.id === c.family)?.takes ?? '').split(',');
   const paramRows = (family?.params ?? []).map((param) =>
     numField(`${param.name} (mm)`, own[param.name] ?? param.value, -100000, 100000, (v) => {
       const next = { ...own, [param.name]: v };
@@ -4222,10 +4276,11 @@ function componentProps(c: Component): HTMLElement[] {
     return row;
   };
   return [
-    selectField('Family', allFamilies(store.project).map((f) => [f.id, f.name]), c.family, (v) =>
+    selectField('Family', [...(allFamilies(store.project).some((f) => f.id === c.family) ? [] : [[c.family, familyName(c)] as [string, string]]), ...allFamilies(store.project).map((f) => [f.id, f.name] as [string, string])], c.family, (v) =>
       edit((x) => {
         // A new family brings its own size.
-        const f = allFamilies(store.project).find((y) => y.id === v)!;
+        const f = allFamilies(store.project).find((y) => y.id === v);
+        if (!f) return;
         Object.assign(x, { family: v, width: f.width, depth: f.depth, height: f.height });
       }),
     ),
@@ -4233,6 +4288,19 @@ function componentProps(c: Component): HTMLElement[] {
     mmField('Depth', c.depth, 50, (v) => edit((x) => (x.depth = v))),
     mmField('Height', c.height, 50, (v) => edit((x) => (x.height = v))),
     numField('Rotation (degrees)', c.rotation, 0, 359, (v) => edit((x) => (x.rotation = v))),
+    mountRow(c, edit),
+    ...(takes.includes('second')
+      ? [
+          selectField('Worktop and stone', [['', 'As its family'], ...store.project.materials.map((m) => [m.id, m.name] as [string, string])], c.secondMaterialId ?? '', (v) =>
+            edit((x) => {
+              if (v) x.secondMaterialId = v;
+              else delete x.secondMaterialId;
+            }),
+          ),
+        ]
+      : []),
+    ...(takes.includes('hob') ? [fromLeft(c, 'hobAt', c.family.includes('-wall') ? 'Extractor from left' : 'Hob from left', edit)] : []),
+    ...(takes.includes('sink') ? [fromLeft(c, 'sinkAt', 'Sink from left', edit)] : []),
     text('Mark', 'mark'),
     text('Manufacturer', 'manufacturer'),
     text('Model', 'model'),
@@ -4240,6 +4308,50 @@ function componentProps(c: Component): HTMLElement[] {
     ...paramRows,
     deleteButton('Delete component'),
   ];
+}
+
+/** Where a fitted kitchen piece has its hob or sink, from its left end as you face it: empty for none. */
+function fromLeft(c: Component, key: 'hobAt' | 'sinkAt', name: string, edit: (change: (x: Component) => void) => void): HTMLElement {
+  const row = document.createElement('label');
+  row.className = 'field';
+  const input = document.createElement('input');
+  input.type = 'number';
+  input.step = '50';
+  input.placeholder = 'None';
+  input.value = c[key] === undefined ? '' : String(Math.round(c[key]! * 1000));
+  input.addEventListener('change', () =>
+    edit((x) => {
+      const v = Number(input.value);
+      if (input.value.trim() === '' || !Number.isFinite(v)) delete x[key];
+      else x[key] = v / 1000;
+    }),
+  );
+  row.append(name, input);
+  return row;
+}
+
+/** How high a component is mounted: empty for where its family stands or hangs by itself. */
+function mountRow(c: Component, edit: (change: (x: Component) => void) => void): HTMLElement {
+  const row = document.createElement('div');
+  row.className = 'field';
+  const label = document.createElement('label');
+  const input = document.createElement('input');
+  input.id = 'component-mount';
+  label.htmlFor = input.id;
+  label.textContent = 'Mounting height';
+  input.type = 'number';
+  input.step = '50';
+  input.placeholder = 'As its family';
+  input.value = c.mountHeight === undefined ? '' : String(Math.round(c.mountHeight * 1000));
+  input.addEventListener('change', () =>
+    edit((x) => {
+      const v = Number(input.value);
+      if (input.value.trim() === '' || !Number.isFinite(v)) delete x.mountHeight;
+      else x.mountHeight = v / 1000;
+    }),
+  );
+  row.append(label, input);
+  return row;
 }
 
 function memberProps(m: Member): HTMLElement[] {
