@@ -20,6 +20,16 @@
 
 ## Draw with AI
 
+> *"Draw me a two-storey family house, 10 by 8 metres. Ground floor: living room, kitchen, dining room, a bathroom and a hall with a stair. Upstairs: three bedrooms and a bathroom. Doors, windows on every side, floors and a roof. Name the rooms and export it to IFC."*
+
+<p align="center">
+  <a href="docs/draw-with-ai.mp4"><img alt="Side by side: the request and Claude's steps on the left, and the house appearing wall by wall in OpenBIM Editor, in plan and 3D, on the right" src="docs/draw-with-ai.gif" width="1000"></a>
+</p>
+
+Left, what was asked and the tools Claude called. Right, the open editor following each call through the AI link: 16 walls, 10 doors, 17 windows, a stair, floors, a roof and ten named rooms, then the IFC file. The calls were written by Claude and sent through the MCP server in this repository. The left side is drawn from their log, thinking time is left out, and it plays 1.4 times faster than it was recorded. [Watch it as a video](docs/draw-with-ai.mp4).
+
+It works on a model you already have, too:
+
 > *"Open the sample house. Add a 4 m by 5 m garage against the east wall with a 2.4 m door, and a store room behind it. Name the rooms and save."*
 
 <p align="center">
@@ -55,7 +65,7 @@ OpenBIM Editor is an original building-modelling program for the web. It aims to
 | Structure | Columns, beams, braces, footings, reinforcement, steel connections, a plane-frame solver |
 | Systems | Ducts, pipes, cable trays, fittings, systems and loads |
 | Documentation | Plans, sections, elevations, 3D views, dimensions, tags, schedules, sheets, PDF and DXF |
-| Families | Over 500, in the folders and under the names of Autodesk's library index: furniture, casework, plumbing, lighting, equipment, site, doors and windows, each built here from its size, with a picture to pick by (Insert, Load family). Cast-in-place, precast and assembled stairs, and five railing types |
+| Families | Over 800, in the folders and under the names of Autodesk's library index: furniture, casework, plumbing, lighting, equipment, laboratory, kitchen and shop fittings, site, people, flat symbols, and doors and windows (arched, round, bay and corner ones too), each built here from its size, with a picture to pick by (Insert, Load family). Cast-in-place, precast and assembled stairs, and five railing types with a choice of eleven balusters |
 | Collaboration | An [organisation server](docs/organisation-server.md) you run yourself (`npm run server`): sign-in with a code to your work email, sharing, and live collaboration in which changing an element borrows it. Also worksharing by hand against a central copy (`npm run share`) |
 | Open a Revit file | `.rvt` files are read in the browser into editable walls, doors, windows, floors, rooms and types |
 | Open an IFC file | IFC2x3 and IFC4 are read into editable elements |

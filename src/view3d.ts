@@ -278,6 +278,7 @@ export class View3D {
   setFiled(filed: Filed | null): void {
     this.filed?.dispose();
     this.filed = filed;
+    this.floor = null; // another model starts whole
     this.piece = this.cameraBefore = null;
     this.grid.visible = !filed;
     this.dirty = true;
@@ -407,6 +408,64 @@ export class View3D {
     this.frameOrtho();
   }
 
+  /** The floor shown by itself, by its key in floors(); null shows the whole building. */
+  floor: string | null = null;
+  /** The storeys a linked file has, for a project with no floors of its own. */
+  private linkedLevels: { name: string; elevation: number }[] = [];
+  /** The heights the model is cut to while one floor is shown and something in it runs past that floor. */
+  private band: [number, number] | null = null;
+
+  /**
+   * The floors of what is shown, from the lowest up. Levels with nothing on them are left out, and levels less
+   * than a storey apart (a landing, the top of a slab) count as one floor, named after the one with the most on it.
+   */
+  floors(): { key: string; name: string; low: number; high: number; ids: Set<string> }[] {
+    const p = this.store.project;
+    const on = new Map<string, number>();
+    for (const list of [p.walls, p.slabs, p.columns, p.stairs, p.railings, p.ramps, p.components, p.members, p.footings, p.extrusions])
+      for (const { levelId } of list as { levelId: string }[]) on.set(levelId, (on.get(levelId) ?? 0) + 1);
+    const own = p.levels.filter((l) => on.has(l.id)).map((l) => ({ id: l.id, name: l.name, elevation: l.elevation, count: on.get(l.id)! }));
+    const linked = this.reference ? this.linkedLevels.map((l, i) => ({ id: `linked:${i}`, name: l.name, elevation: l.elevation, count: 1 })) : [];
+    const levels = (own.length > 1 || !linked.length ? own : linked).sort((a, b) => a.elevation - b.elevation);
+    const groups: (typeof levels)[] = [];
+    for (const level of levels) {
+      const last = groups[groups.length - 1];
+      if (last && level.elevation - last[0].elevation < 1.5) last.push(level);
+      else groups.push([level]);
+    }
+    return groups.map((g, i) => ({
+      key: g[0].id,
+      name: g.reduce((a, b) => (b.count > a.count ? b : a)).name,
+      low: i ? g[0].elevation : -Infinity,
+      high: groups[i + 1]?.[0].elevation ?? Infinity,
+      ids: new Set(g.map((l) => l.id)),
+    }));
+  }
+
+  /** Show one floor by itself, or with null the whole building, and frame it. */
+  setFloor(key: string | null): void {
+    this.floor = key;
+    this.dirty = true;
+    this.fit();
+  }
+
+  /** Whether something standing from `y0` to `y1` is seen on a floor, going by its height alone. */
+  private standsOn(floor: { low: number; high: number }, y0: number, y1: number): boolean {
+    // A slab or a ceiling goes by its top: the floor above is not a lid on this one.
+    if (y1 - y0 < 0.6) return y1 >= floor.low - 0.05 && y1 < floor.high - 0.05;
+    const middle = (y0 + y1) / 2;
+    return (middle >= floor.low && middle < floor.high) || Math.min(y1, floor.high) - Math.max(y0, floor.low) >= (floor.high - floor.low) / 2;
+  }
+
+  /** The box round the linked model, only as high as the floor being shown. */
+  private referenceBox(): THREE.Box3 {
+    const box = new THREE.Box3();
+    if (!this.reference) return box;
+    box.setFromObject(this.reference);
+    if (this.band) [box.min.y, box.max.y] = [Math.max(box.min.y, this.band[0]), Math.min(box.max.y, this.band[1])];
+    return box.max.y > box.min.y ? box : new THREE.Box3();
+  }
+
   /** Draw the model again from the core's triangles. */
   private rebuild(): void {
     this.dirty = false;
@@ -415,7 +474,12 @@ export class View3D {
     const { positions, items } = this.store.scene();
     const kept = this.filed?.kept({ positions, items }, this.store.project) ?? new Map<string, Carry>();
     const piece = this.exporting ? null : this.piece;
-    const { activeLevelId } = this.store;
+    const floors = this.exporting || this.floor === null ? [] : this.floors();
+    const floor = floors.find((f) => f.key === this.floor) ?? null;
+    if (!floor && !this.exporting) this.floor = null;
+    // From above, a floor's own ceilings and the roof over its walls would hide its rooms.
+    const walled = !!floor && this.store.project.walls.some((w) => floor.ids.has(w.levelId));
+    let past = false;
     /** What each kind of thing is shaded as when it has no material of its own. */
     const roles: Record<string, THREE.Material> = {
       wall: this.wallMaterial,
@@ -448,18 +512,30 @@ export class View3D {
     for (const { item, part, at, index } of drawn) {
       const status = statuses[item.id];
       if (!this.exporting && (this.view.view3dHidden.has(sceneCategory(item)) || this.view.isHidden(item.id) || this.view.inOtherOption(this.store.project, item.id) || status === 'hidden')) continue;
+      if (floor && !piece?.alone) {
+        const own = floor.ids.has(item.levelId);
+        if (own && (item.role === 'ceiling' || (item.role === 'roof' && walled))) continue;
+        const p = part ? carried(part.geometry.getAttribute('position').array as Float32Array, at!) : positions;
+        const [from, to] = part ? [0, p.length / 3] : [item.start, item.start + item.count];
+        let [y0, y1] = [Infinity, -Infinity];
+        for (let v = from; v < to; v++) {
+          y0 = Math.min(y0, p[v * 3 + 1]);
+          y1 = Math.max(y1, p[v * 3 + 1]);
+        }
+        // What is on another level shows only where it runs through this floor, such as a wall two storeys high.
+        const through = item.levelId ? y1 - y0 >= 0.6 && Math.min(y1, floor.high) - Math.max(y0, floor.low) >= Math.min(floor.high - floor.low, y1 - y0) / 2 && (y0 < floor.low - 1.2 || y1 > floor.high + 1.2) : this.standsOn(floor, y0, y1);
+        if (!own && !through) continue;
+        past ||= y0 < floor.low - 1.2 || y1 > floor.high + 1.2;
+      }
       // Reinforcement shows only when asked for; then the concrete round it is seen through.
       if (item.role === 'rebar' && (!this.view.rebar || this.exporting)) continue;
       // With one piece picked out, only that one is lit; alone, it shows its own colour.
       const lit = !this.exporting && this.store.isSelected(item.id) && (!piece || (!piece.alone && piece.index === index));
-      // Walls of the other levels stand back, so the active level reads clearly.
-      // An imported building is shown whole, as its file has it.
-      const faded = !this.exporting && !this.filed && item.kind === 'wall' && item.levelId !== activeLevelId;
       const material = lit
         ? this.selectedMaterial
         : status === 'demolished'
           ? this.voidMaterial
-          : faded || status === 'existing'
+          : status === 'existing'
           ? this.fadedMaterial
           : item.role !== 'rebar' && reinforced.has(item.id)
             ? this.fadedMaterial
@@ -515,6 +591,7 @@ export class View3D {
       mesh.userData.colour = (material as THREE.MeshStandardMaterial).color?.getHex?.();
       this.group.add(mesh);
     }
+    this.band = floor && (past || this.reference) ? [floor.low - 0.4, floor.high - (this.reference ? 0.5 : 0.02)] : null;
     if (!this.exporting && this.style !== 'shaded' && this.style !== 'realistic') this.applyStyle();
     this.built += 1;
     if (!this.exporting) this.layModelText();
@@ -612,14 +689,14 @@ export class View3D {
   }
 
   snapshot(name: ViewName, wPx: number, hPx: number): string {
-    const saved = { name: this.viewName, style: this.style, camera: this.cameraState(), size: this.renderer.getSize(new THREE.Vector2()), background: this.scene.background, box: this.box };
+    const saved = { name: this.viewName, style: this.style, camera: this.cameraState(), size: this.renderer.getSize(new THREE.Vector2()), background: this.scene.background, box: this.box, floor: this.floor };
     const grid = this.scene.children.find((o) => o instanceof THREE.GridHelper);
     try {
       this.aspect = wPx / hPx;
       this.renderer.setSize(wPx, hPx, false);
       this.camera.aspect = this.aspect;
       this.camera.updateProjectionMatrix();
-      this.box = null;
+      this.box = this.floor = null;
       this.scene.background = new THREE.Color(0xffffff);
       if (grid) grid.visible = false;
       this.style = name === '3d' ? 'edges' : 'hidden';
@@ -645,6 +722,8 @@ export class View3D {
       if (grid) grid.visible = true;
       this.scene.background = saved.background;
       this.box = saved.box;
+      this.floor = saved.floor;
+      this.dirty = true;
       this.style = saved.style;
       this.renderer.setSize(saved.size.x, saved.size.y, false);
       this.camera.aspect = saved.size.x / Math.max(saved.size.y, 1);
@@ -729,7 +808,7 @@ export class View3D {
   modelBounds(): THREE.Box3 | null {
     if (this.dirty) this.rebuild();
     const box = new THREE.Box3().setFromObject(this.group);
-    if (this.reference) box.expandByObject(this.reference);
+    box.union(this.referenceBox());
     return box.isEmpty() ? null : box;
   }
 
@@ -817,10 +896,12 @@ export class View3D {
       (plate.material as THREE.Material).dispose();
     }
     const project = this.store.project;
+    const shown = this.floor === null ? null : this.floors().find((f) => f.key === this.floor);
     for (const t of project.texts.filter((x) => x.model)) {
       const level = project.levels.find((l) => l.id === t.levelId);
       const lines = t.text.split('\n');
       if (!level || !t.text.trim()) continue;
+      if (shown && !shown.ids.has(t.levelId)) continue;
       // Lettered on a canvas at 200 dots to a metre of letter height, then laid flat at its real size.
       const px = 64;
       const canvas = document.createElement('canvas');
@@ -919,6 +1000,9 @@ export class View3D {
         new THREE.Plane(new THREE.Vector3(0, 0, 1), -min.z), new THREE.Plane(new THREE.Vector3(0, 0, -1), max.z),
       );
     }
+    if (this.band && !this.exporting) {
+      for (const [normal, at] of [[1, this.band[0]], [-1, this.band[1]]]) if (Number.isFinite(at)) box.push(new THREE.Plane(new THREE.Vector3(0, normal, 0), -normal * at));
+    }
     if (!s || this.exporting) {
       this.renderer.clippingPlanes = box;
       this.fillCut(null);
@@ -953,7 +1037,8 @@ export class View3D {
     ray.setFromCamera(point, this.active);
     // Edge lines carry no ids: the first face under the pointer is what was clicked.
     const hits = ray.intersectObjects(this.group.children, true);
-    const data = hits.find((h) => (h.object as THREE.Mesh).isMesh)?.object.userData ?? {};
+    const planes = this.renderer.clippingPlanes;
+    const data = hits.find((h) => (h.object as THREE.Mesh).isMesh && planes.every((p) => p.distanceToPoint(h.point) > -1e-6))?.object.userData ?? {};
     const sel = (data.sel as Selection) ?? null;
     // A second click on what is selected picks out the piece under the pointer.
     if (sel && data.piece !== undefined && !e.shiftKey && this.store.isSelected(sel.id)) return this.onPiece?.(data.piece as number);
@@ -977,9 +1062,9 @@ export class View3D {
    * Show a glTF binary as the reference model. Returns its visible edges in
    * plan, four numbers a segment (x1, y1, x2, y2), for the plan view's underlay.
    */
-  async setReference(glb: ArrayBuffer): Promise<Float32Array> {
+  async setReference(glb: ArrayBuffer, levels: { name: string; elevation: number }[] = []): Promise<Float32Array> {
     const gltf = await new GLTFLoader().parseAsync(glb, '');
-    return this.setReferenceObject(gltf.scene);
+    return this.setReferenceObject(gltf.scene, levels);
   }
 
   /**
@@ -1015,8 +1100,9 @@ export class View3D {
   }
 
   /** Show an object as the reference model. Returns its visible edges in plan, as setReference does. */
-  setReferenceObject(root: THREE.Object3D): Float32Array {
+  setReferenceObject(root: THREE.Object3D, levels: { name: string; elevation: number }[] = []): Float32Array {
     this.clearReference();
+    this.linkedLevels = levels;
     const ghost = new THREE.MeshStandardMaterial({
       color: 0x3f7fd6,
       roughness: 0.9,
@@ -1042,6 +1128,7 @@ export class View3D {
       }
     });
     this.reference = root;
+    this.dirty = true;
     this.scene.add(root);
     this.fit();
     return new Float32Array(segments);
@@ -1056,13 +1143,15 @@ export class View3D {
     this.scene.remove(this.reference);
     this.reference.traverse((obj) => (obj as THREE.Mesh).geometry?.dispose());
     this.reference = null;
+    this.linkedLevels = [];
+    this.dirty = true;
   }
 
   /** Frame everything drawn. */
   fit(): void {
     if (this.dirty) this.rebuild();
     const box = new THREE.Box3().setFromObject(this.group);
-    if (this.reference) box.expandByObject(this.reference);
+    box.union(this.referenceBox());
     if (box.isEmpty()) return;
     const sphere = box.getBoundingSphere(new THREE.Sphere());
     this.cut();

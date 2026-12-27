@@ -740,6 +740,22 @@ pub fn scene(project: &Project) -> Scene {
             }
         }
 
+        // Where an opening is not a rectangle, the wall goes on between its outline and the rectangle round it.
+        let start = b.mark();
+        for o in p.openings.iter().filter(|o| o.wall_id == wall.id) {
+            let (x0, x1, top) = ((o.offset - o.width / 2.0).max(0.0), (o.offset + o.width / 2.0).min(length), (o.sill + o.height).min(wall.height));
+            if let Some(outline) = crate::openings::outline(p.opening_type(&o.kind, o.type_id.as_deref()), &o.kind, x1 - x0, top - o.sill) {
+                for piece in crate::openings::spandrels(&outline, top - o.sill) {
+                    b.form(&frame, &Form::Side(piece, -half, half).moved(x0, o.sill, 0.0));
+                }
+            }
+        }
+        b.item(start, Kind::Wall, &wall.id, &wall.level_id, "wall", true);
+
+        // A window that turns the corner carries on in the wall it meets there.
+        for (o, x0, x1, sill, top) in p.corner_returns(wall) {
+            b.opening(&frame, x0, x1, sill, top, half, o, &wall.level_id);
+        }
         // What fills each opening: a door leaf or a pane of glass.
         for (o, x0, x1, top) in fills {
             b.opening(&frame, x0, x1, o.sill, top, half, o, &wall.level_id);
@@ -1028,7 +1044,7 @@ pub fn scene(project: &Project) -> Scene {
         // A railing that climbs: its end higher than its start.
         let slope = p.data.get(&railing.id).and_then(|d| d.get("rise")).and_then(|v| v.as_f64()).unwrap_or(0.0) / length;
         let angle = (z.y - a.y).atan2(z.x - a.x);
-        let pieces: Vec<Solid> = crate::solids::railing(railing.kind.as_deref().unwrap_or("guardrail-rect"), railing.height, length, slope != 0.0)
+        let pieces: Vec<Solid> = crate::solids::railing(railing.kind.as_deref().unwrap_or("guardrail-rect"), railing.baluster.as_deref(), railing.height, length, slope != 0.0)
             .into_iter()
             .map(|(form, look)| Solid { origin: a, angle, slope, base: 0.0, form, look })
             .collect();

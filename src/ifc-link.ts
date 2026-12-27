@@ -10,10 +10,11 @@ import * as THREE from 'three';
 import type { FiledData } from './pack';
 
 /** The shapes of an IFC file as one object, in the editor's axes (metres, +Y up), and how many elements had any. */
-export async function readIfc(bytes: Uint8Array): Promise<{ root: THREE.Group; elements: number }> {
+export async function readIfc(bytes: Uint8Array): Promise<{ root: THREE.Group; elements: number; levels: { name: string; elevation: number }[] }> {
   const reader = await import('../core/pkg-ifc/bim_ifc.js');
   await reader.default();
-  const out = reader.readIfc(new TextDecoder().decode(bytes));
+  const text = new TextDecoder().decode(bytes);
+  const out = reader.readIfc(text);
   const corners = out.subarray(1);
   // The file's axes have z up; the editor's have y up and the plan's y running away from the eye.
   const positions = new Float32Array(corners.length);
@@ -27,7 +28,22 @@ export async function readIfc(bytes: Uint8Array): Promise<{ root: THREE.Group; e
   geometry.computeVertexNormals();
   const root = new THREE.Group();
   if (positions.length) root.add(new THREE.Mesh(geometry));
-  return { root, elements: out[0] ?? 0 };
+  return { root, elements: out[0] ?? 0, levels: storeysOf(text) };
+}
+
+/** The storeys an IFC file names, with their heights in metres. */
+export function storeysOf(text: string): { name: string; elevation: number }[] {
+  // Metres, or thousandths of one, or feet or inches by the size of the unit the file gives.
+  const si = /IFCSIUNIT\s*\(\s*\*\s*,\s*\.LENGTHUNIT\.\s*,\s*(\$|\.\w+\.)/i.exec(text)?.[1];
+  const imperial = /IFCCONVERSIONBASEDUNIT\s*\([^;]*\.LENGTHUNIT\.\s*,\s*'(\w+)'/i.exec(text)?.[1]?.toUpperCase();
+  const unit = imperial === 'FOOT' ? 0.3048 : imperial === 'INCH' ? 0.0254 : si === '.MILLI.' ? 0.001 : si === '.CENTI.' ? 0.01 : 1;
+  const out: { name: string; elevation: number }[] = [];
+  for (const [, body] of text.matchAll(/=\s*IFCBUILDINGSTOREY\s*\(((?:'(?:[^']|'')*'|[^';])*)\)\s*;/gi)) {
+    const values = body.match(/'(?:[^']|'')*'|[^,']+/g) ?? [];
+    const elevation = Number(values[values.length - 1]);
+    if (Number.isFinite(elevation)) out.push({ name: (values[2] ?? '').trim().replace(/^'|'$/g, '').replace(/''/g, "'") || `Storey ${out.length + 1}`, elevation: elevation * unit });
+  }
+  return out;
 }
 
 /** What an IFC file became when it was imported: the project, how many of each element, and what was left out by IFC type. */

@@ -11,6 +11,8 @@ interface Host {
   load(raw: unknown): void;
   /** Call back whenever the project changes here. */
   subscribe(fn: () => void): void;
+  /** An AI client has just called a tool. */
+  agent(tool: string, looks: boolean): void;
 }
 
 const PORT_KEY = 'openbim-editor.live-port';
@@ -63,6 +65,7 @@ export function startLive(host: Host, button: HTMLElement): LiveLink {
     busy = true;
     try {
       const state = await (await fetch(`${base}/live`)).json();
+      if (state.agent && state.agent.ago < 1500) host.agent(state.agent.tool, state.agent.looks);
       if (known < 0) {
         // First word from the server: if it already holds work, show it; otherwise give it what is on screen.
         if (state.version > 0) await take(state.version);

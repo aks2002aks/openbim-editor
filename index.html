@@ -543,6 +543,7 @@
               <select id="view3d-view" aria-label="3D view direction" title="View direction">
                 <option value="3d">3D</option><option value="top">Top</option><option value="south">South elevation</option><option value="north">North elevation</option><option value="east">East elevation</option><option value="west">West elevation</option>
               </select>
+              <select id="view3d-floor" aria-label="Floor shown in 3D" title="Show the whole building or one floor"><option value="">Whole building</option></select>
               <select id="view3d-style" aria-label="Visual style" title="Visual style">
                 <option value="shaded">Shaded</option><option value="realistic">Realistic</option><option value="edges" selected>Shaded with edges</option><option value="hidden">Hidden line</option><option value="wireframe">Wireframe</option>
               </select>
@@ -596,8 +597,11 @@
       </div>
     </main>
 
+    <div id="notice" role="status" aria-live="polite" hidden></div>
     <footer class="statusbar">
       <span id="status"></span>
+      <span class="cell" id="agent-at-work" role="status" hidden><i class="spin" aria-hidden="true"></i><span></span></span>
+      <span class="cell" id="save-state" role="status" hidden></span>
       <span class="cell" id="counts"></span>
       <button type="button" class="cell" id="live-link" aria-pressed="false" title="AI link: show changes an AI client makes through the MCP server as they happen, and hand it what you draw. Stays on this machine.">AI link: off</button>
       <label class="cell">Units <select id="units" aria-label="Units lengths are typed and shown in"></select></label>

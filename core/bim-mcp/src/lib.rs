@@ -29,6 +29,8 @@ pub struct Server {
     source: &'static str,
     /// Whether it works on a project of the organisation's server, where there are no files to open or save.
     hosted: bool,
+    /// The tool an AI client last called, and when.
+    called: Option<(String, std::time::Instant)>,
 }
 
 /// The tools that work on files, which a hosted project does not have.
@@ -51,7 +53,7 @@ impl Server {
         // Ids made here must differ from those of every earlier session that worked on the same file.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
         let session = format!("m{:x}", (now ^ u128::from(std::process::id())) & 0xFFFF_FFFF_FFFF);
-        Server { editor: Editor::new(&session), root, file: None, version: 0, source: "ai", hosted: false }
+        Server { editor: Editor::new(&session), root, file: None, version: 0, source: "ai", hosted: false, called: None }
     }
 
     /// The same tools on a project that is kept elsewhere: no tool touches a file.
@@ -74,7 +76,8 @@ impl Server {
 
     /// Where the project stands, for an editor following along.
     pub fn live_state(&self) -> Value {
-        json!({ "version": self.version, "source": self.source, "name": self.editor.project.name })
+        let agent = self.called.as_ref().map(|(tool, at)| json!({ "tool": tool, "looks": READ_ONLY.contains(&tool.as_str()), "ago": at.elapsed().as_millis() as u64 }));
+        json!({ "version": self.version, "source": self.source, "name": self.editor.project.name, "agent": agent })
     }
 
     pub fn project_json(&self) -> String {
@@ -115,6 +118,7 @@ impl Server {
                 let name = params.get("name").and_then(Value::as_str).unwrap_or("");
                 let empty = Map::new();
                 let args = params.get("arguments").and_then(Value::as_object).unwrap_or(&empty);
+                self.called = Some((name.to_string(), std::time::Instant::now()));
                 Ok(match self.call(name, args) {
                     Ok(text) => {
                         if !READ_ONLY.contains(&name) {
@@ -538,8 +542,10 @@ mod tests {
     fn an_editor_can_follow_along_and_hand_its_project_back() {
         let mut server = Server::new(folder("live"));
         assert_eq!(server.live_state()["version"], 0);
+        assert!(server.live_state()["agent"].is_null(), "no AI client has called yet");
         call(&mut server, "add_walls", json!({ "points": [[0, 0], [4, 0]] }));
         assert_eq!(server.live_state()["version"], 1);
+        assert!(server.live_state()["agent"]["ago"].as_u64().is_some_and(|ms| ms < 5000), "an AI client was just at work");
         assert_eq!(server.live_state()["source"], "ai");
         // Looking changes nothing.
         call(&mut server, "describe_project", json!({}));

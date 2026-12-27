@@ -118,6 +118,11 @@ impl Room {
         self.tell(&json!({ "t": "shapes" }).to_string(), None);
     }
 
+    /// An AI client is at work on the project: which tool it has just taken up, and for whom.
+    pub fn say_agent(&mut self, by: &str, tool: &str, looks: bool) {
+        self.tell(&json!({ "t": "agent", "by": by, "tool": tool, "looks": looks }).to_string(), None);
+    }
+
     pub fn leave(&mut self, conn: &str, at: u64) {
         let Some(gone) = self.conns.remove(conn) else { return };
         self.used = at;

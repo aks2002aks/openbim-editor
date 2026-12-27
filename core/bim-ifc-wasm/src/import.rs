@@ -681,14 +681,21 @@ pub fn build(elements: &[Element], storeys: &[(String, f64)], project_name: &str
     // Levels are where the walls stand; with no walls, where the floors' tops are.
     let mut heights: Vec<f64> = if walls.is_empty() { slabs.iter().map(|s| s.1).collect() } else { walls.iter().filter(|w| w.glazed.is_none()).map(|w| w.base).collect() };
     heights.sort_by(f64::total_cmp);
+    let storey_at = |h: f64| storeys.iter().filter(|s| (s.1 - h).abs() < 0.3).min_by(|a, b| (a.1 - h).abs().total_cmp(&(b.1 - h).abs()));
     let mut levels: Vec<f64> = vec![];
     for h in heights {
-        if levels.last().is_none_or(|last| h - last > 0.5) {
-            levels.push(round(h));
+        match levels.last_mut() {
+            Some(last) if h - *last <= 0.5 => {
+                // A wall that starts a little under a storey, such as one between a basement's ceiling and the floor above, does not
+                // stand in for that storey.
+                if storey_at(*last).is_none() && storey_at(h).is_some() {
+                    *last = round(h);
+                }
+            }
+            _ => levels.push(round(h)),
         }
     }
     // Where a wall starts at a height the file has no storey for, such as a beam over glazing, it belongs to the storey under it.
-    let storey_at = |h: f64| storeys.iter().filter(|s| (s.1 - h).abs() < 0.3).min_by(|a, b| (a.1 - h).abs().total_cmp(&(b.1 - h).abs()));
     if let Some(first) = levels.iter().position(|h| storey_at(*h).is_some()) {
         levels = levels.iter().enumerate().filter(|(i, h)| *i <= first || storey_at(**h).is_some()).map(|(_, h)| *h).collect();
     }
@@ -697,11 +704,15 @@ pub fn build(elements: &[Element], storeys: &[(String, f64)], project_name: &str
     }
     let level_of = |z: f64| (0..levels.len()).min_by(|a, b| (levels[*a] - z).abs().total_cmp(&(levels[*b] - z).abs())).unwrap_or(0);
     // A wall stands on the level it starts at; one that starts part-way up belongs to the level under it.
-    let wall_level = |z: f64| Some(level_of(z)).filter(|i| (levels[*i] - z).abs() < 0.5).or_else(|| (0..levels.len()).rev().find(|i| levels[*i] <= z)).unwrap_or(0);
+    let wall_level = |w: &WallFit| {
+        let at = Some(level_of(w.base)).filter(|i| (levels[*i] - w.base).abs() < 0.5).or_else(|| (0..levels.len()).rev().find(|i| levels[*i] <= w.base)).unwrap_or(0);
+        // One that ends where that level's floor is, such as a beam under it, belongs to the storey below.
+        if at > 0 && w.base < levels[at] - 0.05 && w.base + w.height < levels[at] + 0.05 { at - 1 } else { at }
+    };
     let level_name = |i: usize| storey_at(levels[i]).map(|s| s.0.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("Level {}", i + 1));
     let level_id = |i: usize| format!("ifc-level-{}", i + 1);
     let level_height = |i: usize| {
-        let tallest = walls.iter().filter(|w| wall_level(w.base) == i).map(|w| w.height).fold(0.0, f64::max);
+        let tallest = walls.iter().filter(|w| wall_level(w) == i).map(|w| w.height).fold(0.0, f64::max);
         round(if i + 1 < levels.len() { levels[i + 1] - levels[i] } else if tallest > 0.0 { tallest } else { 3.0 })
     };
 
@@ -745,7 +756,7 @@ pub fn build(elements: &[Element], storeys: &[(String, f64)], project_name: &str
         .map(|(i, w)| {
             name(&format!("ifc-wall-{}", i + 1), wall_source[i]);
             let type_id = if w.glazed.is_some() { None } else { Some(type_of(wall_source[i], w.thickness)) };
-            let level = wall_level(w.base);
+            let level = wall_level(w);
             let mut v = serde_json::json!({
                 "id": format!("ifc-wall-{}", i + 1), "levelId": level_id(level),
                 "ax": round(w.a.0), "ay": round(w.a.1), "bx": round(w.b.0), "by": round(w.b.1),

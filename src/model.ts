@@ -167,6 +167,8 @@ export interface Stair {
   kind?: string;
   /** The type of its railings; a glass panel unless given. */
   railingType?: string;
+  /** The balusters of its railings; square bars unless given. */
+  baluster?: string;
   /** Handrails on its flights. */
   railings?: 'left' | 'right' | 'both';
   materialId?: string;
@@ -239,6 +241,8 @@ export interface Railing {
   height: number;
   /** Its type; a rectangular guardrail unless given. */
   kind?: string;
+  /** Its balusters; square bars unless given. */
+  baluster?: string;
   materialId?: string;
 }
 

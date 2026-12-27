@@ -47,7 +47,7 @@ import { importIfc, readIfc, readParts } from './ifc-link';
 import { openGraph, readGraph, runGraph } from './graph';
 import { openFilters } from './filters';
 import { readCloud } from './points-link';
-import { fillLegend, PLAN_TYPES, ViewSettings } from './visibility';
+import { fillLegend, PLAN_TYPES, TRADES, tradesOf, type Trade, ViewSettings } from './visibility';
 import { readDxf } from './dxf';
 import { readPdfPage } from './pdf-link';
 import { fetchCentral, merge, readLink, sendCentral, watchCentral, writeLink } from './share';
@@ -173,6 +173,30 @@ function status(message: string, isError = false): void {
   const el = $('status');
   el.textContent = message;
   el.classList.toggle('error', isError);
+}
+
+/** A message over the drawing for something just asked for: at work until the next one, gone soon after it is done. */
+let noticeTimer = 0;
+function notice(message: string, state: 'busy' | 'done' | 'error'): void {
+  const el = $('notice');
+  el.hidden = false;
+  el.dataset.state = state;
+  el.textContent = message;
+  window.clearTimeout(noticeTimer);
+  if (state !== 'busy') noticeTimer = window.setTimeout(() => (el.hidden = true), state === 'done' ? 3000 : 9000);
+}
+
+/** What an AI client is doing, in the footer. It thinks between its tools, so the sign stays a while after each. */
+let agentTimer = 0;
+function agentAtWork(tool: string, looks: boolean, by = ''): void {
+  const el = $('agent-at-work');
+  const [verb, ...rest] = tool.split('_');
+  const doing = { set: 'setting', split: 'splitting', cut: 'cutting', undo: 'undoing', redo: 'redoing' }[verb] ?? `${verb.replace(/e$/, '')}ing`;
+  el.hidden = false;
+  el.lastElementChild!.textContent = `Agent is working: ${looks ? 'looking at the project' : [doing, ...rest].join(' ')}`;
+  el.title = by ? `An AI client is working on this project for ${by.replace(/ \(AI\)$/, '')}` : 'An AI client is working on this project';
+  window.clearTimeout(agentTimer);
+  agentTimer = window.setTimeout(() => (el.hidden = true), 20_000);
 }
 
 // ---- ribbon -------------------------------------------------------------
@@ -1629,8 +1653,10 @@ $('open-templates').addEventListener('click', () => openViewTemplates(view, stat
 $('open-filters').addEventListener('click', () => openFilters(view, () => store.project, status));
 // The rules' colours follow the model: worked out again when it changes.
 view.applyFilters(store.project);
+view.applyTrades(store.project);
 store.subscribe(() => {
-  if (view.applyFilters(store.project)) view.changed();
+  const [rules, trades] = [view.applyFilters(store.project), view.applyTrades(store.project)];
+  if (rules || trades) view.changed();
 });
 $('open-view-props').addEventListener('click', () => openViewProperties(store, view));
 
@@ -2114,6 +2140,11 @@ const undo = (): void => {
 };
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', () => store.redo());
+// The browser's own menu has nothing for a drawing. It stays where text is typed or selected, to copy and paste.
+document.addEventListener('contextmenu', (e) => {
+  const typing = (e.target as Element | null)?.closest?.('input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]), textarea, [contenteditable=true]');
+  if (!typing && !getSelection()?.toString()) e.preventDefault();
+});
 $('fit').addEventListener('click', () => view3d.fit());
 $('add-level').addEventListener('click', () => store.addLevel());
 plan.onCursor = (x, y) => {
@@ -2172,17 +2203,24 @@ function scanFromFile(scan: unknown): Float32Array | null {
 
 /** Save: on the server when there is one, or else to a file. */
 $('save').addEventListener('click', () => {
-  if (!server()?.me) return void saveFile();
   void (async () => {
+    // Long enough to be seen, however quick the server is.
+    const seen = new Promise((r) => setTimeout(r, 500));
+    notice('Saving…', 'busy');
     try {
-      if (together.project) {
-        status('Saving…');
+      let said: string;
+      if (!server()?.me) {
+        await saveFile();
+        said = 'Saved as a file in your downloads.';
+      } else if (together.project) {
         await together.flush();
-        return status(`"${store.project.name}" is saved on the server.`);
-      }
-      const made = await toServer(store.project);
-      status(`"${made}" is saved on the server. From now on it is saved as you change it.`);
+        said = `"${store.project.name}" is saved on the server.`;
+      } else said = `"${await toServer(store.project)}" is saved on the server. From now on it is saved as you change it.`;
+      status(said);
+      await seen;
+      notice(said, 'done');
     } catch (err) {
+      notice(`Not saved. ${(err as Error).message}`, 'error');
       status((err as Error).message, true);
     }
   })();
@@ -2275,6 +2313,7 @@ function openRvt(bytes: Uint8Array, fileName: string): Promise<string> {
           const glb = msg.glb as Uint8Array;
           const segments = await view3d.setReference(
             glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength) as ArrayBuffer,
+            msg.levels,
           );
           if (!segments.length) {
             view3d.clearReference();
@@ -2283,6 +2322,7 @@ function openRvt(bytes: Uint8Array, fileName: string): Promise<string> {
           }
           plan.setUnderlay(segments);
           $<HTMLButtonElement>('clear-rvt').disabled = false;
+          renderFloorList();
           const release = msg.release ? ` (Revit ${msg.release})` : '';
           resolve(
             `${fileName}${release} is shown as a reference: ${msg.entities} elements read. ` +
@@ -2350,7 +2390,8 @@ function importRvtFile(bytes: Uint8Array, fileName: string): Promise<string> {
           showFiled(null);
           store.load(read);
           plan.fit();
-          view3d.fit();
+          view3d.setFloor(null);
+          renderFloorList();
           const count = (n: number, one: string, many = `${one}s`) => (n ? `${n} ${n === 1 ? one : many}` : '');
           const direct = [count(mapped.walls, 'wall'), count(mapped.curtainWalls, 'curtain wall'), count(mapped.doors, 'door'), count(mapped.windows, 'window'), count(mapped.wallOpenings, 'wall opening'), count(mapped.floors, 'floor'), count(mapped.rooms, 'room'), count(mapped.components, 'component'), count(mapped.wallTypes, 'wall type'), count(mapped.materials, 'material')].filter(Boolean).join(', ');
           const fitted = [count(read.slabs.length - mapped.floors, 'floor or roof', 'floors and roofs'), count(read.columns.length, 'column'), count(read.stairs.length, 'stair'), count(read.members.length, 'beam')].filter(Boolean).join(', ');
@@ -2434,7 +2475,17 @@ together.onShapes = async (id) => {
   showFiled(data, false);
   borrowedShapes = true;
 };
-together.onOpened = () => view3d.fit();
+together.onAgent = agentAtWork;
+together.onSaving = () => {
+  const el = $('save-state');
+  el.hidden = together.saving === null;
+  el.dataset.state = together.saving ?? '';
+  el.textContent = together.saving === 'saving' ? 'Saving…' : together.saving === 'away' ? 'Not saved yet: no connection' : 'All changes saved';
+};
+together.onOpened = () => {
+  view3d.setFloor(null);
+  renderFloorList();
+};
 store.onKept = () => {
   if (!borrowedShapes) return;
   borrowedShapes = false;
@@ -2465,10 +2516,11 @@ async function importIfcFile(bytes: Uint8Array, fileName: string): Promise<strin
 
 /** Read an IFC file and show it as the reference model. Resolves with a line about it. */
 async function openIfc(bytes: Uint8Array, fileName: string): Promise<string> {
-  const { root, elements } = await readIfc(bytes);
+  const { root, elements, levels } = await readIfc(bytes);
   if (!root.children.length) throw new Error('It opened, but it holds no geometry to show.');
-  plan.setUnderlay(view3d.setReferenceObject(root));
+  plan.setUnderlay(view3d.setReferenceObject(root, levels));
   $<HTMLButtonElement>('clear-rvt').disabled = false;
+  renderFloorList();
   return `${fileName} is shown as a reference: ${elements} elements with geometry. It is not editable and is not saved with the project.`;
 }
 
@@ -2696,6 +2748,53 @@ function branch(text: string, sub = false): HTMLElement {
   return el;
 }
 
+/** A box for each trade the project has anything of, to show it or leave it out of the plan and 3D. */
+function tradeRows(query: string, rows: HTMLElement[]): void {
+  const all = tradesOf(store.project);
+  const size = (id: Trade) => all[id].runs.length + all[id].items.length;
+  if (!TRADES.some(([id]) => size(id))) return;
+  const row = (id: string, name: string, title: string, on: boolean, detail: string, set: (on: boolean) => string) => {
+    const label = document.createElement('label');
+    label.className = 'trade';
+    label.title = title;
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.id = `trade-${id}`;
+    box.checked = on;
+    box.disabled = !detail;
+    box.addEventListener('change', () => {
+      const said = set(box.checked);
+      view.applyTrades(store.project);
+      // What is left out cannot stay selected.
+      if (store.selection && view.isHidden(store.selection.id)) store.select(null);
+      view.changed();
+      renderBrowser();
+      document.getElementById(box.id)?.focus();
+      status(said);
+    });
+    const small = document.createElement('small');
+    small.textContent = detail || 'none';
+    label.append(box, name, small);
+    return label;
+  };
+  const found = TRADES.filter(([, name]) => !query || `${name} services`.toLowerCase().includes(query)).map(([id, name, parts]) =>
+    row(id, name, `${name}: ${parts}. Here: ${all[id].runs.length} lines, ${all[id].items.length} fixtures and equipment.`, !view.tradesHidden.has(id), size(id) ? String(size(id)) : '', (on) => {
+      if (on) view.tradesHidden.delete(id);
+      else view.tradesHidden.add(id);
+      return `${name} ${on ? 'is shown' : `${view.linesOnly ? 'lines are' : 'is'} hidden in the plan and in 3D. It is still in the project and in what you export`}.`;
+    }),
+  );
+  if (!found.length) return;
+  rows.push(branch('Show services', true), ...found);
+  if (!query && view.tradesHidden.size)
+    rows.push(
+      row('lines', 'Keep fixtures and equipment', 'Leave out only the lines: lights, sockets, toilets, tanks and air conditioners stay', view.linesOnly, ' ', (on) => {
+        view.linesOnly = on;
+        return on ? 'Only the lines are hidden: fixtures and equipment stay.' : 'Fixtures and equipment are hidden with their lines.';
+      }),
+    );
+}
+
 function renderBrowser(): void {
   const { project, selection } = store;
   const query = $<HTMLInputElement>('browser-search').value.trim().toLowerCase();
@@ -2718,6 +2817,7 @@ function renderBrowser(): void {
       () => openView(planView(l.id)),
     ]),
   );
+  tradeRows(query, rows);
   // Plan views kept under a name: a click shows one, a Shift-click removes it.
   if (project.planViews?.length) {
     group(
@@ -3254,6 +3354,7 @@ function stairProps(stair: Stair): HTMLElement[] {
       }),
     ),
     ...(stair.railings ? [selectField('Railing type', library.railingKinds, stair.railingType ?? 'glass', (v) => edit((t) => (t.railingType = v)))] : []),
+    ...(stair.railings && stair.railingType === 'guardrail-rect' ? [selectField('Balusters', library.balusters, stair.baluster ?? 'square', (v) => edit((t) => (t.baluster = v)))] : []),
     note(
       stair.shape === 'l' || stair.shape === 'u'
         ? `${count} risers of ${lengthWithUnit(riser)}. The line drawn is the first flight; the landing and the second flight follow from its top. It climbs this level's wall height.`
@@ -3469,6 +3570,7 @@ function railingProps(r: Railing): HTMLElement[] {
   const edit = editor('railing', r.id);
   return [
     selectField('Type', library.railingKinds, r.kind ?? 'guardrail-rect', (v) => edit((x) => (x.kind = v))),
+    ...((r.kind ?? 'guardrail-rect') === 'guardrail-rect' ? [selectField('Balusters', library.balusters, r.baluster ?? 'square', (v) => edit((x) => (x.baluster = v)))] : []),
     mmField('Height', r.height, 300, (v) => edit((x) => (x.height = v))),
     mmField('Rise to its end', store.project.data?.[r.id]?.rise ?? 0, -50000, (v) => {
       try {
@@ -4365,8 +4467,26 @@ function sectionProps(x: Section): HTMLElement[] {
   ];
 }
 
+/** The whole building, or one of its floors, for the 3D window. */
+function renderFloorList(): void {
+  const select = $<HTMLSelectElement>('view3d-floor');
+  const wanted: [string, string][] = [['', 'Whole building'], ...view3d.floors().map((f) => [f.key, f.name] as [string, string])];
+  if (wanted.map((w) => w.join('=')).join('|') !== [...select.options].map((o) => `${o.value}=${o.text}`).join('|')) select.replaceChildren(...wanted.map(([value, text]) => new Option(text, value)));
+  // A floor that is no longer there gives way to the whole building.
+  if (view3d.floor !== null && !wanted.some(([key]) => key === view3d.floor)) view3d.setFloor(null);
+  select.value = view3d.floor ?? '';
+}
+$<HTMLSelectElement>('view3d-floor').addEventListener('change', (e) => {
+  const select = e.target as HTMLSelectElement;
+  view3d.setFloor(select.value || null);
+  // The section box is sized to what is shown.
+  applySectionBox();
+  status(select.value ? `Showing ${select.selectedOptions[0].text} by itself${store.project.walls.length ? ', without its ceilings or the roof over it' : ''}. Choose Whole building to see everything.` : 'Showing the whole building.');
+});
+
 /** The 3D window's list of views: the fixed ones, then a view for each section line. */
 function renderViewList(): void {
+  renderFloorList();
   const select = $<HTMLSelectElement>('view3d-view');
   const fixed: [string, string][] = [
     ['3d', '3D'], ['walk', 'Walkthrough'], ['top', 'Top'], ['south', 'South elevation'], ['north', 'North elevation'], ['east', 'East elevation'], ['west', 'West elevation'],
@@ -4455,6 +4575,7 @@ const aiLink = startLive(
     project: () => store.project,
     load: (raw) => store.load(parseProject(raw)),
     subscribe: (fn) => store.subscribe(fn),
+    agent: (tool, looks) => agentAtWork(tool, looks),
   },
   $('live-link'),
 );

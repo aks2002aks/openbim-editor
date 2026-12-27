@@ -562,6 +562,24 @@ mod tests {
     }
 
     #[test]
+    fn a_beam_just_under_a_floor_does_not_hide_its_storey() {
+        let project = bim_core::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"b","name":"Basement","elevation":-2.7,"height":3},{"id":"g","name":"Ground","elevation":0.3,"height":3.3}],
+            "walls":[{"id":"w","levelId":"b","ax":0,"ay":0,"bx":6,"by":0,"thickness":0.2,"height":3},
+                     {"id":"beam","levelId":"b","ax":0,"ay":4,"bx":6,"by":4,"thickness":0.2,"height":0.3,"baseOffset":2.7},
+                     {"id":"v","levelId":"g","ax":0,"ay":0,"bx":6,"by":0,"thickness":0.2,"height":3.3}]}"#,
+        )
+        .unwrap();
+        let back: serde_json::Value = serde_json::from_str(&import_ifc(&bim_core::ifc::to_ifc(&project, "2026-01-01T00:00:00", 1), "t").unwrap()).unwrap();
+        let levels = back["project"]["levels"].as_array().unwrap();
+        let found: Vec<_> = levels.iter().map(|l| (l["name"].as_str().unwrap(), l["elevation"].as_f64().unwrap())).collect();
+        assert_eq!(found, [("Basement", -2.7), ("Ground", 0.3)]);
+        // The beam stays with the storey it closes.
+        let on: Vec<_> = back["project"]["walls"].as_array().unwrap().iter().map(|w| w["levelId"].as_str().unwrap()).collect();
+        assert_eq!(on, ["ifc-level-1", "ifc-level-1", "ifc-level-2"]);
+    }
+
+    #[test]
     fn rooms_come_with_their_names_and_outlines() {
         let source = bim_core::parse::parse_project(
             r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":0,"height":3}],
