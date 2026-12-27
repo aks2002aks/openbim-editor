@@ -59,6 +59,8 @@ export class Together {
 
   /** Called when an AI client has taken up a tool on this project. */
   onAgent: (tool: string, looks: boolean, by: string, ago?: number) => void = () => {};
+  /** Called when the server is there again after the line was down. */
+  onBack: () => void = () => {};
   /** Called when no AI client is on this project any more, or the project is left. */
   onAgentGone: () => void = () => {};
 
@@ -240,6 +242,7 @@ export class Together {
           this.known = this.project.id;
         } else {
           this.store.catchUp(event.project);
+          this.onBack();
         }
         this.tell();
         this.store.acceptHeld();

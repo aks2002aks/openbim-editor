@@ -2499,6 +2499,28 @@ together.onShapes = async (id) => {
 };
 together.onAgent = agentAtWork;
 together.onAgentGone = agentGone;
+
+/** Say so when the server has a newer editor than the one on screen: new tools and pieces are there only after a reload. */
+const ownScript = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute('src') ?? '';
+async function lookForUpdate(): Promise<void> {
+  const bar = document.getElementById('updated');
+  if (!ownScript || !bar?.hidden) return;
+  try {
+    const page = await (await fetch(location.pathname, { cache: 'no-store' })).text();
+    const now = /<script type="module"[^>]* src="([^"]+)"/.exec(page)?.[1];
+    if (now && now !== ownScript) bar.hidden = false;
+  } catch {
+    // The server is away for a moment. The next look will tell.
+  }
+}
+if (/assets\//.test(ownScript)) {
+  // The server was restarted, most likely with something new; or the page has stood open for long.
+  together.onBack = () => void lookForUpdate();
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void lookForUpdate());
+  window.setInterval(() => void lookForUpdate(), 5 * 60_000);
+}
+$('reload-now').addEventListener('click', () => location.reload());
+$('reload-later').addEventListener('click', () => $('updated').remove());
 plan.onRest = () => together.catchUp();
 together.onSaving = () => {
   const el = $('save-state');
@@ -2940,9 +2962,10 @@ function renderBrowser(): void {
     [branch('Sections', true)],
     project.sections.map((x) => [x.name, '', selection?.id === x.id, () => store.select({ kind: 'section', id: x.id })]),
   );
+  const names = new Map(allFamilies(project).map((f) => [f.id, f.name]));
   group(
     [branch('Components', true)],
-    onLevel(project.components).map((c) => [store.label({ kind: 'component', id: c.id }) ?? 'Component', allFamilies(store.project).find((f) => f.id === c.family)?.name ?? '', selection?.id === c.id, () => store.select({ kind: 'component', id: c.id })]),
+    onLevel(project.components).map((c) => [names.get(c.family) ?? c.family, store.label({ kind: 'component', id: c.id }) ?? '', selection?.id === c.id, () => store.select({ kind: 'component', id: c.id })]),
   );
   group(
     [branch('Railings', true)],
@@ -3666,6 +3689,9 @@ function renderPieces(chosen: { index: number; alone: boolean } | null = null): 
   if (chosen) list.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
 }
 
+/** What a component is called. A page that was open while the library grew does not know the newest pieces. */
+const familyName = (c: Component): string => allFamilies(store.project).find((f) => f.id === c.family)?.name ?? `${c.family} (reload to see its name)`;
+
 function renderProps(): void {
   if (store.others.length) {
     // Several elements: say how many of what, and offer what applies to all of them.
@@ -3738,6 +3764,9 @@ function renderProps(): void {
   $('props-sub').textContent = kind === 'level' ? 'Floor plan' : kind === 'grid' ? 'All levels' : store.activeLevel.name;
   $('props-kind').textContent =
     room?.name ?? section?.name ?? (member ? member.role[0].toUpperCase() + member.role.slice(1) : grid ? `Grid ${grid.label}` : kind[0].toUpperCase() + kind.slice(1));
+  // A piece of furniture or equipment goes by its own name.
+  const placed = store.selected('component');
+  if (placed) $('props-kind').textContent = familyName(placed);
   const tool = store.selection ? null : toolProps();
   if (tool) {
     $('props-icon').replaceChildren(icon(KIND_ICONS[tool.icon]));
@@ -4246,10 +4275,11 @@ function componentProps(c: Component): HTMLElement[] {
     return row;
   };
   return [
-    selectField('Family', allFamilies(store.project).map((f) => [f.id, f.name]), c.family, (v) =>
+    selectField('Family', [...(allFamilies(store.project).some((f) => f.id === c.family) ? [] : [[c.family, familyName(c)] as [string, string]]), ...allFamilies(store.project).map((f) => [f.id, f.name] as [string, string])], c.family, (v) =>
       edit((x) => {
         // A new family brings its own size.
-        const f = allFamilies(store.project).find((y) => y.id === v)!;
+        const f = allFamilies(store.project).find((y) => y.id === v);
+        if (!f) return;
         Object.assign(x, { family: v, width: f.width, depth: f.depth, height: f.height });
       }),
     ),
