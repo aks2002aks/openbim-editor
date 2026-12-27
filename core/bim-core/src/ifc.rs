@@ -148,6 +148,40 @@ impl Writer {
         s
     }
 
+    /// An element in the colour of its own material, where it has one.
+    fn colour_as(&mut self, project: &Project, kind: Kind, id: &str, element: &str) {
+        if let Some(m) = project.element_material(&crate::model::Sel::new(kind, id)) {
+            self.colours.insert(element.to_string(), (m.color, m.transparency / 100.0));
+        }
+    }
+
+    /// The door or window itself, with what is known of it.
+    #[allow(clippy::too_many_arguments)]
+    fn filling(&mut self, project: &Project, o: &crate::model::Opening, number: &str, placement: &str, shape: &str, width: f64, height: f64) -> String {
+        let is_door = o.kind == "door";
+        let name = text(&format!("{} {number}", if is_door { "Door" } else { "Window" }));
+        let id = self.guid();
+        let filling = self.add(format!(
+            "{}('{id}',$,{name},$,$,{placement},{shape},$,{},{},{},.NOTDEFINED.,$)",
+            if is_door { "IFCDOOR" } else { "IFCWINDOW" },
+            num(height),
+            num(width),
+            if is_door { ".DOOR." } else { ".WINDOW." }
+        ));
+        self.comments(project, &o.id, &filling);
+        self.property_set(
+            &filling,
+            if is_door { "Pset_DoorCommon" } else { "Pset_WindowCommon" },
+            &[("Reference", format!("IFCIDENTIFIER('{} x {}')", (width * 1000.0).round(), (height * 1000.0).round())), ("IsExternal", "IFCBOOLEAN(.F.)".into())],
+        );
+        self.quantities(
+            &filling,
+            if is_door { "Qto_DoorBaseQuantities" } else { "Qto_WindowBaseQuantities" },
+            &[("LENGTH", "Height", height), ("LENGTH", "Width", width), ("AREA", "Area", width * height)],
+        );
+        filling
+    }
+
     /// A placement and a shape made of the pieces an imported file had, each a mesh of its own in its colour.
     fn detailed(&mut self, pieces: &[Detail], storey_placement: &str, elevation: f64) -> (String, String) {
         // The element stands at the least corner of its pieces, so that its coordinates stay small.
@@ -321,6 +355,23 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
             details.entry(item.id.clone()).or_default().push(Detail { color: item.color, clear: item.transparency.unwrap_or(0.0), points: scene.positions[item.start * 3..(item.start + item.count) * 3].to_vec(), ..Default::default() });
         }
     }
+    // So are glass walls with a door or a window in them or with solid panels, and curved walls with an opening.
+    let opened: std::collections::HashSet<&str> = project.openings.iter().map(|o| o.wall_id.as_str()).collect();
+    let as_seen: std::collections::HashSet<&str> = project
+        .walls
+        .iter()
+        .filter(|x| x.curtain.is_some_and(|c| c.solid) || opened.contains(x.id.as_str()) && (x.curtain.is_some() || crate::geometry::wall_arc(x).is_some()))
+        .map(|x| x.id.as_str())
+        .collect();
+    let mut seen: std::collections::HashMap<String, Vec<Detail>> = Default::default();
+    for item in scene.items.iter().filter(|i| i.kind == Kind::Wall && as_seen.contains(i.id.as_str())) {
+        let (color, clear) = match item.role {
+            "glass" => (Some(0x9FC9E8), 60.0),
+            "mullion" => (Some(MULLION), 0.0),
+            _ => (item.color, item.transparency.unwrap_or(0.0)),
+        };
+        seen.entry(item.id.clone()).or_default().push(Detail { color, clear, points: scene.positions[item.start * 3..(item.start + item.count) * 3].to_vec(), ..Default::default() });
+    }
     let mut w = Writer {
         lines: Vec::new(),
         seed: seed | 1,
@@ -408,6 +459,25 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 }
                 contained.push(whole);
                 w.comments(project, &wall.id, &contained[contained.len() - 1]);
+                continue;
+            }
+            if let Some(pieces) = seen.get(&wall.id) {
+                // Left open where a door or a window stands in it, and those set in it.
+                let (placement, shape) = w.detailed(pieces, &storey_placement, level.elevation);
+                let id = w.guid();
+                let entity = if wall.curtain.is_some() { "IFCCURTAINWALL" } else { "IFCWALL" };
+                contained.push(w.add(format!("{entity}('{id}',$,{},$,$,{placement},{shape},$,.NOTDEFINED.)", text(&format!("Wall {}", wall_index + 1)))));
+                let wall_ref = contained[contained.len() - 1].clone();
+                w.colour_as(project, Kind::Wall, &wall.id, &wall_ref);
+                w.comments(project, &wall.id, &wall_ref);
+                for (i, o) in project.openings.iter().filter(|o| o.wall_id == wall.id).enumerate() {
+                    if project.opening_type(&o.kind, o.type_id.as_deref()).is_some_and(|t| t.style == "void") {
+                        continue;
+                    }
+                    let Some(pieces) = w.details.get(&o.id).cloned() else { continue };
+                    let (placement, shape) = w.detailed(&pieces, &storey_placement, level.elevation);
+                    contained.push(w.filling(project, o, &format!("{}.{}", wall_index + 1, i + 1), &placement, &shape, o.width, o.height));
+                }
                 continue;
             }
             if let Some(grid) = wall.curtain {
@@ -645,35 +715,15 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                     continue;
                 }
 
-                let is_door = o.kind == "door";
-                let name = text(&format!("{} {}.{}", if is_door { "Door" } else { "Window" }, wall_index + 1, i + 1));
                 let frame = w.axis(x0, 0.0, o.sill, 1.0, 0.0);
                 let fill_placement = w.placement(Some(&wall_placement), &frame);
                 let (fill_placement, fill_shape) = match w.details.get(&o.id).cloned() {
                     Some(pieces) => w.detailed(&pieces, &storey_placement, level.elevation),
-                    None => (fill_placement, w.box_shape(width, if is_door { 0.045 } else { 0.02 }, height)),
+                    None => (fill_placement, w.box_shape(width, if o.kind == "door" { 0.045 } else { 0.02 }, height)),
                 };
-                let id = w.guid();
-                let filling = w.add(format!(
-                    "{}('{id}',$,{name},$,$,{fill_placement},{fill_shape},$,{},{},{},.NOTDEFINED.,$)",
-                    if is_door { "IFCDOOR" } else { "IFCWINDOW" },
-                    num(height),
-                    num(width),
-                    if is_door { ".DOOR." } else { ".WINDOW." }
-                ));
+                let filling = w.filling(project, o, &format!("{}.{}", wall_index + 1, i + 1), &fill_placement, &fill_shape, width, height);
                 let id = w.guid();
                 w.add(format!("IFCRELFILLSELEMENT('{id}',$,$,$,{void},{filling})"));
-                w.comments(project, &o.id, &filling);
-                w.property_set(
-                    &filling,
-                    if is_door { "Pset_DoorCommon" } else { "Pset_WindowCommon" },
-                    &[("Reference", format!("IFCIDENTIFIER('{} x {}')", (width * 1000.0).round(), (height * 1000.0).round())), ("IsExternal", "IFCBOOLEAN(.F.)".into())],
-                );
-                w.quantities(
-                    &filling,
-                    if is_door { "Qto_DoorBaseQuantities" } else { "Qto_WindowBaseQuantities" },
-                    &[("LENGTH", "Height", height), ("LENGTH", "Width", width), ("AREA", "Area", width * height)],
-                );
                 contained.push(filling);
             }
         }
@@ -701,6 +751,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
             let id = w.guid();
             contained.push(w.add(format!("IFCGEOGRAPHICELEMENT('{id}',$,{name},$,$,{placement},{shape},$,.TERRAIN.)")));
             w.comments(project, &topo.id, &contained[contained.len() - 1]);
+            w.colour_as(project, Kind::Topo, &topo.id, &contained[contained.len() - 1]);
         }
 
         let slabs = project.slabs.iter().filter(|s| s.level_id == level.id && s.points.len() >= 3);
@@ -728,6 +779,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 let id = w.guid();
                 contained.push(w.add(format!("IFCROOF('{id}',$,{name},$,$,{roof_placement},{roof_shape},$,{})", if gable { ".GABLE_ROOF." } else { ".HIP_ROOF." })));
                 w.comments(project, &slab.id, &contained[contained.len() - 1]);
+            w.colour_as(project, Kind::Slab, &slab.id, &contained[contained.len() - 1]);
                 continue;
             }
             let outline = if slab.kind == "roof" { crate::geometry::offset_polygon(&slab.points, slab.overhang.unwrap_or(0.0).max(0.0)) } else { slab.points.clone() };
@@ -762,6 +814,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 if is_pad { ".BASESLAB." } else if is_floor { ".FLOOR." } else if is_ceiling { ".CEILING." } else { ".ROOF." }
             )));
             w.comments(project, &slab.id, &contained[contained.len() - 1]);
+            w.colour_as(project, Kind::Slab, &slab.id, &contained[contained.len() - 1]);
         }
 
         for (i, column) in project.columns.iter().filter(|c| c.level_id == level.id).enumerate() {
@@ -777,6 +830,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 text(&format!("Column {}", i + 1))
             )));
             w.comments(project, &column.id, &contained[contained.len() - 1]);
+            w.colour_as(project, Kind::Column, &column.id, &contained[contained.len() - 1]);
         }
 
         for (i, stair) in project.stairs.iter().filter(|t| t.level_id == level.id).enumerate() {
@@ -809,6 +863,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 }
             )));
             w.comments(project, &stair.id, &contained[contained.len() - 1]);
+            w.colour_as(project, Kind::Stair, &stair.id, &contained[contained.len() - 1]);
         }
 
         for (i, railing) in project.railings.iter().filter(|r| r.level_id == level.id).enumerate() {
@@ -838,6 +893,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 text(&format!("Railing {}", i + 1))
             )));
             w.comments(project, &railing.id, &contained[contained.len() - 1]);
+            w.colour_as(project, Kind::Railing, &railing.id, &contained[contained.len() - 1]);
         }
 
         for (i, ramp) in project.ramps.iter().filter(|r| r.level_id == level.id).enumerate() {
@@ -866,6 +922,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                     text(&if n == 0 { format!("Ramp {}", i + 1) } else { format!("Ramp {}, upper flight", i + 1) })
                 )));
                 w.comments(project, &ramp.id, &contained[contained.len() - 1]);
+            w.colour_as(project, Kind::Ramp, &ramp.id, &contained[contained.len() - 1]);
             }
         }
 
@@ -899,11 +956,13 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
             if length < 0.01 {
                 continue;
             }
-            // A box along its run at its height. A sloped pipe is exported level, at its starting height.
+            // A run starts at its height, and is round or square, level or sloping as it is.
             let frame = w.axis(m.ax, -m.ay, m.offset - m.depth / 2.0, (m.bx - m.ax) / length, -(m.by - m.ay) / length);
             let member_placement = w.placement(Some(&storey_placement), &frame);
             // A rolled section is its own profile pushed along the run; anything else is a box on its run.
             let section = project.data.get(&m.id).and_then(|d| d.get("section")).and_then(|v| v.as_str()).filter(|_| matches!(m.role.as_str(), "beam" | "brace"));
+            let flexible = m.role == "duct" && project.data.get(&m.id).and_then(|d| d.get("flex")).and_then(|v| v.as_bool()) == Some(true);
+            let round = m.role == "pipe" || m.role == "conduit" || flexible;
             let solid = match section {
                 Some(kind) => {
                     let (flange, web) = ((m.depth / 12.0).max(0.008), (m.width / 14.0).max(0.006));
@@ -919,6 +978,20 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                     let (along, side) = (w.direction(&[1.0, 0.0, 0.0]), w.direction(&[0.0, 1.0, 0.0]));
                     let stand = w.add(format!("IFCAXIS2PLACEMENT3D({at},{along},{side})"));
                     w.extrude(&profile, length, Some(&stand))
+                }
+                None if round || m.rise.abs() > 1e-6 => {
+                    let profile = if round {
+                        let origin = w.point(&[0.0, 0.0]);
+                        let middle = w.add(format!("IFCAXIS2PLACEMENT2D({origin},$)"));
+                        w.add(format!("IFCCIRCLEPROFILEDEF(.AREA.,$,{middle},{})", num(m.width / 2.0)))
+                    } else {
+                        w.rectangle(0.0, 0.0, m.width, m.depth)
+                    };
+                    let whole = length.hypot(m.rise);
+                    let at = w.point(&[0.0, 0.0, m.depth / 2.0]);
+                    let (along, side) = (w.direction(&[length / whole, 0.0, m.rise / whole]), w.direction(&[0.0, 1.0, 0.0]));
+                    let stand = w.add(format!("IFCAXIS2PLACEMENT3D({at},{along},{side})"));
+                    w.extrude(&profile, whole, Some(&stand))
                 }
                 None => {
                     let profile = w.rectangle(length / 2.0, 0.0, length, m.width);
@@ -987,6 +1060,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 text(&format!("Footing {}", i + 1))
             )));
             w.comments(project, &t.id, &contained[contained.len() - 1]);
+            w.colour_as(project, Kind::Footing, &t.id, &contained[contained.len() - 1]);
         }
 
         // Voids are marks in the model, not things to build: only solid extrusions are written.
@@ -1031,6 +1105,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 text(&format!("Extrusion {}", i + 1))
             )));
             w.comments(project, &e.id, &contained[contained.len() - 1]);
+            w.colour_as(project, Kind::Extrusion, &e.id, &contained[contained.len() - 1]);
         }
 
         // Rooms are spaces: parts of the storey, not things contained in it.
@@ -1116,10 +1191,14 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
     out.join("\n")
 }
 
+/// The frame of a glass wall, as the editor shows it.
+const MULLION: u32 = 0x4D5560;
+
 /// The colour each kind of element is shown in where its material does not say: 0xRRGGBB and transparency 0 to 1.
 fn kind_colour(entity: &str) -> Option<(u32, f64)> {
     Some(match entity {
-        "IFCWALL" | "IFCCURTAINWALL" => (0xD9D4C7, 0.0),
+        "IFCWALL" => (0xD9D4C7, 0.0),
+        "IFCCURTAINWALL" => (MULLION, 0.0),
         "IFCDOOR" => (0x8B5A2B, 0.0),
         "IFCWINDOW" => (0x9FC9E8, 0.6),
         "IFCSLAB" | "IFCRAMP" | "IFCFOOTING" => (0xB8B8B8, 0.0),
@@ -1402,5 +1481,32 @@ mod tests {
         let ifc = to_ifc(&p, "2026-01-01T00:00:00", 1);
         assert!(ifc.contains("IFCCOLOURRGB($,0.878431,0.188235,0.192157)"), "the pipe's red");
         assert_eq!(ifc.matches("=IFCSTYLEDITEM(").count(), 2, "the conduit without a material has the colour of its kind");
+    }
+
+    #[test]
+    fn a_door_in_a_glass_wall_and_every_material_reach_the_file() {
+        let p = crate::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":3,"height":3}],
+            "materials":[{"id":"walnut","name":"Walnut","category":"Wood","color":6049343}],
+            "walls":[{"id":"g","levelId":"l","ax":0,"ay":0,"bx":6,"by":0,"thickness":0.1,"height":3,"curtain":{"u":1.5,"v":1.5,"mullion":0.05}},
+                     {"id":"arc","levelId":"l","ax":0,"ay":5,"bx":6,"by":5,"thickness":0.2,"height":3,"bulge":0.6}],
+            "openings":[{"id":"d","wallId":"g","kind":"door","offset":3,"width":1,"height":2.1,"sill":0},{"id":"a","wallId":"arc","kind":"window","offset":3,"width":1,"height":1,"sill":1}],
+            "extrusions":[{"id":"e","levelId":"l","points":[{"x":2,"y":3},{"x":3,"y":3},{"x":3,"y":4},{"x":2,"y":4}],"start":0,"end":1,"materialId":"walnut"}],
+            "slabs":[{"id":"s","levelId":"l","kind":"floor","thickness":0.2,"materialId":"walnut","points":[{"x":0,"y":0},{"x":4,"y":0},{"x":4,"y":4},{"x":0,"y":4}]}],
+            "members":[{"id":"p","levelId":"l","role":"pipe","ax":0,"ay":0,"bx":4,"by":0,"width":0.1,"depth":0.1,"offset":2.6,"rise":-0.3}]}"#,
+        )
+        .unwrap();
+        let ifc = to_ifc(&p, "2026-01-01T00:00:00", 1);
+        let n = |what: &str| ifc.matches(what).count();
+        assert_eq!((n("=IFCCURTAINWALL("), n("=IFCDOOR("), n("=IFCWINDOW("), n("=IFCWALL(")), (1, 1, 1, 1));
+        assert!(!ifc.contains("IFCRECTANGLEPROFILEDEF(.AREA.,$,$,6."), "the glass is not one sheet across the door");
+        // The floor and the extrusion share the walnut's style.
+        let walnut = ifc.lines().find(|l| l.contains("IFCCOLOURRGB($,0.360784,0.305882,0.247059)"));
+        assert!(walnut.is_some(), "the walnut's colour");
+        // The pipe is round, and as long as it is with its fall.
+        assert_eq!(n("=IFCCIRCLEPROFILEDEF("), 1);
+        assert!(ifc.contains("4.011234"), "a pipe of 4 m that falls 0.3 m");
+        let count = ifc.lines().filter(|l| l.starts_with('#')).count();
+        assert!(ifc.lines().filter(|l| l.starts_with('#')).all(|l| refs(l).iter().all(|r| *r >= 1 && *r <= count)));
     }
 }
