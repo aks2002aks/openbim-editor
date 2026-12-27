@@ -78,6 +78,9 @@ struct Writer {
     /// Styles already written, and the solids that have one.
     styles: std::collections::BTreeMap<(u32, u64), String>,
     painted: std::collections::BTreeSet<usize>,
+    /// The shapes that components share, by what makes them alike, and the placing that leaves one as it is.
+    maps: std::collections::HashMap<String, String>,
+    as_it_is: Option<String>,
 }
 
 impl Writer {
@@ -187,6 +190,15 @@ impl Writer {
         // The element stands at the least corner of its pieces, so that its coordinates stay small.
         let all = || pieces.iter().flat_map(|p| p.points.chunks_exact(3)).map(|p| [f64::from(p[0]), -f64::from(p[2]), f64::from(p[1]) - elevation]);
         let low = all().fold([f64::MAX; 3], |low, p| [0, 1, 2].map(|k| low[k].min(p[k])));
+        let items = self.meshes(pieces, low, elevation);
+        let frame = self.axis(low[0], low[1], low[2], 1.0, 0.0);
+        let placement = self.placement(Some(storey_placement), &frame);
+        let shape = self.shape(&items, "Tessellation");
+        (placement, shape)
+    }
+
+    /// Pieces as triangulated faces, each in its colour, measured from a corner.
+    fn meshes(&mut self, pieces: &[Detail], low: [f64; 3], elevation: f64) -> Vec<String> {
         let mut items = Vec::new();
         for piece in pieces {
             let mut corners: Vec<String> = Vec::new();
@@ -220,10 +232,56 @@ impl Writer {
             }
             items.push(mesh);
         }
-        let frame = self.axis(low[0], low[1], low[2], 1.0, 0.0);
-        let placement = self.placement(Some(storey_placement), &frame);
-        let shape = self.shape(&items, "Tessellation");
-        (placement, shape)
+        items
+    }
+
+    /// A component's shape in its own frame. Those that are alike share one: it is written the first time, and
+    /// every other only says where it stands.
+    fn shared(&mut self, project: &Project, c: &crate::model::Component, pieces: &[Detail], elevation: f64) -> String {
+        let params = project.data.get(&c.id).and_then(|d| d.get("params"));
+        let alike = format!("{:?}", (&c.family, [c.width, c.depth, c.height], [c.mount_height, c.hob_at, c.sink_at], &c.material_id, &c.second_material_id, params));
+        let map = match self.maps.get(&alike) {
+            Some(map) => map.clone(),
+            None => {
+                // Back from where this one stands to its own axes: moved to its middle and turned to face front.
+                let (sin, cos) = c.rotation.to_radians().sin_cos();
+                let own: Vec<Detail> = pieces
+                    .iter()
+                    .map(|piece| Detail {
+                        // The colour is said here, where the faces are: an element that shares them has no say in it.
+                        color: piece.color.or(kind_colour("IFCFURNISHINGELEMENT").map(|k| k.0)),
+                        clear: piece.clear,
+                        points: piece
+                            .points
+                            .chunks_exact(3)
+                            .flat_map(|p| {
+                                let (x, z) = (f64::from(p[0]) - c.x, f64::from(p[2]) - c.y);
+                                [(x * cos + z * sin) as f32, (f64::from(p[1]) - elevation) as f32, (z * cos - x * sin) as f32]
+                            })
+                            .collect(),
+                        ..Default::default()
+                    })
+                    .collect();
+                let items = self.meshes(&own, [0.0; 3], 0.0);
+                let (body, world) = (self.body.clone(), self.world.clone());
+                let rep = self.add(format!("IFCSHAPEREPRESENTATION({body},'Body','Tessellation',({}))", items.join(",")));
+                let map = self.add(format!("IFCREPRESENTATIONMAP({world},{rep})"));
+                self.maps.insert(alike, map.clone());
+                map
+            }
+        };
+        let target = match &self.as_it_is {
+            Some(t) => t.clone(),
+            None => {
+                let origin = self.point(&[0.0, 0.0, 0.0]);
+                let t = self.add(format!("IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,{origin},1.,$)"));
+                self.as_it_is = Some(t.clone());
+                t
+            }
+        };
+        let item = self.add(format!("IFCMAPPEDITEM({map},{target})"));
+        self.painted.insert(self.reference(&item));
+        self.shape(&[item], "MappedRepresentation")
     }
 
     fn reference(&self, entity: &str) -> usize {
@@ -372,6 +430,12 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
         };
         seen.entry(item.id.clone()).or_default().push(Detail { color, clear, points: scene.positions[item.start * 3..(item.start + item.count) * 3].to_vec(), ..Default::default() });
     }
+    // One that an imported file had as one piece is written as that again.
+    for wall in project.walls.iter().filter(|x| x.curtain.is_some()) {
+        if let Some(pieces) = details.get(&wall.id).filter(|p| p.iter().all(|p| p.kind == "curtainwall")) {
+            seen.insert(wall.id.clone(), pieces.clone());
+        }
+    }
     let mut w = Writer {
         lines: Vec::new(),
         seed: seed | 1,
@@ -384,6 +448,8 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
         details,
         styles: Default::default(),
         painted: Default::default(),
+        maps: Default::default(),
+        as_it_is: None,
     };
     // Who wrote the file and with what: Revit and other programs expect every element to say so.
     let organization = w.add("IFCORGANIZATION($,'web-bim-editor',$,$,$)".into());
@@ -446,7 +512,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
             // The wall's frame: x along it from its start, y to its left, z up.
             let frame = w.axis(cax, -cay, wall.base_offset.unwrap_or(0.0), (wall.bx - wall.ax) / length, -(wall.by - wall.ay) / length);
             let wall_placement = w.placement(Some(&storey_placement), &frame);
-            if let Some(pieces) = w.details.get(&wall.id).cloned().filter(|_| wall.curtain.is_some()) {
+            if let Some(pieces) = w.details.get(&wall.id).cloned().filter(|_| wall.curtain.is_some() && !seen.contains_key(&wall.id)) {
                 // Glazing that is still as it was imported: its own panels and mullions.
                 let name = format!("Wall {}", wall_index + 1);
                 let parts = w.detailed_parts(&pieces, &name, &storey_placement, level.elevation);
@@ -930,17 +996,23 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
             let fam = project.family_info(&c.family);
             let turn = c.rotation.to_radians();
             // Its own frame: x across its width, y toward its back (plan y is flipped), z up.
-            let frame = w.axis(c.x, -c.y, 0.0, turn.cos(), -turn.sin());
-            let component_placement = w.placement(Some(&storey_placement), &frame);
-            let mut boxes: Vec<String> = Vec::new();
-            for part in project.component_parts(c) {
-                let profile = w.rectangle(part.x, -part.z, part.sx, part.sz);
-                let at = w.axis(0.0, 0.0, part.y - part.sy / 2.0, 1.0, 0.0);
-                boxes.push(w.extrude(&profile, part.sy, Some(&at)));
-            }
+            let own_frame = |w: &mut Writer| {
+                let frame = w.axis(c.x, -c.y, 0.0, turn.cos(), -turn.sin());
+                w.placement(Some(&storey_placement), &frame)
+            };
             let (component_placement, component_shape) = match w.details.get(&c.id).cloned() {
-                Some(pieces) => w.detailed(&pieces, &storey_placement, level.elevation),
-                None => (component_placement, w.shape(&boxes, "SweptSolid")),
+                // One that keeps the shape of an imported file is like no other.
+                Some(pieces) if kept_shapes.contains(&c.id) => w.detailed(&pieces, &storey_placement, level.elevation),
+                Some(pieces) => (own_frame(&mut w), w.shared(project, c, &pieces, level.elevation)),
+                None => {
+                    let mut boxes: Vec<String> = Vec::new();
+                    for part in project.component_parts(c) {
+                        let profile = w.rectangle(part.x, -part.z, part.sx, part.sz);
+                        let at = w.axis(0.0, 0.0, part.y - part.sy / 2.0, 1.0, 0.0);
+                        boxes.push(w.extrude(&profile, part.sy, Some(&at)));
+                    }
+                    (own_frame(&mut w), w.shape(&boxes, "SweptSolid"))
+                }
             };
             let id = w.guid();
             contained.push(w.add(format!(
@@ -1506,6 +1578,26 @@ mod tests {
         // The pipe is round, and as long as it is with its fall.
         assert_eq!(n("=IFCCIRCLEPROFILEDEF("), 1);
         assert!(ifc.contains("4.011234"), "a pipe of 4 m that falls 0.3 m");
+        let count = ifc.lines().filter(|l| l.starts_with('#')).count();
+        assert!(ifc.lines().filter(|l| l.starts_with('#')).all(|l| refs(l).iter().all(|r| *r >= 1 && *r <= count)));
+    }
+
+    #[test]
+    fn components_that_are_alike_share_one_shape() {
+        let chair = |id: &str, x: f64, turn: f64, more: &str| format!(r#"{{"id":"{id}","levelId":"l","family":"table","x":{x},"y":2,"rotation":{turn},"width":1.6,"depth":0.9,"height":0.75{more}}}"#);
+        let list = [chair("a", 2.0, 30.0, ""), chair("b", 5.0, 120.0, ""), chair("c", 8.0, 0.0, ""), chair("d", 11.0, 0.0, r#","materialId":"marble""#)].join(",");
+        let p = crate::parse::parse_project(&format!(r#"{{"version":1,"name":"t","levels":[{{"id":"l","name":"G","elevation":3,"height":3}}],"walls":[],"components":[{list}]}}"#)).unwrap();
+        let ifc = to_ifc(&p, "2026-01-01T00:00:00", 1);
+        let n = |what: &str| ifc.matches(what).count();
+        assert_eq!((n("=IFCFURNISHINGELEMENT("), n("=IFCMAPPEDITEM("), n("=IFCREPRESENTATIONMAP(")), (4, 4, 2), "the marble one has a shape of its own");
+        // The shared shape is square to its own axes and as big as the table, though the first stands turned.
+        let points = ifc.lines().find(|l| l.contains("=IFCCARTESIANPOINTLIST3D(")).unwrap();
+        let v: Vec<f64> = points.split(['(', ')', ',']).filter_map(|t| t.parse().ok()).collect();
+        let reach = |k: usize| v.chunks_exact(3).map(|p| p[k].abs()).fold(0.0, f64::max);
+        assert!((reach(0) - 0.8).abs() < 1e-3 && (reach(1) - 0.45).abs() < 1e-3, "{} {}", reach(0), reach(1));
+        // No colour is laid over a shared shape.
+        let mapped: Vec<&str> = ifc.lines().filter(|l| l.contains("=IFCMAPPEDITEM(")).filter_map(|l| l.split('=').next()).collect();
+        assert!(mapped.iter().all(|m| !ifc.contains(&format!("IFCSTYLEDITEM({m},"))));
         let count = ifc.lines().filter(|l| l.starts_with('#')).count();
         assert!(ifc.lines().filter(|l| l.starts_with('#')).all(|l| refs(l).iter().all(|r| *r >= 1 && *r <= count)));
     }

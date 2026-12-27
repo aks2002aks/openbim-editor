@@ -37,6 +37,8 @@ struct WallFit {
     bulge: Option<f64>,
     /// A glazed wall in a grid of mullions: the width and the height of its panels.
     glazed: Option<(f64, f64)>,
+    /// A glazed wall that the file has as one piece, its doors standing in it.
+    whole: bool,
 }
 
 fn range(values: impl Iterator<Item = f64>) -> (f64, f64) {
@@ -85,7 +87,7 @@ fn fit_wall(points: &[P3]) -> Option<WallFit> {
     }
     let vm = (v0 + v1) / 2.0;
     let at = |u: f64| (u * dx - vm * dy, u * dy + vm * dx);
-    Some(WallFit { a: at(u0), b: at(u1), thickness, base: z0, height, joined: [false, false], bulge: None, glazed: None })
+    Some(WallFit { a: at(u0), b: at(u1), thickness, base: z0, height, joined: [false, false], bulge: None, glazed: None, whole: false })
 }
 
 /// The centre of the circle that best passes through points in plan; exact where they are on one circle.
@@ -155,7 +157,7 @@ fn fit_curved_wall(all: &[P3]) -> Option<WallFit> {
     // To the left of the way from a to b: the side its exterior is on.
     let left = ((b.1 - a.1) / chord, -(b.0 - a.0) / chord);
     let bulge = (m.0 - (a.0 + b.0) / 2.0) * left.0 + (m.1 - (a.1 + b.1) / 2.0) * left.1;
-    Some(WallFit { a, b, thickness, base: z0, height: z1 - z0, joined: [true, true], bulge: Some(bulge), glazed: None })
+    Some(WallFit { a, b, thickness, base: z0, height: z1 - z0, joined: [true, true], bulge: Some(bulge), glazed: None, whole: false })
 }
 
 /// Where walls meet, their bodies overlap or stop at each other's faces: move each such end onto the other
@@ -495,7 +497,7 @@ fn host_at(w: &WallFit, e: &Element) -> Option<(f64, f64, (f64, f64))> {
     let len = (w.b.0 - w.a.0).hypot(w.b.1 - w.a.1);
     let (z0, z1) = range(e.points.iter().map(|p| p[2]));
     let shared = z1.min(w.base + w.height) - z0.max(w.base);
-    if len < 0.05 || w.glazed.is_some() || shared < (z1 - z0) / 2.0 {
+    if len < 0.05 || (w.glazed.is_some() && !w.whole) || shared < (z1 - z0) / 2.0 {
         return None;
     }
     let (cx, cy, _) = centre(&e.points);
@@ -570,11 +572,97 @@ fn fit_glazing(panels: &[&Element]) -> (Vec<(WallFit, usize)>, std::collections:
             s.parts.sort_unstable();
             let ends = if s.along_x { ((s.u.0, s.at), (s.u.1, s.at)) } else { ((s.at, s.u.0), (s.at, s.u.1)) };
             // Panels with the frame around them.
-            let fit = WallFit { a: ends.0, b: ends.1, thickness: 0.1, base: s.z.0, height: s.z.1 - s.z.0, bulge: None, joined: [false, false], glazed: Some((panel.0 + 0.05, panel.1 + 0.05)) };
+            let fit = WallFit { a: ends.0, b: ends.1, thickness: 0.1, base: s.z.0, height: s.z.1 - s.z.0, bulge: None, joined: [false, false], glazed: Some((panel.0 + 0.05, panel.1 + 0.05)), whole: false };
             (fit, s.parts[0])
         })
         .collect();
     (fits, used)
+}
+
+/// A glazed wall that the file has as one piece: a sheet of glass and its mullions. How far apart the mullions
+/// are is read from where their edges stand.
+fn fit_whole_glazing(points: &[P3]) -> Option<WallFit> {
+    let mut w = fit_wall(points)?;
+    let len = (w.b.0 - w.a.0).hypot(w.b.1 - w.a.1);
+    let d = ((w.b.0 - w.a.0) / len, (w.b.1 - w.a.1) / len);
+    // The bars of a grid from the places their two edges are at: a pair a mullion's width apart is one bar.
+    let bars = |mut at: Vec<f64>| -> Vec<f64> {
+        at.sort_by(f64::total_cmp);
+        at.dedup_by(|a, b| (*a - *b).abs() < 0.002);
+        let (mut out, mut i) = (vec![], 0);
+        while i + 1 < at.len() {
+            if (0.015..0.16).contains(&(at[i + 1] - at[i])) {
+                out.push((at[i] + at[i + 1]) / 2.0);
+                i += 2;
+            } else {
+                i += 1;
+            }
+        }
+        out
+    };
+    // Only edges on the faces of the frame: the glass lies between them. A mullion reaches the top of the wall and
+    // a rail runs along most of it, also where a door interrupts them; the frame round a door does neither.
+    let across = |p: &P3| -(p[0] - w.a.0) * d.1 + (p[1] - w.a.1) * d.0;
+    let mut posts = vec![];
+    let mut runs: BTreeMap<i64, f64> = BTreeMap::new();
+    for t in points.chunks_exact(3) {
+        for k in 0..3 {
+            let (p, q) = (&t[k], &t[(k + 1) % 3]);
+            if across(p).abs() < w.thickness * 0.4 || (across(p) - across(q)).abs() > 1e-3 {
+                continue;
+            }
+            let (run, rise) = ((q[0] - p[0]).hypot(q[1] - p[1]), (q[2] - p[2]).abs());
+            if run < 1e-3 && rise > 0.1 && p[2].max(q[2]) > w.base + w.height - 0.01 {
+                posts.push((p[0] - w.a.0) * d.0 + (p[1] - w.a.1) * d.1);
+            } else if rise < 1e-3 {
+                *runs.entry(((p[2] - w.base) * 1000.0).round() as i64).or_default() += run;
+            }
+        }
+    }
+    // Both faces of the wall count, each edge once or twice as the triangles have it.
+    let rails: Vec<f64> = runs.into_iter().filter(|(_, run)| *run > len).map(|(z, _)| z as f64 / 1000.0).collect();
+    let (posts, rails) = (bars(posts), bars(rails));
+    let usual = |at: &[f64], all: f64| {
+        let mut gaps: Vec<f64> = at.windows(2).map(|g| g[1] - g[0]).filter(|g| *g > 0.1).collect();
+        gaps.sort_by(f64::total_cmp);
+        gaps.get(gaps.len() / 2).copied().unwrap_or(all)
+    };
+    w.glazed = Some((usual(&posts, len), usual(&rails, w.height)));
+    w.whole = true;
+    // The wall runs from the middle of its first mullion to that of its last.
+    if let (Some(first), Some(last)) = (posts.first().copied(), posts.last().copied()) {
+        let at = |u: f64| (w.a.0 + d.0 * u, w.a.1 + d.1 * u);
+        let ends = (at(if first < 0.1 { first } else { 0.0 }), at(if len - last < 0.1 { last } else { len }));
+        (w.a, w.b) = ends;
+    }
+    Some(w)
+}
+
+/// The posts that stand beside an opening in a glazed wall and end at its top: how far along the wall the one
+/// before and the one after a place are, and how high they reach.
+fn frame_round(w: &WallFit, points: &[P3], place: f64) -> Option<(f64, f64, f64)> {
+    let len = (w.b.0 - w.a.0).hypot(w.b.1 - w.a.1);
+    let d = ((w.b.0 - w.a.0) / len, (w.b.1 - w.a.1) / len);
+    let mut edges: Vec<(f64, f64)> = vec![];
+    for t in points.chunks_exact(3) {
+        for k in 0..3 {
+            let (p, q) = (&t[k], &t[(k + 1) % 3]);
+            let across = -(p[0] - w.a.0) * d.1 + (p[1] - w.a.1) * d.0;
+            let top = p[2].max(q[2]);
+            if across.abs() > w.thickness * 0.4 && (q[0] - p[0]).hypot(q[1] - p[1]) < 1e-3 && (q[2] - p[2]).abs() > 0.5 && top < w.base + w.height - 0.01 {
+                edges.push(((p[0] - w.a.0) * d.0 + (p[1] - w.a.1) * d.1, top));
+            }
+        }
+    }
+    // A post's middle, from the two edges of it nearest the place on either side.
+    let post = |after: bool| -> Option<(f64, f64)> {
+        let off = |u: f64| if after { u - place } else { place - u };
+        let near = edges.iter().filter(|e| off(e.0) > 0.0).min_by(|a, b| off(a.0).total_cmp(&off(b.0)))?;
+        let far = edges.iter().filter(|e| (0.01..0.16).contains(&(off(e.0) - off(near.0)))).min_by(|a, b| off(a.0).total_cmp(&off(b.0)))?;
+        Some(((near.0 + far.0) / 2.0, near.1))
+    };
+    let (low, high) = (post(false)?, post(true)?);
+    (high.0 - low.0 > 0.3).then_some((low.0, high.0, low.1.min(high.1)))
 }
 
 /// `storeys` are the ones the file names, each with its height.
@@ -609,7 +697,19 @@ pub fn build(elements: &[Element], storeys: &[(String, f64)], project_name: &str
             names.insert(id.to_string(), e.name.trim().to_string());
         }
     };
-    // Glazed walls come as loose panels and mullions: the panels of one plane side by side are one curtain wall.
+    // A glazed wall that is one piece in the file, as OpenBIM Editor writes it.
+    let mut whole_glazed = 0;
+    for e in elements.iter().filter(|e| e.kind == "IFCCURTAINWALL") {
+        match fit_whole_glazing(&e.points) {
+            Some(w) => {
+                walls.push(w);
+                wall_source.push(e);
+                whole_glazed += 1;
+            }
+            None => leave(&e.kind),
+        }
+    }
+    // Others come as loose panels and mullions: the panels of one plane side by side are one curtain wall.
     let panels: Vec<&Element> = elements.iter().filter(|e| e.kind == "IFCPLATE").collect();
     let (runs, taken) = fit_glazing(&panels);
     let mut glazed_walls = runs.len();
@@ -643,7 +743,7 @@ pub fn build(elements: &[Element], storeys: &[(String, f64)], project_name: &str
         }
         if beside {
             let ends = if along_x { ((u.0, at), (u.1, at)) } else { ((at, u.0), (at, u.1)) };
-            frames.push((WallFit { a: ends.0, b: ends.1, thickness: 0.1, base: z.0, height: z.1 - z.0 + 0.05, bulge: None, joined: [false, false], glazed: None }, e));
+            frames.push((WallFit { a: ends.0, b: ends.1, thickness: 0.1, base: z.0, height: z.1 - z.0 + 0.05, bulge: None, joined: [false, false], glazed: None, whole: false }, e));
         }
     }
     glazed_walls += frames.len();
@@ -804,6 +904,9 @@ pub fn build(elements: &[Element], storeys: &[(String, f64)], project_name: &str
         let (u0, u1) = range(size.iter().map(|p| p[0] * d.0 + p[1] * d.1));
         // Where the hole is; the wall's line is in the same axes.
         let along = if e.hole.is_empty() || w.bulge.is_some() { along } else { (u0 + u1) / 2.0 - (w.a.0 * d.0 + w.a.1 * d.1) };
+        // In a glazed wall the opening is what the posts on both sides of it leave: its own shape has trim beyond that.
+        let framed = if w.whole && e.hole.is_empty() { frame_round(w, &wall_source[i].points, along) } else { None };
+        let (along, u0, u1, z1) = framed.map_or((along, u0, u1, z1), |(low, high, top)| ((low + high) / 2.0, low, high, top));
         let width = (u1 - u0).min(len - 0.02);
         let sill = (z0 - w.base).max(0.0);
         let height = (z1 - z0).min(w.height - sill);
@@ -989,7 +1092,7 @@ pub fn build(elements: &[Element], storeys: &[(String, f64)], project_name: &str
         }));
     }
     for e in elements {
-        if !matches!(e.kind.as_str(), "IFCSPACE" | "IFCOPENINGELEMENT" | "IFCWALL" | "IFCWALLSTANDARDCASE" | "IFCSLAB" | "IFCDOOR" | "IFCWINDOW" | "IFCCOLUMN" | "IFCROOF" | "IFCSTAIR" | "IFCSTAIRFLIGHT" | "IFCBEAM" | "IFCRAMP" | "IFCRAMPFLIGHT" | "IFCRAILING" | "IFCFOOTING") {
+        if !matches!(e.kind.as_str(), "IFCSPACE" | "IFCOPENINGELEMENT" | "IFCWALL" | "IFCWALLSTANDARDCASE" | "IFCCURTAINWALL" | "IFCSLAB" | "IFCDOOR" | "IFCWINDOW" | "IFCCOLUMN" | "IFCROOF" | "IFCSTAIR" | "IFCSTAIRFLIGHT" | "IFCBEAM" | "IFCRAMP" | "IFCRAMPFLIGHT" | "IFCRAILING" | "IFCFOOTING") {
             if !in_glazing.contains(&e.id) {
                 leave(&e.kind);
             }
@@ -1039,7 +1142,7 @@ pub fn build(elements: &[Element], storeys: &[(String, f64)], project_name: &str
     }
     serde_json::json!({
         "project": project,
-        "made": { "levels": levels.len(), "walls": walls.len() - glazed_walls, "curtainWalls": glazed_walls, "rooms": rooms.len(), "doors": doors, "windows": windows, "slabs": slabs.len(), "shafts": shafts.len(), "roofs": roofs, "stairs": stairs.len(), "ramps": ramps.len(), "railings": railings.len(), "footings": footings.len(), "beams": members.len(), "columns": columns.len(), "wallTypes": types.len(), "names": names.len() },
+        "made": { "levels": levels.len(), "walls": walls.len() - glazed_walls - whole_glazed, "curtainWalls": glazed_walls + whole_glazed, "rooms": rooms.len(), "doors": doors, "windows": windows, "slabs": slabs.len(), "shafts": shafts.len(), "roofs": roofs, "stairs": stairs.len(), "ramps": ramps.len(), "railings": railings.len(), "footings": footings.len(), "beams": members.len(), "columns": columns.len(), "wallTypes": types.len(), "names": names.len() },
         "left": left, "sources": sources,
     })
     .to_string()

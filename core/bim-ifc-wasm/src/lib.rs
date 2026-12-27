@@ -507,6 +507,30 @@ mod tests {
     }
 
     #[test]
+    fn a_glass_wall_in_one_piece_comes_back_with_its_grid_and_its_door() {
+        let project = bim_core::parse::parse_project(
+            r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":1,"height":3}],
+            "walls":[{"id":"w","levelId":"l","ax":0,"ay":0,"bx":6,"by":0,"thickness":0.2,"height":3},
+                     {"id":"g","levelId":"l","ax":6,"ay":0,"bx":9,"by":4,"thickness":0.1,"height":3,"curtain":{"u":1.25,"v":1.5,"mullion":0.05}},
+                     {"id":"h","levelId":"l","ax":9,"ay":4,"bx":9,"by":8,"thickness":0.1,"height":3,"curtain":{"u":1,"v":3,"mullion":0.05}}],
+            "openings":[{"id":"d","wallId":"g","kind":"door","offset":2.5,"width":1,"height":2.1,"sill":0}],
+            "components":[{"id":"a","levelId":"l","family":"table","x":2,"y":2,"rotation":0,"width":1.6,"depth":0.9,"height":0.75},{"id":"b","levelId":"l","family":"table","x":4,"y":2,"rotation":90,"width":1.6,"depth":0.9,"height":0.75}]}"#,
+        )
+        .unwrap();
+        let text = bim_core::ifc::to_ifc(&project, "2026-01-01T00:00:00", 1);
+        let back: serde_json::Value = serde_json::from_str(&import_ifc(&text, "t").unwrap()).unwrap();
+        assert_eq!((back["made"]["walls"].as_u64(), back["made"]["curtainWalls"].as_u64(), back["made"]["doors"].as_u64()), (Some(1), Some(2), Some(1)), "{}", back["made"]);
+        assert!(back["left"].get("IFCCURTAINWALL").is_none() && back["left"].get("IFCDOOR").is_none(), "{}", back["left"]);
+        let walls = back["project"]["walls"].as_array().unwrap();
+        let near = |v: &serde_json::Value, to: f64| (v.as_f64().unwrap() - to).abs() < 0.03;
+        let slant = walls.iter().find(|w| near(&w["bx"], 9.0) && near(&w["by"], 4.0) || near(&w["ax"], 9.0) && near(&w["ay"], 4.0) && near(&w["bx"], 6.0)).expect("the slanting glass wall");
+        assert!(near(&slant["curtain"]["u"], 1.25) && near(&slant["curtain"]["v"], 1.5) && near(&slant["thickness"], 0.1), "{slant}");
+        let door = &back["project"]["openings"][0];
+        assert_eq!(door["wallId"], slant["id"]);
+        assert!(near(&door["offset"], 2.5) && near(&door["width"], 1.0) && near(&door["height"], 2.1), "{door}");
+    }
+
+    #[test]
     fn details_of_an_imported_file_are_written_and_come_back() {
         let project = bim_core::parse::parse_project(
             r#"{"version":1,"name":"t","levels":[{"id":"l","name":"G","elevation":1,"height":3}],
