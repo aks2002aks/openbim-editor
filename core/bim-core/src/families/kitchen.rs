@@ -8,7 +8,7 @@ fn cup(x: f64, z: f64, y: f64, r: f64, h: f64, look: Look) -> Parts {
     turned(x, z, &[(y, r * 0.6), (y + h * 0.3, r * 0.9), (y + h, r)], look)
 }
 /// An oven's front: a frame, dark glass, a handle and a row of knobs.
-fn oven(x0: f64, x1: f64, y0: f64, y1: f64, z: f64) -> Parts {
+pub(super) fn oven(x0: f64, x1: f64, y0: f64, y1: f64, z: f64) -> Parts {
     let c = (x0 + x1) / 2.0;
     vec![
         bx(x0, x1, y0, y1, z, z + 0.018, STEEL),
@@ -205,7 +205,7 @@ pub(super) fn kitchen(k: &Words, w: f64, d: f64, h: f64) -> Parts {
 const CASE: Look = Look::Paint(0x6b7178, 0.0);
 
 /// A tall tap whose spout comes out on a hose, on a spring.
-fn pull_out_tap(x: f64, z: f64, y: f64) -> Parts {
+pub(super) fn pull_out_tap(x: f64, z: f64, y: f64) -> Parts {
     let mut line = vec![[x, y + 0.02, z], [x, y + 0.3, z]];
     line.extend((1..=8).map(|i| TAU / 2.0 * i as f64 / 8.0).map(|t| [x, y + 0.3 + 0.1 * t.sin(), z + 0.1 - 0.1 * t.cos()]));
     let mut out = run(&line, 0.011, METAL);

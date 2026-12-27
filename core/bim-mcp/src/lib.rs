@@ -597,7 +597,12 @@ impl Server {
                     return Ok(format!("{} families. Give search or category. Categories: {}.", all.len(), counts.iter().map(|(c, n)| format!("{c} ({n})")).collect::<Vec<_>>().join(", ")));
                 }
                 let more = all.len().saturating_sub(150);
-                let mut lines: Vec<String> = all.iter().take(150).map(|f| format!("{} | {} | {} | {} x {} x {} m", f.0, f.1, f.2, mm(f.3), mm(f.4), mm(f.5))).collect();
+                let settings = |id: &str| {
+                    let takes = bim_core::families::family(id).map_or("", |f| f.takes);
+                    let names: Vec<&str> = [("hob", "hobAt"), ("sink", "sinkAt"), ("second", "secondMaterialId")].into_iter().filter(|(word, _)| takes.split(',').any(|t| t == *word)).map(|(_, name)| name).collect();
+                    if names.is_empty() { String::new() } else { format!(" | can have {}", names.join(", ")) }
+                };
+                let mut lines: Vec<String> = all.iter().take(150).map(|f| format!("{} | {} | {} | {} x {} x {} m{}", f.0, f.1, f.2, mm(f.3), mm(f.4), mm(f.5), settings(&f.0))).collect();
                 if more > 0 {
                     lines.push(format!("and {more} more: search with another word."));
                 }
@@ -977,6 +982,14 @@ mod tests {
         assert!(!call(&mut server, "add_elements", art).1);
         let low = |s: &Server| bim_core::mesh::scene(&s.editor.project).positions.chunks_exact(3).map(|p| p[1]).fold(f32::MAX, f32::min);
         assert!((low(&server) - 1.8).abs() < 1e-3, "{}", low(&server));
+        // A fitted kitchen takes its hob, its sink and its stone, and says so in the list.
+        let (list, _) = call(&mut server, "list_library", json!({ "what": "families", "search": "k-fit-base" }));
+        assert!(list.contains("k-fit-base | ") && list.contains("can have hobAt, sinkAt, secondMaterialId"), "{list}");
+        let run = json!({ "elements": [{ "kind": "component", "family": "k-fit-base", "at": [5, 5], "width": 2.45, "hobAt": 0.5, "sinkAt": 1.7, "secondMaterialId": "concrete" }] });
+        let (said, failed) = call(&mut server, "add_elements", run);
+        assert!(!failed, "{said}");
+        let stone = server.editor.project.material("concrete").unwrap().color;
+        assert!(bim_core::mesh::scene(&server.editor.project).items.iter().any(|i| i.color == Some(stone)));
         // With PICTURES set, a sheet of each group to look at.
         let Ok(dir) = std::env::var("PICTURES") else { return };
         for g in groups {

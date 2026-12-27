@@ -12,6 +12,7 @@ use std::f64::consts::TAU;
 use std::sync::LazyLock;
 
 mod city;
+mod fitted;
 mod green;
 mod home;
 mod kitchen;
@@ -31,6 +32,9 @@ pub struct Family {
     pub depth: f64,
     pub height: f64,
     pub material_id: &'static str,
+    /// What can be set on it beside its size and material: "hob", "sink" and "second" (a second material), with commas.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub takes: &'static str,
     /// How it is built, and the words about it: "doors=2 drawers=1".
     #[serde(skip)]
     build: &'static str,
@@ -41,7 +45,7 @@ pub struct Family {
 impl Family {
     /// Whether it is of our own design, and not a shape for a name in a published index.
     pub fn build_is_ours(&self) -> bool {
-        ["home", "machine", "kitchen", "green", "leisure", "city"].contains(&self.build)
+        ["home", "machine", "kitchen", "fitted", "green", "leisure", "city"].contains(&self.build)
     }
 }
 
@@ -53,7 +57,8 @@ pub static FAMILIES: LazyLock<Vec<Family>> = LazyLock::new(|| {
         .filter_map(|l| {
             let f: Vec<&'static str> = l.split('|').collect();
             let mm = |i: usize| f.get(i)?.parse::<f64>().ok().map(|v| v / 1000.0);
-            Some(Family { id: f[0], name: f[1], category: f[2], width: mm(3)?, depth: mm(4)?, height: mm(5)?, material_id: f.get(6)?, build: f.get(7).copied().unwrap_or(""), words: f.get(8).copied().unwrap_or("") })
+            let words = f.get(8).copied().unwrap_or("");
+            Some(Family { takes: Words(words).get("takes").unwrap_or(""), id: f[0], name: f[1], category: f[2], width: mm(3)?, depth: mm(4)?, height: mm(5)?, material_id: f.get(6)?, build: f.get(7).copied().unwrap_or(""), words })
         })
         .collect()
 });
@@ -1694,15 +1699,20 @@ pub fn from_above(parts: Parts, w: f64, d: f64) -> Vec<Vec<[f64; 2]>> {
 }
 
 /// A built-in component from above. A flat symbol is drawn as what it stands for.
-pub fn outlines(id: &str, w: f64, d: f64, h: f64) -> Vec<Vec<[f64; 2]>> {
+pub fn outlines(id: &str, w: f64, d: f64, h: f64, hob: Option<f64>, sink: Option<f64>) -> Vec<Vec<[f64; 2]>> {
     match family(id).and_then(drawn_from).and_then(family) {
         Some(of) => from_above(parts(of.id, w, d, of.height), w, d),
-        None => from_above(parts(id, w, d, h), w, d),
+        None => from_above(fitted_parts(id, w, d, h, hob, sink), w, d),
     }
 }
 
 /// The pieces a component of a built-in family is made of, at its size.
 pub fn parts(id: &str, w: f64, d: f64, h: f64) -> Parts {
+    fitted_parts(id, w, d, h, None, None)
+}
+
+/// The same, with a hob and a sink so far from the left end, for the families that can have them.
+pub fn fitted_parts(id: &str, w: f64, d: f64, h: f64, hob: Option<f64>, sink: Option<f64>) -> Parts {
     let Some(f) = family(id) else { return vec![bx(-w / 2.0, w / 2.0, 0.0, h, -d / 2.0, d / 2.0, OWN)] };
     let k = Words(f.words);
     let built = match f.build {
@@ -1728,6 +1738,7 @@ pub fn parts(id: &str, w: f64, d: f64, h: f64) -> Parts {
         "home" => home::home(&k, w, d, h),
         "machine" => machines::machine(&k, w, d, h),
         "kitchen" => kitchen::kitchen(&k, w, d, h),
+        "fitted" => fitted::fitted(&k, w, d, h, hob, sink),
         "green" => green::green(&k, w, d, h),
         "leisure" => leisure::leisure(&k, w, d, h),
         "city" => city::city(&k, w, d, h),
@@ -1735,7 +1746,7 @@ pub fn parts(id: &str, w: f64, d: f64, h: f64) -> Parts {
         "flat" => {
             // Lines on the floor, as wide as a pen would make them.
             let pen = 0.006_f64.max(w.max(d) * 0.003);
-            outlines(id, w, d, h)
+            outlines(id, w, d, h, None, None)
                 .into_iter()
                 .flat_map(|o| {
                     let n = o.len();
@@ -1752,7 +1763,7 @@ pub fn parts(id: &str, w: f64, d: f64, h: f64) -> Parts {
         _ => return crate::geometry::component_parts(id, w, d, h).into_iter().map(|p| bx(p.x - p.sx / 2.0, p.x + p.sx / 2.0, p.y - p.sy / 2.0, p.y + p.sy / 2.0, p.z - p.sz / 2.0, p.z + p.sz / 2.0, OWN)).collect(),
     };
     // Wall and ceiling pieces of a cabinet stand at the height they are hung at.
-    let up = if ["cabinet", "kit", "home", "machine", "kitchen", "green", "leisure", "city"].contains(&f.build) { k.mm("at", 0.0) } else { 0.0 };
+    let up = if ["cabinet", "kit", "home", "machine", "kitchen", "fitted", "green", "leisure", "city"].contains(&f.build) { k.mm("at", 0.0) } else { 0.0 };
     let mut built = if up > 0.0 { placed(built, 0, 0.0, up, 0.0) } else { built };
     // Some come with another inside: a stall with its toilet, against the back.
     if let Some(with) = k.get("with").and_then(family) {
@@ -1779,7 +1790,7 @@ mod tests {
                     assert!(family(id).is_some(), "{}: {id}", f.name);
                 }
             }
-            assert!(!outlines(f.id, f.width, f.depth, f.height).is_empty() || f.build == "kit" || f.build == "", "{} draws nothing in plan", f.name);
+            assert!(!outlines(f.id, f.width, f.depth, f.height, None, None).is_empty() || f.build == "kit" || f.build == "", "{} draws nothing in plan", f.name);
         }
     }
 

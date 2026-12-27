@@ -4258,6 +4258,7 @@ function componentProps(c: Component): HTMLElement[] {
   // Its family's parameters, with this component's own values where it has been given any.
   const family = store.project.families?.find((f) => f.id === c.family);
   const own = store.project.data?.[c.id]?.params ?? {};
+  const takes = (allFamilies(store.project).find((f) => f.id === c.family)?.takes ?? '').split(',');
   const paramRows = (family?.params ?? []).map((param) =>
     numField(`${param.name} (mm)`, own[param.name] ?? param.value, -100000, 100000, (v) => {
       const next = { ...own, [param.name]: v };
@@ -4288,6 +4289,18 @@ function componentProps(c: Component): HTMLElement[] {
     mmField('Height', c.height, 50, (v) => edit((x) => (x.height = v))),
     numField('Rotation (degrees)', c.rotation, 0, 359, (v) => edit((x) => (x.rotation = v))),
     mountRow(c, edit),
+    ...(takes.includes('second')
+      ? [
+          selectField('Worktop and stone', [['', 'As its family'], ...store.project.materials.map((m) => [m.id, m.name] as [string, string])], c.secondMaterialId ?? '', (v) =>
+            edit((x) => {
+              if (v) x.secondMaterialId = v;
+              else delete x.secondMaterialId;
+            }),
+          ),
+        ]
+      : []),
+    ...(takes.includes('hob') ? [fromLeft(c, 'hobAt', c.family.includes('-wall') ? 'Extractor from left' : 'Hob from left', edit)] : []),
+    ...(takes.includes('sink') ? [fromLeft(c, 'sinkAt', 'Sink from left', edit)] : []),
     text('Mark', 'mark'),
     text('Manufacturer', 'manufacturer'),
     text('Model', 'model'),
@@ -4295,6 +4308,26 @@ function componentProps(c: Component): HTMLElement[] {
     ...paramRows,
     deleteButton('Delete component'),
   ];
+}
+
+/** Where a fitted kitchen piece has its hob or sink, from its left end as you face it: empty for none. */
+function fromLeft(c: Component, key: 'hobAt' | 'sinkAt', name: string, edit: (change: (x: Component) => void) => void): HTMLElement {
+  const row = document.createElement('label');
+  row.className = 'field';
+  const input = document.createElement('input');
+  input.type = 'number';
+  input.step = '50';
+  input.placeholder = 'None';
+  input.value = c[key] === undefined ? '' : String(Math.round(c[key]! * 1000));
+  input.addEventListener('change', () =>
+    edit((x) => {
+      const v = Number(input.value);
+      if (input.value.trim() === '' || !Number.isFinite(v)) delete x[key];
+      else x[key] = v / 1000;
+    }),
+  );
+  row.append(name, input);
+  return row;
 }
 
 /** How high a component is mounted: empty for where its family stands or hangs by itself. */

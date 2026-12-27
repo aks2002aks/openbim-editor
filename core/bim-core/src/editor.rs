@@ -1025,6 +1025,9 @@ impl Editor {
             height: f.height,
             mount_height: None,
             material_id: None,
+            second_material_id: None,
+            hob_at: None,
+            sink_at: None,
             mark: None,
             manufacturer: None,
             model: None,
@@ -1882,7 +1885,10 @@ impl Editor {
         p.stairs.iter_mut().for_each(|x| clear(&mut x.material_id));
         p.ramps.iter_mut().for_each(|x| clear(&mut x.material_id));
         p.railings.iter_mut().for_each(|x| clear(&mut x.material_id));
-        p.components.iter_mut().for_each(|x| clear(&mut x.material_id));
+        p.components.iter_mut().for_each(|x| {
+            clear(&mut x.material_id);
+            clear(&mut x.second_material_id);
+        });
         p.members.iter_mut().for_each(|x| clear(&mut x.material_id));
         p.footings.iter_mut().for_each(|x| clear(&mut x.material_id));
         p.extrusions.iter_mut().for_each(|x| clear(&mut x.material_id));

@@ -68,6 +68,8 @@ export interface Family {
   depth: number;
   height: number;
   materialId: string;
+  /** What else can be set on it: 'hob', 'sink' and 'second' (a second material), with commas. */
+  takes?: string;
 }
 
 export const PATTERNS: string[] = library.patterns;

@@ -29,6 +29,8 @@ pub enum Form {
 pub enum Look {
     /// In the element's own material.
     Own,
+    /// In the element's second material, such as a kitchen's worktop; without one, in this colour.
+    Second(u32),
     /// In a colour of its own, so clear (0 to 100).
     Paint(u32, f64),
 }

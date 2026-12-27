@@ -551,6 +551,15 @@ pub struct Component {
     pub mount_height: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material_id: Option<String>,
+    /// The material of its second part, where its family has one: the worktop and stone of a fitted kitchen piece.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_material_id: Option<String>,
+    /// Only for families that can have a hob (k-fit-base, k-fit-wall, k-fit-island): how far the hob's middle is from the piece's left end as you face its front, in metres. None means no hob. On a wall unit it is the hidden extractor over the hob.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hob_at: Option<f64>,
+    /// Only for families that can have a sink (k-fit-base, k-fit-island): how far the sink's middle is from the piece's left end as you face its front, in metres. None means no sink.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sink_at: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mark: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1661,10 +1670,17 @@ impl Project {
         use crate::solids::{Form, Look, Solid};
         let forms = match self.families.iter().find(|f| f.id == c.family && !f.parts.is_empty()) {
             Some(_) => self.component_parts(c).into_iter().map(|p| (Form::Box([p.x - p.sx / 2.0, p.x + p.sx / 2.0, p.y - p.sy / 2.0, p.y + p.sy / 2.0, p.z - p.sz / 2.0, p.z + p.sz / 2.0]), Look::Own)).collect(),
-            None => crate::families::parts(&c.family, c.width, c.depth, c.height),
+            None => crate::families::fitted_parts(&c.family, c.width, c.depth, c.height, c.hob_at, c.sink_at),
         };
         let base = c.mount_height.filter(|m| m.is_finite()).map_or(0.0, |m| m - forms.iter().map(|(form, _)| form.low()).fold(f64::MAX, f64::min).min(1e6));
         forms.into_iter().map(|(form, look)| Solid { origin: Point::new(c.x, c.y), angle: c.rotation.to_radians(), slope: 0.0, base, form, look }).collect()
+    }
+
+    /// Whether a component is a cupboard, or a panel over one, hung above the height a plan is cut at.
+    pub fn hung_cupboard(&self, c: &Component) -> bool {
+        const CUT: f64 = 1.2;
+        self.family_info(&c.family).is_some_and(|f| f.category == "Casework")
+            && c.mount_height.unwrap_or_else(|| self.component_pieces(c).iter().map(|s| s.form.low()).fold(f64::MAX, f64::min)) > CUT
     }
 
     /// The boxes a component is built from. One of the project's own families is stretched from its family's size to the component's.
@@ -1685,7 +1701,7 @@ impl Project {
         if self.families.iter().any(|f| f.id == c.family && !f.parts.is_empty()) {
             return crate::families::from_above(self.component_pieces(c).into_iter().map(|s| (s.form, s.look)).collect(), c.width, c.depth);
         }
-        crate::families::outlines(&c.family, c.width, c.depth, c.height)
+        crate::families::outlines(&c.family, c.width, c.depth, c.height, c.hob_at, c.sink_at)
     }
 
     /// The wall end at a point on a level, if there is one: what a dimension drawn from there is tied to.

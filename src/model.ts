@@ -324,7 +324,7 @@ export interface FamilyDef {
 }
 
 /** Every family a component can be: the built-in ones, then the project's own. */
-export const allFamilies = (p: Project): { id: string; name: string; category: string; width: number; depth: number; height: number; materialId: string }[] => [
+export const allFamilies = (p: Project): { id: string; name: string; category: string; width: number; depth: number; height: number; materialId: string; takes?: string }[] => [
   ...FAMILIES,
   ...(p.families ?? []),
 ];
@@ -521,6 +521,11 @@ export interface Component {
   /** How high above the level its lowest point is, in metres; without one it stands or hangs where its family does. */
   mountHeight?: number;
   materialId?: string;
+  /** The material of its second part, such as a fitted kitchen's worktop. */
+  secondMaterialId?: string;
+  /** Where a fitted kitchen piece has its hob and its sink, in metres from its left end as you face it; without one it has none. */
+  hobAt?: number;
+  sinkAt?: number;
   mark?: string;
   manufacturer?: string;
   model?: string;

@@ -734,6 +734,24 @@ k-shelves-open|Open Shelves w Crockery|Casework|1500|280|1100|hardwood|kitchen|i
 k-fruit-bowl|Fruit Bowl|Furniture|340|340|200|ceramic|kitchen|is=fruit at=920
 k-worktop-set|Worktop Appliances|Specialty equipment|1300|260|340|steel|kitchen|is=worktop at=920
 k-bar-stool|Bar Stool-Upholstered|Furniture|460|460|950|fabric|kitchen|is=stool
+# One fitted kitchen system without handles, of our own design (families/fitted.rs). Its stone is the second material.
+k-fit-base|Fitted Base Run-Handleless|Casework|2400|620|920|paint-white|fitted|is=base takes=hob,sink,second
+k-fit-base-oven|Fitted Base Run-Handleless w Oven|Casework|2400|620|920|paint-white|fitted|is=base oven takes=hob,sink,second
+k-fit-splashback|Fitted Splashback-Stone w Light|Casework|2400|20|600|marble|fitted|is=splash at=920
+k-fit-wall|Fitted Wall Units-Handleless|Casework|2400|350|800|paint-white|fitted|is=wall at=1520 takes=hob
+k-fit-wall-glass|Fitted Wall Units-Glass w Lit Shelves|Casework|1200|350|800|paint-white|fitted|is=wall glass at=1520
+k-fit-tall-fridge|Fitted Tall Unit-Fridge Freezer|Casework|600|620|2350|paint-white|fitted|is=tall for=fridge
+k-fit-tall-oven|Fitted Tall Unit-Oven and Microwave|Casework|600|620|2350|paint-white|fitted|is=tall for=oven
+k-fit-tall-oven-coffee|Fitted Tall Unit-Oven and Coffee Machine|Casework|600|620|2350|paint-white|fitted|is=tall for=oven coffee
+k-fit-tall-pantry|Fitted Tall Unit-Pull-Out Pantry|Casework|450|620|2350|paint-white|fitted|is=tall for=pantry
+k-fit-tall-laundry|Fitted Tall Unit-Laundry|Casework|650|620|2350|paint-white|fitted|is=tall for=laundry
+k-fit-filler|Fitted Filler to Ceiling|Casework|2400|600|50|paint-white|fitted|is=filler at=2350
+k-fit-end-panel|Fitted End Panel|Casework|20|620|2350|paint-white|fitted|is=filler
+k-fit-island|Fitted Island-Handleless w Waterfall Ends|Casework|2000|900|920|paint-white|fitted|is=island downdraft takes=hob,sink,second
+k-fit-bar|Fitted Breakfast Bar-Stone|Casework|1400|500|920|marble|fitted|is=bar
+k-fit-pendant|Pendant Light-Slim Linear|Lighting fixtures|1200|40|850|steel|fitted|is=pendant at=1550
+k-fit-stool|Bar Stool-Slim Metal Base|Furniture|430|430|860|fabric|fitted|is=stool
+k-fit-tap|Tap-Tall Pull-Out|Plumbing fixtures|60|260|420|steel|fitted|is=tap at=920
 # Terraces, gardens and indoor plants, of our own design (families/green.rs).
 o-sun-lounger|Sun Lounger|Furniture|720|2000|850|hardwood|green|is=lounger
 o-parasol|Parasol|Furniture|3000|3000|2700|fabric|green|is=parasol
