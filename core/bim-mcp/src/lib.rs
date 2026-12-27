@@ -707,7 +707,7 @@ impl Server {
 }
 
 const KINDS: &str = "Kinds: wall, opening, slab, column, stair, room, railing, ramp, component, member, footing, extrusion, shaft, topo, grid, dimension, text, level, material.";
-const SYSTEMS: [&str; 8] = ["supply air", "return air", "exhaust air", "cold water", "hot water", "sanitary", "power", "lighting"];
+const SYSTEMS: [&str; 12] = ["supply air", "return air", "exhaust air", "cold water", "hot water", "sanitary", "rainwater", "fire", "refrigerant", "power", "lighting", "data"];
 const ADDS: &str = "Kinds to add: wall, glass_wall, floor, roof, ceiling, pad, column, stair, railing, ramp, beam, brace, pipe, duct, tray, conduit, footing, shaft, extrusion, topo, component, door, window, room, grid, text.";
 
 /// A tool's arguments with one in them.
@@ -952,6 +952,9 @@ mod tests {
         assert!(!failed && server.editor.project.data[&duct]["system"] == "system-supply-1", "{said}");
         assert!(!call(&mut server, "set_system", json!({ "name": "Supply 1", "design": 500 })).1);
         assert!(server.editor.project.systems.len() == 1 && server.editor.project.systems[0].design == 500.0);
+        for kind in ["fire", "refrigerant", "rainwater", "data"] {
+            assert!(!call(&mut server, "set_system", json!({ "name": format!("{kind} 1"), "kind": kind })).1, "{kind}");
+        }
         assert!(call(&mut server, "set_system", json!({ "name": "Odd", "kind": "magic" })).1);
         let (said, failed) = call(&mut server, "delete_level", json!({ "level": "Ground floor" }));
         assert!(!failed && server.editor.project.levels.len() == 1, "{said}");
@@ -965,7 +968,7 @@ mod tests {
 
     #[test]
     fn the_pieces_for_homes_can_be_placed_resized_and_hung_at_any_height() {
-        let homes: Vec<_> = bim_core::families::FAMILIES.iter().filter(|f| f.id.starts_with("h-")).collect();
+        let homes: Vec<_> = bim_core::families::FAMILIES.iter().filter(|f| f.id.starts_with("h-") || f.id.starts_with("eq-")).collect();
         assert!(homes.len() > 40);
         let mut server = Server::new(folder("homes"));
         let art = json!({ "elements": [{ "kind": "component", "family": "h-wall-art", "at": [0, 0], "mountHeight": 1.8 }] });
@@ -973,7 +976,7 @@ mod tests {
         let low = |s: &Server| bim_core::mesh::scene(&s.editor.project).positions.chunks_exact(3).map(|p| p[1]).fold(f32::MAX, f32::min);
         assert!((low(&server) - 1.8).abs() < 1e-3, "{}", low(&server));
         let Ok(dir) = std::env::var("PICTURES") else { return };
-        for (name, from, to, across) in [("bath", 0, 19, 5), ("living", 19, 39, 5), ("bed", 39, 46, 3)] {
+        for (name, from, to, across) in [("bath", 0, 19, 5), ("living", 19, 39, 5), ("bed", 39, 46, 3), ("plant", 46, 53, 3)] {
             for (view, turn) in [("south-east", "a"), ("south", "b")] {
                 let mut server = Server::new(folder("homes"));
                 let list = &homes[from..to.min(homes.len())];

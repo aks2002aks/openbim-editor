@@ -704,7 +704,8 @@ pub struct Shaft {
 pub struct System {
     pub id: String,
     pub name: String,
-    /// "supply air", "return air", "exhaust air", "cold water", "hot water", "sanitary", "power" or "lighting".
+    /// "supply air", "return air", "exhaust air", "cold water", "hot water", "sanitary", "rainwater", "fire", "refrigerant",
+    /// "power", "lighting" or "data".
     pub kind: String,
     /// What it is sized for: litres a second for air and water; volts for a circuit.
     #[serde(default)]

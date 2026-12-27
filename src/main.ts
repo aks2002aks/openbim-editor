@@ -187,8 +187,10 @@ function notice(message: string, state: 'busy' | 'done' | 'error'): void {
 }
 
 /**
- * What an AI client is doing, in the footer. Between its tools it thinks, and nothing is heard of it: the sign then
- * stays and says so, with how long ago its last step was, until it goes or has been silent for half an hour.
+ * What an AI client is doing, in the footer. It is said to work only while it builds or changes something. When it
+ * only looks, or has gone quiet, the sign is grey and says that, with how long ago its last step was: nothing is
+ * heard of a client between its tools, so whether it thinks or has finished is not known here. It goes with the
+ * client, or after half an hour of silence.
  */
 let agentTimer = 0;
 const AGENT_STAYS = 30 * 60;
@@ -200,17 +202,17 @@ function agentAtWork(tool: string, looks: boolean, by = '', ago = 0): void {
   const el = $('agent-at-work');
   const [verb, ...rest] = tool.split('_');
   const doing = { set: 'setting', split: 'splitting', cut: 'cutting', undo: 'undoing', redo: 'redoing', copy: 'copying' }[verb] ?? `${verb.replace(/e$/, '')}ing`;
-  const step = looks ? 'looking at the project' : [doing, ...rest].join(' ');
+  const step = [doing, ...rest].join(' ');
   const at = Date.now() - ago * 1000;
-  el.title = by ? `An AI client is working on this project for ${by.replace(/ \(AI\)$/, '')}` : 'An AI client is working on this project';
+  el.title = by ? `An AI client has this project open for ${by.replace(/ \(AI\)$/, '')}` : 'An AI client has this project open';
   const show = () => {
     const since = (Date.now() - at) / 1000;
     if (since > AGENT_STAYS) return agentGone();
-    const busy = since < 20;
+    const recent = since < 20;
     const minutes = Math.floor(since / 60);
-    const text = busy ? `Agent is working: ${step}` : minutes < 10 ? `Agent connected, planning. Last step ${minutes ? `${minutes} min` : 'a moment'} ago` : `Agent connected, quiet for ${minutes} min`;
+    const text = recent && !looks ? `Agent is working: ${step}` : recent ? 'Agent connected, looking at the project' : `Agent connected, idle. Last step ${minutes ? `${minutes} min` : 'a moment'} ago`;
     el.hidden = false;
-    el.dataset.state = busy ? 'busy' : 'waiting';
+    el.dataset.state = recent && !looks ? 'busy' : 'idle';
     // Set only when it changes, so that it is not read out again and again.
     if (el.lastElementChild!.textContent !== text) el.lastElementChild!.textContent = text;
   };

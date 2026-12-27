@@ -2020,11 +2020,12 @@ export function openFamilies(store: Store, say: Say, save: (text: string, fileNa
   render();
 }
 
-/** The kinds of system, what each is sized for, and which elements can be in it. */
-const SYSTEM_KINDS: [id: string, name: string, medium: 'air' | 'water' | 'power'][] = [
+/** The kinds of system, and what each is sized for; 'other' is not sized here: refrigerant pipes go by their maker's tables, and data by its length. */
+const SYSTEM_KINDS: [id: string, name: string, medium: 'air' | 'water' | 'power' | 'other'][] = [
   ['supply air', 'Supply air', 'air'], ['return air', 'Return air', 'air'], ['exhaust air', 'Exhaust air', 'air'],
   ['cold water', 'Domestic cold water', 'water'], ['hot water', 'Domestic hot water', 'water'], ['sanitary', 'Sanitary', 'water'],
-  ['power', 'Power circuit', 'power'], ['lighting', 'Lighting circuit', 'power'],
+  ['rainwater', 'Rainwater', 'water'], ['fire', 'Fire protection', 'water'], ['refrigerant', 'Refrigerant (AC)', 'other'],
+  ['power', 'Power circuit', 'power'], ['lighting', 'Lighting circuit', 'power'], ['data', 'TV and data', 'other'],
 ];
 /** What a component draws when no load is entered for it, in watts, by family. */
 const FAMILY_WATTS: Record<string, number> = { light: 40, socket: 180, switch: 0, ahu: 2200, fridge: 150, panel: 0 };
@@ -2153,7 +2154,8 @@ export function openSystems(store: Store, say: Say): void {
       const length = members.reduce((s, m) => s + Math.hypot(m.bx - m.ax, m.by - m.ay), 0);
       // Whether what carries it is big enough for what it is designed to carry.
       const lines: string[] = [];
-      if (medium === 'power') {
+      if (medium === 'other') lines.push(members.length || components.length ? 'Not sized here' : 'Nothing on it yet');
+      else if (medium === 'power') {
         const watts = components.reduce((s, c) => s + Number(p.data?.[c.id]?.watts ?? FAMILY_WATTS[c.family] ?? 0), 0);
         const amps = system.design > 0 ? watts / system.design : 0;
         const breaker = BREAKERS.find((b) => b >= amps * 1.25);
@@ -2161,7 +2163,8 @@ export function openSystems(store: Store, say: Say): void {
         lines.push(breaker ? `${breaker} A breaker, ${CABLE[breaker]} mm² cable` : 'More than one 100 A circuit: split it');
         if (!breaker) warnings++;
       } else {
-        const limit = medium === 'air' ? 6 : 2;
+        // Water runs fast in fire mains, and only while they are in use.
+        const limit = medium === 'air' || system.kind === 'fire' ? 6 : 2;
         // What each run carries: the terminals it feeds, if the runs make a network from a source; else the whole design flow.
         const carried = networkFlows(members, components, system.design / 1000);
         // Friction along the runs: air or water at room temperature, in sheet steel duct or steel pipe.
@@ -2232,7 +2235,7 @@ export function openSystems(store: Store, say: Say): void {
           {},
           el('td', {}, name),
           el('td', {}, kind),
-          el('td', {}, design, medium === 'power' ? ' V' : ' L/s'),
+          medium === 'other' ? el('td', { textContent: '–' }) : el('td', {}, design, medium === 'power' ? ' V' : ' L/s'),
           el('td', { class: 'text', textContent: `${members.length} runs (${length.toFixed(1)} m), ${components.length} items` }),
           el('td', { class: 'text', textContent: lines.join('; ') }),
           el('td', { class: 'row' }, show, del),
@@ -2242,7 +2245,7 @@ export function openSystems(store: Store, say: Say): void {
     const add = el('button', { textContent: 'Add system' });
     add.addEventListener('click', () => put([...systems, { id: newId('system'), name: `System ${systems.length + 1}`, kind: 'supply air', design: 0 }]));
     body.replaceChildren(
-      el('p', { class: 'note', textContent: 'Put ducts, pipes, cable runs and equipment on a system from Properties. Air is checked against 6 m/s and water against 2 m/s at the design flow; a circuit\'s load gives its current, breaker and cable. Where the runs join into a network with terminals on it (diffusers, fixtures) the design flow is shared equally among the terminals and each run carries what it feeds, from the equipment outward; otherwise every run is taken to carry the whole design flow.' }),
+      el('p', { class: 'note', textContent: 'Put ducts, pipes, cable runs and equipment on a system from Properties. Air and fire mains are checked against 6 m/s and other water against 2 m/s at the design flow; a circuit\'s load gives its current, breaker and cable. Where the runs join into a network with terminals on it (diffusers, fixtures) the design flow is shared equally among the terminals and each run carries what it feeds, from the equipment outward; otherwise every run is taken to carry the whole design flow.' }),
       el('div', { class: 'table' }, systems.length ? table : el('div', { class: 'empty', textContent: 'No systems yet.' })),
       el('div', { class: 'row' }, add),
     );

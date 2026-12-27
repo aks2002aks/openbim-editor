@@ -712,3 +712,11 @@ h-dressing-table|Dressing Table w Mirror and Stool|Furniture|1200|950|1500|hardw
 h-curtain|Curtain-Open w Sheer|Furniture|2400|220|2600|fabric|home|is=curtain
 h-curtain-closed|Curtain-Closed w Sheer|Furniture|2400|220|2600|fabric|home|is=curtain closed
 h-blind|Blind-Venetian|Furniture|1500|60|1500|aluminium|home|is=blind at=900
+# Plant for a building's services, of our own design (families/machines.rs).
+eq-generator|Generator-Standby w Canopy|Electrical equipment|3600|1300|2100|aluminium|machine|is=generator
+eq-fire-pump-electric|Fire Pump-Electric|Mechanical equipment|1700|800|1100|steel|machine|is=firepump
+eq-fire-pump-diesel|Fire Pump-Diesel|Mechanical equipment|2500|950|1500|steel|machine|is=firepump diesel
+eq-jockey-pump|Jockey Pump|Mechanical equipment|420|320|950|steel|machine|is=jockey
+eq-fire-pump-controller|Fire Pump Controller|Electrical equipment|700|320|1600|steel|machine|is=controller
+eq-ev-charger-wall|EV Charger-Wall|Electrical equipment|300|180|620|aluminium|machine|is=charger at=700
+eq-ev-charger-post|EV Charger-Post w Two Outlets|Electrical equipment|360|340|1500|aluminium|machine|is=charger post
