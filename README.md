@@ -1,6 +1,14 @@
 <h1 align="center">OpenBIM Editor</h1>
 
 <p align="center">
+  <a href="docs/milenium-build.mp4"><img alt="Four residential towers rising floor by floor in OpenBIM Editor, from the empty site to the roof gardens" src="docs/milenium-build.gif" width="960"></a>
+</p>
+
+<p align="center">
+  <sub>Four towers on 11 levels, about 36,000 elements, modelled by an AI agent through the MCP server in this repository. The finished model is replayed here floor by floor; click it for the video.</sub>
+</p>
+
+<p align="center">
   <b>The open-source BIM editor with an AI door built in.</b><br>
   Model a building in your browser, or tell an AI what to draw and watch it appear. An MCP server ships in the box, so Claude, Gemini and any other MCP client can read and change your model through the editor's own core.<br>
   Open Revit and IFC files, hand your work on as IFC. No install, no account, no upload.
@@ -12,10 +20,6 @@
   <img alt="Core: Rust and WebAssembly" src="https://img.shields.io/badge/core-Rust%20%2B%20WebAssembly-b7410e">
   <img alt="Interface: TypeScript" src="https://img.shields.io/badge/interface-TypeScript-3178c6">
   <a href="CONTRIBUTING.md"><img alt="Pull requests welcome" src="https://img.shields.io/badge/pull%20requests-welcome-2ea44f"></a>
-</p>
-
-<p align="center">
-  <img alt="OpenBIM Editor showing a two-storey house in plan and 3D" src="docs/screenshot.jpg" width="900">
 </p>
 
 ## Draw with AI
@@ -52,6 +56,10 @@ The garage and the store in this picture were drawn that way: every wall, door, 
 ## What it is
 
 OpenBIM Editor is an original building-modelling program for the web. It aims to cover what architects and engineers use a desktop BIM suite such as Autodesk Revit for, as free software anyone can run, read and improve.
+
+<p align="center">
+  <img alt="OpenBIM Editor showing a two-storey house in plan and 3D" src="docs/screenshot.jpg" width="900">
+</p>
 
 - **The modelling core is Rust**, compiled to WebAssembly. It holds the model, every editing operation, undo and redo, plan and 3D geometry, schedules and file export.
 - **The interface is TypeScript** with Three.js: a ribbon, a Properties panel, a Project Browser, and plan, 3D, schedule and sheet views in resizable tabs.
