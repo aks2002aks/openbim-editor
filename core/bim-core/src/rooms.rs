@@ -11,6 +11,18 @@ struct Bound {
     half: f64,
 }
 
+/// Whether a point is within `reach` of the box round a line, which is all that most lines have to be asked.
+fn beside(p: Point, s: &Bound, reach: f64) -> bool {
+    p.x >= s.a.x.min(s.b.x) - reach && p.x <= s.a.x.max(s.b.x) + reach && p.y >= s.a.y.min(s.b.y) - reach && p.y <= s.a.y.max(s.b.y) + reach
+}
+
+/// The lines that bound the rooms of a level: the points where they meet, and from each the points it leads to with half
+/// the thickness of what lies between. Made once, it answers for any point of the level.
+pub struct RoomNet {
+    nodes: Vec<Point>,
+    next: Vec<Vec<(usize, f64)>>,
+}
+
 fn cross(a: Point, b: Point, c: Point) -> f64 {
     (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
 }
@@ -55,6 +67,11 @@ impl Project {
     /// loop of walls and room separation lines, at the walls' faces. None if
     /// the point is not enclosed.
     pub fn room_boundary_at(&self, level: &str, p: Point) -> Option<Vec<Point>> {
+        self.room_net(level).around(p)
+    }
+
+    /// The lines that bound the rooms of a level.
+    pub fn room_net(&self, level: &str) -> RoomNet {
         let mut bounds: Vec<Bound> = self
             .walls
             .iter()
@@ -79,7 +96,7 @@ impl Project {
                 let e = if end == 0 { bounds[i].a } else { bounds[i].b };
                 let mut best: Option<(f64, Point)> = None;
                 for (j, s) in bounds.iter().enumerate() {
-                    if i == j {
+                    if i == j || !beside(e, s, s.half + bounds[i].half + SLACK) {
                         continue;
                     }
                     let (t, d) = foot(e, s.a, s.b);
@@ -111,12 +128,22 @@ impl Project {
 
         // Nodes: ends, the points where an end sits on another line, and crossings.
         let mut nodes: Vec<Point> = vec![];
-        let mut node = |q: Point| match nodes.iter().position(|n| n.distance(q) < 1e-4) {
-            Some(i) => i,
-            None => {
+        // By the millimetre square each lies in, so that a point is held against its neighbours only.
+        let mut squares: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
+        let square = |n: f64| (n * 1e3).floor() as i64;
+        let mut node = |q: Point| {
+            let same = (square(q.x - 1e-4)..=square(q.x + 1e-4))
+                .flat_map(|x| (square(q.y - 1e-4)..=square(q.y + 1e-4)).map(move |y| (x, y)))
+                .filter_map(|at| squares.get(&at))
+                .flatten()
+                .copied()
+                .filter(|&i: &usize| nodes[i].distance(q) < 1e-4)
+                .min();
+            same.unwrap_or_else(|| {
                 nodes.push(q);
+                squares.entry((square(q.x), square(q.y))).or_default().push(nodes.len() - 1);
                 nodes.len() - 1
-            }
+            })
         };
         let mut cuts: Vec<Vec<(f64, usize)>> = bounds.iter().map(|s| vec![(0.0, node(s.a)), (1.0, node(s.b))]).collect();
         for i in 0..bounds.len() {
@@ -125,6 +152,11 @@ impl Project {
                     continue;
                 }
                 let (s, o) = (&bounds[i], &bounds[j]);
+                // Lines whose boxes lie apart neither touch nor cross.
+                let apart = |a: f64, b: f64, c: f64, d: f64| a.min(b) - 1e-3 > c.max(d) || c.min(d) - 1e-3 > a.max(b);
+                if apart(s.a.x, s.b.x, o.a.x, o.b.x) || apart(s.a.y, s.b.y, o.a.y, o.b.y) {
+                    continue;
+                }
                 // The other line's ends that lie on this one.
                 for e in [o.a, o.b] {
                     let (t, d) = foot(e, s.a, s.b);
@@ -158,6 +190,14 @@ impl Project {
             }
         }
 
+        RoomNet { nodes, next }
+    }
+}
+
+impl RoomNet {
+    /// The room round a point, at the faces of its walls. None where the walls do not close round it.
+    pub fn around(&self, p: Point) -> Option<Vec<Point>> {
+        let RoomNet { nodes, next } = self;
         // Start on the edge nearest the point, headed so that the point is on its left.
         let mut start: Option<(f64, usize, usize, f64)> = None;
         for (u, list) in next.iter().enumerate() {

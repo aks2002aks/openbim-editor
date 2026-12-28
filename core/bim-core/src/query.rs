@@ -8,7 +8,7 @@ impl Project {
     pub fn level_of(&self, sel: &Sel) -> Option<String> {
         match sel.kind {
             Kind::Opening => {
-                let o = self.openings.iter().find(|o| o.id == sel.id)?;
+                let o = crate::quick::find(&self.openings, &sel.id)?;
                 self.wall(&o.wall_id).map(|w| w.level_id.clone())
             }
             kind => self.list(kind).level(&sel.id),
@@ -19,9 +19,9 @@ impl Project {
     pub fn type_name(&self, sel: &Sel) -> Option<String> {
         match sel.kind {
             Kind::Wall => self.wall(&sel.id).and_then(|w| if w.curtain.is_some() { Some("Curtain wall".into()) } else { self.assembly("wall", w.type_id.as_deref()).map(|t| t.name.clone()) }),
-            Kind::Opening => self.openings.iter().find(|o| o.id == sel.id).and_then(|o| self.opening_type(&o.kind, o.type_id.as_deref())).map(|t| t.name.clone()),
-            Kind::Slab => self.slabs.iter().find(|s| s.id == sel.id).and_then(|s| self.assembly("floor", Some(s.type_id.as_deref()?))).map(|t| t.name.clone()),
-            Kind::Component => self.components.iter().find(|c| c.id == sel.id).and_then(|c| self.family_info(&c.family)).map(|f| f.name),
+            Kind::Opening => crate::quick::find(&self.openings, &sel.id).and_then(|o| self.opening_type(&o.kind, o.type_id.as_deref())).map(|t| t.name.clone()),
+            Kind::Slab => crate::quick::find(&self.slabs, &sel.id).and_then(|s| self.assembly("floor", Some(s.type_id.as_deref()?))).map(|t| t.name.clone()),
+            Kind::Component => crate::quick::find(&self.components, &sel.id).and_then(|c| self.family_info(&c.family)).map(|f| f.name),
             _ => None,
         }
     }
@@ -41,10 +41,23 @@ impl Project {
             return self.grids.iter().find(|g| g.id == sel.id).map(|g| format!("Grid {}", g.label));
         }
         if sel.kind == Kind::Room {
-            return self.rooms.iter().find(|r| r.id == sel.id).map(|r| r.name.clone());
+            return crate::quick::find(&self.rooms, &sel.id).map(|r| r.name.clone());
         }
         if sel.kind == Kind::Section {
             return self.sections.iter().find(|s| s.id == sel.id).map(|s| s.name.clone());
+        }
+        // Within a job that asks for many names, the numbers are known already.
+        if let Some(n) = crate::quick::number(self, &sel.id) {
+            let word = match sel.kind {
+                Kind::Opening => crate::quick::find(&self.openings, &sel.id).map(|o| if o.kind == "door" { "Door".to_string() } else { "Window".into() }),
+                Kind::Slab => crate::quick::find(&self.slabs, &sel.id).map(|s| capitalise(&s.kind)),
+                Kind::Member => crate::quick::find(&self.members, &sel.id).map(|m| capitalise(&m.role)),
+                Kind::Wall | Kind::Column | Kind::Stair | Kind::Component => Some(capitalise(sel.kind.word())),
+                _ => None,
+            };
+            if let Some(word) = word {
+                return Some(format!("{word} {n}"));
+            }
         }
         let level = self.level_of(sel)?;
         let numbered = |word: &str, peers: Vec<&str>| {
@@ -52,7 +65,7 @@ impl Project {
         };
         Some(match sel.kind {
             Kind::Opening => {
-                let kind = &self.openings.iter().find(|o| o.id == sel.id)?.kind;
+                let kind = &crate::quick::find(&self.openings, &sel.id)?.kind;
                 let peers = self
                     .openings
                     .iter()
@@ -62,13 +75,13 @@ impl Project {
                 numbered(if kind == "door" { "Door" } else { "Window" }, peers)
             }
             Kind::Slab => {
-                let kind = &self.slabs.iter().find(|s| s.id == sel.id)?.kind;
+                let kind = &crate::quick::find(&self.slabs, &sel.id)?.kind;
                 let peers = self.slabs.iter().filter(|s| s.level_id == level && &s.kind == kind).map(|s| s.id.as_str()).collect();
                 numbered(&capitalise(kind), peers)
             }
             Kind::Member => {
                 // A beam is numbered among the beams, a duct among the ducts.
-                let role = &self.members.iter().find(|m| m.id == sel.id)?.role;
+                let role = &crate::quick::find(&self.members, &sel.id)?.role;
                 let peers = self.members.iter().filter(|m| m.level_id == level && &m.role == role).map(|m| m.id.as_str()).collect();
                 numbered(&capitalise(role), peers)
             }
@@ -82,7 +95,7 @@ impl Project {
     /// The point in plan a tag's leader points at: the middle of the element.
     pub fn anchor(&self, sel: &Sel) -> Option<Point> {
         if sel.kind == Kind::Opening {
-            let o = self.openings.iter().find(|o| o.id == sel.id)?;
+            let o = crate::quick::find(&self.openings, &sel.id)?;
             let w = self.wall(&o.wall_id)?;
             let t = o.offset / if w.length() > 0.0 { w.length() } else { 1.0 };
             return Some(Point::new(w.ax + (w.bx - w.ax) * t, w.ay + (w.by - w.ay) * t));
@@ -104,7 +117,7 @@ impl Project {
                 }
             }
             Kind::Slab => {
-                let s = self.slabs.iter().find(|s| s.id == sel.id)?;
+                let s = crate::quick::find(&self.slabs, &sel.id)?;
                 match (&s.material_id, &s.type_id) {
                     (Some(id), _) => self.material(id),
                     (None, Some(ty)) if s.kind == "floor" => self
@@ -115,17 +128,17 @@ impl Project {
                 }
             }
             Kind::Component => {
-                let c = self.components.iter().find(|c| c.id == sel.id)?;
+                let c = crate::quick::find(&self.components, &sel.id)?;
                 let own = self.family_info(&c.family).map(|f| f.material_id);
                 self.material(c.material_id.as_deref().or(own.as_deref())?)
             }
-            Kind::Column => self.columns.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
+            Kind::Column => crate::quick::find(&self.columns, &sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
             Kind::Stair => self.stairs.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
             Kind::Ramp => self.ramps.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
             Kind::Railing => self.railings.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
-            Kind::Member => self.members.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
+            Kind::Member => crate::quick::find(&self.members, &sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
             Kind::Footing => self.footings.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
-            Kind::Extrusion => self.extrusions.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
+            Kind::Extrusion => crate::quick::find(&self.extrusions, &sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
             Kind::Topo => self.topos.iter().find(|c| c.id == sel.id)?.material_id.as_deref().and_then(|id| self.material(id)),
             _ => None,
         }
@@ -139,7 +152,7 @@ impl Project {
         let Some(view) = index(view_phase) else { return "new" };
         let own = self.phasing.get(&sel.id);
         let host = (sel.kind == crate::model::Kind::Opening && own.is_none())
-            .then(|| self.openings.iter().find(|o| o.id == sel.id).and_then(|o| self.phasing.get(&o.wall_id)))
+            .then(|| crate::quick::find(&self.openings, &sel.id).and_then(|o| self.phasing.get(&o.wall_id)))
             .flatten();
         let phasing = own.or(host);
         let created = phasing.and_then(|p| p.created.as_deref()).and_then(index).unwrap_or(0);

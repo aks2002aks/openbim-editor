@@ -468,6 +468,41 @@ impl Builder<'_> {
 
 /// The whole model as triangles.
 pub fn scene(project: &Project) -> Scene {
+    crate::quick::with(project, || whole(project))
+}
+
+fn whole(project: &Project) -> Scene {
+    let mut b = Builder { project, scene: without_components(project), skew: [None, None] };
+    for c in &project.components {
+        let Some(level) = project.level(&c.level_id) else { continue };
+        b.solids(&project.component_pieces(c), level.elevation, Kind::Component, &c.id, &c.level_id);
+    }
+    b.scene
+}
+
+/// One component by itself, as if it stood unturned at the origin on a level at height 0.
+pub fn component_alone(project: &Project, c: &crate::model::Component) -> Scene {
+    let mut b = Builder { project, scene: Scene::default(), skew: [None, None] };
+    let at_origin: Vec<Solid> = project.component_pieces(c).into_iter().map(|s| Solid { origin: Point::new(0.0, 0.0), angle: 0.0, ..s }).collect();
+    b.solids(&at_origin, 0.0, Kind::Component, &c.id, &c.level_id);
+    b.scene
+}
+
+/// One component as it stands in the model.
+pub fn component_in_place(project: &Project, c: &crate::model::Component) -> Scene {
+    let mut b = Builder { project, scene: Scene::default(), skew: [None, None] };
+    if let Some(level) = project.level(&c.level_id) {
+        b.solids(&project.component_pieces(c), level.elevation, Kind::Component, &c.id, &c.level_id);
+    }
+    b.scene
+}
+
+/// The model without its components.
+pub fn without_components(project: &Project) -> Scene {
+    crate::quick::with(project, || all_but_components(project))
+}
+
+fn all_but_components(project: &Project) -> Scene {
     let mut b = Builder { project, scene: Scene::default(), skew: [None, None] };
     let p = project;
 
@@ -482,10 +517,8 @@ pub fn scene(project: &Project) -> Scene {
         let half = wall.thickness / 2.0;
         if let Some(grid) = wall.curtain {
             // A curtain wall: glass and mullions on its grid lines, left open where a door or window stands in it.
-            let mut gaps: Vec<(f64, f64, f64, f64, &crate::model::Opening)> = p
-                .openings
-                .iter()
-                .filter(|o| o.wall_id == wall.id)
+            let mut gaps: Vec<(f64, f64, f64, f64, &crate::model::Opening)> = crate::quick::openings_of(p, &wall.id)
+                .into_iter()
                 .map(|o| ((o.offset - o.width / 2.0).max(0.0), (o.offset + o.width / 2.0).min(length), o.sill, (o.sill + o.height).min(wall.height), o))
                 .collect();
             gaps.sort_by(|x, y| x.0.total_cmp(&y.0));
@@ -545,10 +578,8 @@ pub fn scene(project: &Project) -> Scene {
         if let Some(arc) = wall_arc(wall) {
             // A curved wall: a short straight piece for each step round its arc, left open at its doors and windows.
             let total = crate::geometry::path_length(&arc);
-            let cuts: Vec<(f64, f64, f64, f64, &crate::model::Opening)> = p
-                .openings
-                .iter()
-                .filter(|o| o.wall_id == wall.id)
+            let cuts: Vec<(f64, f64, f64, f64, &crate::model::Opening)> = crate::quick::openings_of(p, &wall.id)
+                .into_iter()
                 .map(|o| ((o.offset - o.width / 2.0).max(0.0), (o.offset + o.width / 2.0).min(total), o.sill, (o.sill + o.height).min(wall.height), o))
                 .collect();
             let start = b.mark();
@@ -591,10 +622,8 @@ pub fn scene(project: &Project) -> Scene {
         // Half the thickness at the top, for a tapered wall, and the height it is reached at.
         let taper = (wall.taper.map_or(half, |t| t.max(0.02) / 2.0), wall.height);
         // What is cut out of the wall: its doors and windows, and any void extrusion that passes through it.
-        let mut cuts: Vec<(f64, f64, f64, f64, Option<&crate::model::Opening>)> = p
-            .openings
-            .iter()
-            .filter(|o| o.wall_id == wall.id)
+        let mut cuts: Vec<(f64, f64, f64, f64, Option<&crate::model::Opening>)> = crate::quick::openings_of(p, &wall.id)
+                .into_iter()
             .map(|o| ((o.offset - o.width / 2.0).max(0.0), (o.offset + o.width / 2.0).min(length), o.sill, (o.sill + o.height).min(wall.height), Some(o)))
             .collect();
         cuts.extend(p.wall_void_cuts(wall).into_iter().map(|(x0, x1, sill, top)| (x0, x1, sill, top, None)));
@@ -754,7 +783,7 @@ pub fn scene(project: &Project) -> Scene {
 
         // Where an opening is not a rectangle, the wall goes on between its outline and the rectangle round it.
         let start = b.mark();
-        for o in p.openings.iter().filter(|o| o.wall_id == wall.id) {
+        for o in crate::quick::openings_of(p, &wall.id).into_iter() {
             let (x0, x1, top) = ((o.offset - o.width / 2.0).max(0.0), (o.offset + o.width / 2.0).min(length), (o.sill + o.height).min(wall.height));
             if let Some(outline) = crate::openings::outline(p.opening_type(&o.kind, o.type_id.as_deref()), &o.kind, x1 - x0, top - o.sill) {
                 for piece in crate::openings::spandrels(&outline, top - o.sill) {
@@ -1246,7 +1275,7 @@ pub fn scene(project: &Project) -> Scene {
     // and a base plate under a column with its four anchors.
     for (id, end, kind, width, height, thick, bolts) in p.connections() {
         let start = b.mark();
-        if let Some(c) = p.columns.iter().find(|c| c.id == id) {
+        if let Some(c) = crate::quick::find(&p.columns, &id) {
             let Some(level) = p.level(&c.level_id) else { continue };
             let f = Frame::new(Point::new(c.x, c.y), level.elevation, c.rotation.to_radians());
             b.boxed(&f, -width / 2.0, width / 2.0, -thick, 0.0, -height / 2.0, height / 2.0);
@@ -1257,7 +1286,7 @@ pub fn scene(project: &Project) -> Scene {
             b.item(start, Kind::Column, &c.id, &c.level_id, "mullion", false);
             continue;
         }
-        let Some(m) = p.members.iter().find(|m| m.id == id) else { continue };
+        let Some(m) = crate::quick::find(&p.members, &id) else { continue };
         let Some(level) = p.level(&m.level_id) else { continue };
         let (a, z) = (Point::new(m.ax, m.ay), Point::new(m.bx, m.by));
         let length = a.distance(z);
@@ -1373,11 +1402,6 @@ pub fn scene(project: &Project) -> Scene {
         }
         let role = if e.void { "void" } else if e.mass == Some(true) { "mass" } else { "structure" };
         b.item(start, Kind::Extrusion, &e.id, &e.level_id, role, role == "structure");
-    }
-
-    for c in &p.components {
-        let Some(level) = p.level(&c.level_id) else { continue };
-        b.solids(&p.component_pieces(c), level.elevation, Kind::Component, &c.id, &c.level_id);
     }
 
     b.scene

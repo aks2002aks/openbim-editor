@@ -138,7 +138,8 @@ export class ViewMarks {
       if (this.tool) this.setTool('');
       return;
     }
-    paintMarks(this.ctx, follow(this.of(view.name), view.boxes), view.map);
+    const marks = this.of(view.name);
+    paintMarks(this.ctx, marks.length ? follow(marks, view.boxes) : [], view.map);
     if (this.tool && this.tool !== 'erase' && this.caught) {
       // A small square on the corner the next click will take.
       const [x, y] = view.map.toScreen(this.caught[0], this.caught[1]);

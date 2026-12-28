@@ -110,6 +110,11 @@ export class Together {
     window.addEventListener('beforeunload', (e) => {
       if (this.project && this.canEdit && (this.inFlight || store.localChanges())) e.preventDefault();
     });
+    // A window that closes or loads afresh says so, so that its turn to edit is free at once for the next one.
+    window.addEventListener('pagehide', () => {
+      if (!this.project || !this.conn) return;
+      void fetch(`/api/live/${this.project.id}/bye`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ conn: this.conn }), credentials: 'same-origin' }).catch(() => {});
+    });
   }
 
   subscribe(fn: () => void): void {

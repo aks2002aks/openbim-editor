@@ -105,6 +105,33 @@ export interface SceneItem {
   count: number;
 }
 
+/** A run of the drawing with its lines (core/bim-core/src/drawing.rs). */
+export interface DrawnRun extends SceneItem {
+  /** Its first corner among the lines, and how many it has there. */
+  edgeStart: number;
+  edgeCount: number;
+  closed: boolean;
+  /** The same for two runs with the very same triangles. */
+  key: string;
+}
+/** The model ready to be drawn: each different component once, with where its copies stand. */
+export interface Drawing {
+  items: DrawnRun[];
+  shapes: { full: DrawnRun[]; plain: DrawnRun[]; plainest: DrawnRun[]; middle: [number, number, number]; reach: number }[];
+  copies: { id: string; levelId: string; shape: number }[];
+  positions: Float32Array;
+  normals: Float32Array;
+  edges: Float32Array;
+  /** Six numbers for each of `items`: its least and greatest x, y and z. */
+  bounds: Float32Array;
+  /** Four numbers for each copy: x, y, z, and the angle it is turned by. */
+  places: Float32Array;
+}
+/** The lines along the edges of a run of triangles, six numbers each. */
+export const edgesOf = wasm.edgesOf;
+/** Whether a run of triangles is a closed solid: every edge is walked as often one way as the other. */
+export const isClosed = wasm.isClosed;
+
 /** One thing for the plan view to paint, worked out by the core: in plan metres, in painting order. */
 export type PlanItem =
   | { t: 'fitting'; id: string; role: string; kind: 'elbow' | 'coupling' | 'tee' | 'cross'; x: number; y: number; size: number }

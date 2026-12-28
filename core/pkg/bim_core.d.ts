@@ -2,6 +2,24 @@
 /* eslint-disable */
 
 /**
+ * See `bim_core::drawing`. Each list can be taken once.
+ */
+export class Drawing {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    bounds(): Float32Array;
+    edges(): Float32Array;
+    /**
+     * JSON: `{ items, shapes, copies }`.
+     */
+    facts(): string;
+    normals(): Float32Array;
+    places(): Float32Array;
+    positions(): Float32Array;
+}
+
+/**
  * A project with its history, clipboard and the drag in progress. Every
  * change the interface makes to a project is a method here.
  */
@@ -93,6 +111,11 @@ export class Editor {
      * Take in the server's whole copy, keeping what was done here since.
      */
     catchUp(json: string): void;
+    /**
+     * The elements of one group that run into those of another by more than `tolerance` millimetres, as JSON:
+     * `{ found: [{ firstKind, first, secondKind, second, at }], first, second }`.
+     */
+    clashes(first: string, second: string, tolerance: number): string;
     clearEqualSpacing(selection: string): void;
     clipboardExport(): string;
     clipboardImport(json: string): number;
@@ -120,6 +143,10 @@ export class Editor {
      */
     dragEnd(): boolean;
     dragTo(x: number, y: number, free: boolean, reach: number): void;
+    /**
+     * The whole model ready to be drawn: each different component once, with where its copies stand.
+     */
+    drawing(): Drawing;
     /**
      * Returns the copies, as a selection.
      */
@@ -356,6 +383,16 @@ export function componentParts(family: string, width: number, depth: number, hei
 export function coreVersion(): string;
 
 /**
+ * The lines along the edges of a run of triangles, six numbers each.
+ */
+export function edgesOf(run: Float32Array): Float32Array;
+
+/**
+ * Whether a run of triangles is a closed solid.
+ */
+export function isClosed(run: Float32Array): boolean;
+
+/**
  * The lists the interface offers (families, patterns, categories and so on), as JSON.
  */
 export function library(): string;
@@ -445,11 +482,19 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly __wbg_drawing_free: (a: number, b: number) => void;
     readonly __wbg_editor_free: (a: number, b: number) => void;
     readonly __wbg_scene_free: (a: number, b: number) => void;
     readonly buildSchedule: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly componentParts: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly coreVersion: (a: number) => void;
+    readonly drawing_bounds: (a: number, b: number) => void;
+    readonly drawing_edges: (a: number, b: number) => void;
+    readonly drawing_facts: (a: number, b: number) => void;
+    readonly drawing_normals: (a: number, b: number) => void;
+    readonly drawing_places: (a: number, b: number) => void;
+    readonly drawing_positions: (a: number, b: number) => void;
+    readonly edgesOf: (a: number, b: number, c: number) => void;
     readonly editor_accept: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly editor_addBeamSystem: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly editor_addColumn: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
@@ -489,6 +534,7 @@ export interface InitOutput {
     readonly editor_canRedo: (a: number) => number;
     readonly editor_canUndo: (a: number) => number;
     readonly editor_catchUp: (a: number, b: number, c: number, d: number) => void;
+    readonly editor_clashes: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly editor_clearEqualSpacing: (a: number, b: number, c: number, d: number) => void;
     readonly editor_clipboardExport: (a: number, b: number) => void;
     readonly editor_clipboardImport: (a: number, b: number, c: number, d: number) => void;
@@ -503,6 +549,7 @@ export interface InitOutput {
     readonly editor_dragBegin: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => void;
     readonly editor_dragEnd: (a: number) => number;
     readonly editor_dragTo: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly editor_drawing: (a: number) => number;
     readonly editor_duplicate: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly editor_endBatch: (a: number) => void;
     readonly editor_extendLine: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
@@ -580,6 +627,7 @@ export interface InitOutput {
     readonly editor_ungroup: (a: number, b: number, c: number, d: number) => void;
     readonly editor_unshare: (a: number) => void;
     readonly editor_wallAt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+    readonly isClosed: (a: number, b: number) => number;
     readonly library: (a: number) => void;
     readonly newProject: (a: number, b: number, c: number) => void;
     readonly parseProject: (a: number, b: number, c: number) => void;

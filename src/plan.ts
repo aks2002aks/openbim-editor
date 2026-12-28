@@ -39,6 +39,8 @@ const isArea = (tool: Tool): tool is AreaTool =>
   tool === 'floor' || tool === 'roof' || tool === 'ceiling' || tool === 'pad' || tool === 'topo' || tool === 'dimangular' || tool === 'room' || tool === 'extrusion' || tool === 'shaft' || tool === 'beamsystem' || isDetail(tool);
 
 /** How near, in pixels, the pointer must be to a wall end or a handle to catch it. */
+/** The farthest the plan zooms out, in pixels to a metre: two kilometres across an ordinary screen. */
+const FAR = 0.5;
 const SNAP_PX = 10;
 /** The pointer's slack, in pixels, when picking thin things. */
 const PICK_PX = 6;
@@ -206,7 +208,7 @@ export class PlanView {
       this.cx = (b.minX + b.maxX) / 2;
       this.cy = (b.minY + b.maxY) / 2;
       const fit = Math.min(this.viewW / Math.max(b.maxX - b.minX, 1), this.viewH / Math.max(b.maxY - b.minY, 1));
-      this.scale = Math.min(400, Math.max(8, fit * 0.8));
+      this.scale = Math.min(400, Math.max(FAR, fit * 0.8));
     }
     this.onZoom(Math.round((this.scale / 60) * 100));
     this.draw();
@@ -297,7 +299,7 @@ export class PlanView {
 
   /** Show the plan at a paper scale on screen, 1 to `one`, taking a screen as 96 dots to the inch. */
   setPaperScale(one: number): void {
-    this.scale = Math.min(4000, Math.max(2, 96 / 0.0254 / one));
+    this.scale = Math.min(4000, Math.max(FAR, 96 / 0.0254 / one));
     this.onZoom?.(Math.round((this.scale / 60) * 100));
     this.draw();
   }
@@ -626,7 +628,7 @@ export class PlanView {
   private wheel(e: WheelEvent): void {
     e.preventDefault();
     const before = this.world(e);
-    this.scale = Math.min(400, Math.max(8, this.scale * Math.exp(-e.deltaY * 0.0015)));
+    this.scale = Math.min(400, Math.max(FAR, this.scale * Math.exp(-e.deltaY * 0.0015)));
     const after = this.world(e);
     this.cx += before.x - after.x;
     this.cy += before.y - after.y;
@@ -746,6 +748,56 @@ export class PlanView {
     if (!this.paper) this.onDrawn();
   }
 
+  /** Paints plan items one after another on the canvas in hand. */
+  private paintAll(items: PlanItem[], selected: Set<string>): void {
+    const ctx = this.ctx;
+    for (const item of items) {
+      const id = 'id' in item ? item.id : null;
+      tint = (id && !this.paper && this.view.colourOf(id)) || null;
+      // A rule can ask for dashed or heavy lines: every line of the element is drawn so.
+      const ruled = id && !this.paper ? this.view.filterLines.get(id) : undefined;
+      this.ruleLine = ruled ?? '';
+      if (ruled) {
+        // Every line the element draws goes through here: dashed, or twice as heavy.
+        const plain = CanvasRenderingContext2D.prototype.stroke;
+        (ctx as { stroke: unknown }).stroke = function (this: CanvasRenderingContext2D, path?: Path2D) {
+          const [dash, width] = [this.getLineDash(), this.lineWidth];
+          const cap = this.lineCap;
+          // Dashes as long as the line is thick, with square ends that do not close the gaps.
+          if (ruled === 'dashed') {
+            this.lineCap = 'butt';
+            this.setLineDash([Math.max(7, width), Math.max(4, width * 0.6)]);
+          }
+          else this.lineWidth = Math.max(width * 2, 2.5);
+          if (path) plain.call(this, path);
+          else (plain as unknown as (this: CanvasRenderingContext2D) => void).call(this);
+          this.setLineDash(dash);
+          this.lineWidth = width;
+          this.lineCap = cap;
+        };
+      }
+      try {
+        this.paint(item, !!id && selected.has(id));
+      } finally {
+        tint = null;
+        if (ruled) delete (ctx as { stroke?: unknown }).stroke;
+      }
+    }
+  }
+
+  /** Tells which plan items reach into the window. What is written beside elements, such as names and dimensions, always counts. */
+  private inView(): (item: PlanItem) => boolean {
+    const slack = 40 / this.scale;
+    const [w, h] = [this.viewW / 2 / this.scale + slack, this.viewH / 2 / this.scale + slack];
+    const [x0, y0, x1, y1] = [this.cx - w, this.cy - h, this.cx + w, this.cy + h];
+    return (item) => {
+      let box = this.reaches.get(item);
+      if (box === undefined) this.reaches.set(item, (box = reachOf(item)));
+      return !box || (box[0] <= x1 && box[2] >= x0 && box[1] <= y1 && box[3] >= y0);
+    };
+  }
+  private reaches = new WeakMap<PlanItem, [number, number, number, number] | null>();
+
   private redraw(): void {
     const ctx = this.ctx;
     const w = this.viewW;
@@ -816,7 +868,11 @@ export class PlanView {
       ctx.clip();
     }
     const sills = new Map(this.store.project.openings.map((o) => [o.id, o.sill]));
+    /** What a phase greys or reddens is painted by itself and laid on in one go: a filter on each stroke would keep the graphics chip busy for minutes. */
+    const layers: { filter: string; items: PlanItem[] }[] = [];
+    const inView = this.paper ? () => true : this.inView();
     for (const item of this.store.plan()) {
+      if (!inView(item)) continue;
       // A door or window wholly above the cut plane is not cut by it: the wall shows unbroken.
       if (item.t === 'opening' && (sills.get(item.id) ?? 0) >= this.view.cutHeight) continue;
       if (this.view.planHidden.has(planCategory(item))) continue;
@@ -825,39 +881,36 @@ export class PlanView {
       if (id && (this.view.isHidden(id) || this.view.inOtherOption(this.store.project, id))) continue;
       const status = id ? statuses[id] : undefined;
       if (status === 'hidden') continue;
-      ctx.filter = status === 'existing' ? 'opacity(0.4) grayscale(1)' : status === 'demolished' ? 'opacity(0.75) sepia(1) saturate(8) hue-rotate(-50deg)' : 'none';
-      tint = (id && !this.paper && this.view.colourOf(id)) || null;
-      // A rule can ask for dashed or heavy lines: every line of the element is drawn so.
-      const ruled = id && !this.paper ? this.view.filterLines.get(id) : undefined;
-      this.ruleLine = ruled ?? '';
       if (item.t === 'wallBelow' && !this.view.showBelow) continue;
-      if (ruled) {
-        // Every line the element draws goes through here: dashed, or twice as heavy.
-        const plain = CanvasRenderingContext2D.prototype.stroke;
-        (ctx as { stroke: unknown }).stroke = function (this: CanvasRenderingContext2D, path?: Path2D) {
-          const [dash, width] = [this.getLineDash(), this.lineWidth];
-          const cap = this.lineCap;
-          // Dashes as long as the line is thick, with square ends that do not close the gaps.
-          if (ruled === 'dashed') {
-            this.lineCap = 'butt';
-            this.setLineDash([Math.max(7, width), Math.max(4, width * 0.6)]);
-          }
-          else this.lineWidth = Math.max(width * 2, 2.5);
-          if (path) plain.call(this, path);
-          else (plain as unknown as (this: CanvasRenderingContext2D) => void).call(this);
-          this.setLineDash(dash);
-          this.lineWidth = width;
-          this.lineCap = cap;
-        };
-      }
-      try {
-        this.paint(item, !!id && selected.has(id));
-      } finally {
-        tint = null;
-        if (ruled) delete (ctx as { stroke?: unknown }).stroke;
-      }
+      const filter = status === 'existing' ? 'opacity(0.4) grayscale(1)' : status === 'demolished' ? 'opacity(0.75) sepia(1) saturate(8) hue-rotate(-50deg)' : 'none';
+      if (layers.at(-1)?.filter === filter) layers.at(-1)!.items.push(item);
+      else layers.push({ filter, items: [item] });
     }
-    ctx.filter = 'none';
+    // Where they are mixed all through, what is there already goes first, then what is new, then what comes down.
+    if (layers.length > 12) {
+      const sorted = ['opacity(0.4) grayscale(1)', 'none', 'opacity(0.75) sepia(1) saturate(8) hue-rotate(-50deg)'].map((filter) => ({ filter, items: layers.filter((l) => l.filter === filter).flatMap((l) => l.items) }));
+      layers.splice(0, layers.length, ...sorted.filter((l) => l.items.length));
+    }
+    for (const { filter, items } of layers) {
+      if (filter === 'none') {
+        this.paintAll(items, selected);
+        continue;
+      }
+      const sheet = document.createElement('canvas');
+      [sheet.width, sheet.height] = [ctx.canvas.width, ctx.canvas.height];
+      this.ctx = sheet.getContext('2d')!;
+      this.ctx.setTransform(ctx.getTransform());
+      try {
+        this.paintAll(items, selected);
+      } finally {
+        this.ctx = ctx;
+      }
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.filter = filter;
+      ctx.drawImage(sheet, 0, 0);
+      ctx.restore();
+    }
     if (crop) {
       ctx.restore();
       const [x0, y0] = this.toScreen(crop.minX, crop.minY);
@@ -976,7 +1029,7 @@ export class PlanView {
       case 'fitting': {
         // Where runs meet: a filled block, a little larger than the runs.
         const [x, y] = this.toScreen(item.x, item.y);
-        const r = Math.max(3, item.size * this.scale * 0.65);
+        const r = Math.max(this.least(3), item.size * this.scale * 0.65);
         ctx.fillStyle = css(lit ? '--accent' : '--service');
         ctx.setLineDash([]);
         if (item.role === 'pipe' || item.role === 'conduit') {
@@ -1015,7 +1068,7 @@ export class PlanView {
 
   private grid(w: number, h: number): void {
     const { ctx } = this;
-    const step = this.scale >= 40 ? 0.5 : this.scale >= 15 ? 1 : 5;
+    const step = this.scale >= 40 ? 0.5 : this.scale >= 15 ? 1 : this.scale >= 3 ? 5 : this.scale >= 0.6 ? 25 : 100;
     const left = -w / 2 / this.scale + this.cx;
     const top = -h / 2 / this.scale + this.cy;
     ctx.lineWidth = 1;
@@ -1135,7 +1188,7 @@ export class PlanView {
     const { ctx } = this;
     const [ax, ay] = this.toScreen(wall.ax, wall.ay);
     const [bx, by] = this.toScreen(wall.bx, wall.by);
-    const width = Math.max(2, wall.thickness * this.scale);
+    const width = Math.max(this.least(2), wall.thickness * this.scale);
     if (wall.arc?.length) {
       // A curved wall: its arc, as thick as the wall.
       ctx.strokeStyle = colour;
@@ -1625,6 +1678,9 @@ export class PlanView {
   /** A room's name and area at its middle. */
   private roomLabel(name: string, area: number, mx: number, my: number): void {
     const { ctx } = this;
+    // From far away a small room has no space for its name, and the names would lie on each other.
+    const side = Math.sqrt(area) * this.scale;
+    if (!this.paper && (side < 30 || name.length * 6.5 > side * 2.5)) return;
     const [x, y] = this.toScreen(mx, my);
     ctx.textAlign = 'center';
     ctx.fillStyle = css('--text');
@@ -1639,8 +1695,8 @@ export class PlanView {
   private columnTurned(c: { x: number; y: number; width: number; depth: number; rotation: number }, lit: boolean): void {
     const { ctx } = this;
     const [sx, sy] = this.toScreen(c.x, c.y);
-    const w = Math.max(4, c.width * this.scale);
-    const d = Math.max(4, c.depth * this.scale);
+    const w = Math.max(this.least(4), c.width * this.scale);
+    const d = Math.max(this.least(4), c.depth * this.scale);
     ctx.save();
     ctx.translate(sx, sy);
     ctx.rotate((c.rotation * Math.PI) / 180);
@@ -1649,11 +1705,16 @@ export class PlanView {
     ctx.restore();
   }
 
+  /** The least size something small is drawn at, so that it stays visible. Smaller from far away, where the pieces would run into each other. */
+  private least(px: number): number {
+    return this.paper || this.scale >= 8 ? px : Math.max(0.6, (px * this.scale) / 8);
+  }
+
   private column(x: number, y: number, width: number, depth: number, lit: boolean): void {
     const { ctx } = this;
     const [sx, sy] = this.toScreen(x, y);
-    const w = Math.max(4, width * this.scale);
-    const d = Math.max(4, depth * this.scale);
+    const w = Math.max(this.least(4), width * this.scale);
+    const d = Math.max(this.least(4), depth * this.scale);
     ctx.fillStyle = css(lit ? '--accent' : '--wall');
     ctx.fillRect(sx - w / 2, sy - d / 2, w, d);
   }
@@ -1664,7 +1725,7 @@ export class PlanView {
     const [ax, ay] = this.toScreen(m.ax, m.ay);
     const [bx, by] = this.toScreen(m.bx, m.by);
     const length = Math.hypot(bx - ax, by - ay);
-    const half = Math.max(1.5, (m.width * this.scale) / 2);
+    const half = Math.max(this.least(1.5), (m.width * this.scale) / 2);
     ctx.save();
     ctx.translate(ax, ay);
     ctx.rotate(Math.atan2(by - ay, bx - ax));
@@ -1672,7 +1733,7 @@ export class PlanView {
     ctx.lineCap = 'butt';
     ctx.beginPath();
     if (m.role === 'pipe' || m.role === 'conduit') {
-      ctx.lineWidth = Math.max(m.role === 'pipe' ? 2.5 : 1.5, half * 2);
+      ctx.lineWidth = Math.max(this.least(m.role === 'pipe' ? 2.5 : 1.5), half * 2);
       ctx.moveTo(0, 0);
       ctx.lineTo(length, 0);
     } else {
@@ -2101,7 +2162,7 @@ export class PlanView {
     const { ctx } = this;
     const [cx, cy] = this.toScreen(o.x, o.y);
     const w = o.width * this.scale;
-    const t = Math.max(2, o.thickness * this.scale);
+    const t = Math.max(this.least(2), o.thickness * this.scale);
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(o.angle);
@@ -2242,4 +2303,45 @@ export function arcThrough(a: Point, through: Point, b: Point): Point[] {
   for (let i = 1; i < steps; i++) out.push({ x: cx + r * Math.cos(a0 + (sweep * i) / steps), y: cy + r * Math.sin(a0 + (sweep * i) / steps) });
   out.push(b);
   return out;
+}
+
+/** The box round a plan item in plan metres. Null for what has no size of its own there. */
+function reachOf(item: PlanItem): [number, number, number, number] | null {
+  let points: [number, number][];
+  let round = 0;
+  switch (item.t) {
+    case 'area':
+      points = item.points.map((p) => [p.x, p.y]);
+      break;
+    case 'wall':
+      points = [[item.ax, item.ay], [item.bx, item.by], ...item.arc.map((p): [number, number] => [p.x, p.y]), ...(item.outline ?? []).map((p): [number, number] => [p.x, p.y])];
+      round = item.thickness + (item.lean ?? 0) + 0.3;
+      break;
+    case 'wallBelow':
+    case 'member':
+    case 'stair':
+    case 'ramp':
+    case 'railing':
+      points = [[item.ax, item.ay], [item.bx, item.by]];
+      round = item.t === 'wallBelow' ? item.thickness : 'width' in item ? item.width : 0.3;
+      break;
+    case 'component':
+    case 'column':
+    case 'footing':
+      points = [[item.x, item.y]];
+      round = item.width + item.depth;
+      break;
+    case 'opening':
+      points = [[item.x, item.y]];
+      round = item.width * 1.5 + item.thickness;
+      break;
+    case 'fitting':
+      points = [[item.x, item.y]];
+      round = item.size * 2;
+      break;
+    default:
+      return null;
+  }
+  const [xs, ys] = [points.map((p) => p[0]), points.map((p) => p[1])];
+  return points.length ? [Math.min(...xs) - round, Math.min(...ys) - round, Math.max(...xs) + round, Math.max(...ys) + round] : null;
 }

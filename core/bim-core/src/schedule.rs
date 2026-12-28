@@ -59,21 +59,22 @@ fn round(value: f64, places: i32) -> f64 {
 }
 
 /// "Wall 3": an element's place among those like it on its level.
-fn numbered<'a, T: 'a>(word: &str, peers: impl Iterator<Item = &'a T>, is_it: impl Fn(&T) -> bool) -> String {
+fn numbered<'a, T: 'a>(p: &Project, id: &str, word: &str, peers: impl Iterator<Item = &'a T>, is_it: impl Fn(&T) -> bool) -> String {
+    if let Some(n) = crate::quick::number(p, id) {
+        return format!("{word} {n}");
+    }
     let at = peers.take_while(|x| !is_it(x)).count();
     format!("{word} {}", at + 1)
 }
 
 fn wall_label(p: &Project, wall: &Wall) -> String {
-    numbered("Wall", p.walls.iter().filter(|w| w.level_id == wall.level_id), |w| w.id == wall.id)
+    numbered(p, &wall.id, "Wall", p.walls.iter().filter(|w| w.level_id == wall.level_id), |w| w.id == wall.id)
 }
 
 /// A wall's face area less its door and window openings.
 fn net_wall_area(p: &Project, wall: &Wall) -> f64 {
-    let openings: f64 = p
-        .openings
-        .iter()
-        .filter(|o| o.wall_id == wall.id)
+    let openings: f64 = crate::quick::openings_of(p, &wall.id)
+                .into_iter()
         .map(|o| o.width * o.height.min(wall.height - o.sill))
         .sum();
     (wall.length() * wall.height - openings).max(0.0)
@@ -81,6 +82,10 @@ fn net_wall_area(p: &Project, wall: &Wall) -> f64 {
 
 /// Build one of [`SCHEDULES`]. An unknown name gives the slab schedule, as the last in the list.
 pub fn build_schedule(p: &Project, name: &str) -> Schedule {
+    crate::quick::with(p, || schedule_of(p, name))
+}
+
+fn schedule_of(p: &Project, name: &str) -> Schedule {
     let level = |id: &str| p.level(id).map_or(String::new(), |l| l.name.clone());
     let columns: Vec<&str>;
     let mut rows: Vec<Vec<Cell>> = Vec::new();
@@ -115,10 +120,10 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
             columns = vec!["Name", "Level", "Host wall", "Type", "Width (mm)", "Height (mm)", "Sill height (mm)"];
             summed = vec![];
             for o in p.openings.iter().filter(|o| o.kind == kind) {
-                let wall = p.walls.iter().find(|w| w.id == o.wall_id);
+                let wall = crate::quick::find(&p.walls, &o.wall_id);
                 // Numbered among the openings of its kind on its level.
                 let label = match wall {
-                    Some(host) => numbered(
+                    Some(host) => numbered(p, &o.id, 
                         word,
                         p.openings.iter().filter(|x| {
                             x.kind == kind && p.walls.iter().any(|w| w.id == x.wall_id && w.level_id == host.level_id)
@@ -159,7 +164,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
             for c in &p.columns {
                 ids.push(c.id.clone());
                 rows.push(vec![
-                    numbered("Column", p.columns.iter().filter(|x| x.level_id == c.level_id), |x| x.id == c.id).into(),
+                    numbered(p, &c.id, "Column", p.columns.iter().filter(|x| x.level_id == c.level_id), |x| x.id == c.id).into(),
                     level(&c.level_id).into(),
                     mm(c.width).into(),
                     mm(c.depth).into(),
@@ -177,7 +182,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                 let steps = stair_steps(run, rise);
                 ids.push(t.id.clone());
                 rows.push(vec![
-                    numbered("Stair", p.stairs.iter().filter(|x| x.level_id == t.level_id), |x| x.id == t.id).into(),
+                    numbered(p, &t.id, "Stair", p.stairs.iter().filter(|x| x.level_id == t.level_id), |x| x.id == t.id).into(),
                     level(&t.level_id).into(),
                     mm(t.width).into(),
                     mm(run).into(),
@@ -195,7 +200,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                 let material = c.material_id.as_deref().or(fam.as_ref().map(|f| f.material_id.as_str())).and_then(|id| p.material(id));
                 ids.push(c.id.clone());
                 rows.push(vec![
-                    numbered("Component", p.components.iter().filter(|x| x.level_id == c.level_id), |x| x.id == c.id).into(),
+                    numbered(p, &c.id, "Component", p.components.iter().filter(|x| x.level_id == c.level_id), |x| x.id == c.id).into(),
                     level(&c.level_id).into(),
                     fam.as_ref().map_or(c.family.as_str(), |f| f.name.as_str()).into(),
                     fam.as_ref().map_or("", |f| f.category.as_str()).into(),
@@ -254,7 +259,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                 let pieces = full + if cut > 0.001 { 1.0 } else { 0.0 };
                 ids.push(m.id.clone());
                 rows.push(vec![
-                    numbered(&capitalise_word(&m.role), p.members.iter().filter(|o| o.role == m.role && o.level_id == m.level_id), |o| o.id == m.id).into(),
+                    numbered(p, &m.id, &capitalise_word(&m.role), p.members.iter().filter(|o| o.role == m.role && o.level_id == m.level_id), |o| o.id == m.id).into(),
                     capitalise_word(&m.role).into(),
                     level(&m.level_id).into(),
                     if matches!(m.role.as_str(), "pipe" | "conduit") { format!("⌀ {}", mm(m.width)) } else { format!("{} × {}", mm(m.width), mm(m.depth)) }.into(),
@@ -270,10 +275,10 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
             columns = vec!["Element", "Level", "At", "Kind", "Plate width (mm)", "Plate height (mm)", "Plate thickness (mm)", "Bolts"];
             summed = vec![7];
             for (id, end, kind, width, height, thick, bolts) in p.connections() {
-                let (label, level_id) = match p.members.iter().find(|m| m.id == id) {
-                    Some(m) => (numbered(&capitalise_word(&m.role), p.members.iter().filter(|o| o.role == m.role && o.level_id == m.level_id), |o| o.id == m.id), m.level_id.clone()),
-                    None => match p.columns.iter().find(|c| c.id == id) {
-                        Some(c) => (numbered("Column", p.columns.iter().filter(|o| o.level_id == c.level_id), |o| o.id == c.id), c.level_id.clone()),
+                let (label, level_id) = match crate::quick::find(&p.members, &id) {
+                    Some(m) => (numbered(p, &m.id, &capitalise_word(&m.role), p.members.iter().filter(|o| o.role == m.role && o.level_id == m.level_id), |o| o.id == m.id), m.level_id.clone()),
+                    None => match crate::quick::find(&p.columns, &id) {
+                        Some(c) => (numbered(p, &c.id, "Column", p.columns.iter().filter(|o| o.level_id == c.level_id), |o| o.id == c.id), c.level_id.clone()),
                         None => continue,
                     },
                 };
@@ -417,7 +422,7 @@ pub fn build_schedule(p: &Project, name: &str) -> Schedule {
                 let kind = if pitched { format!("Roof, {}° pitch", s.pitch) } else { word.to_string() };
                 ids.push(s.id.clone());
                 rows.push(vec![
-                    numbered(word, p.slabs.iter().filter(|x| x.level_id == s.level_id && x.kind == s.kind), |x| x.id == s.id).into(),
+                    numbered(p, &s.id, word, p.slabs.iter().filter(|x| x.level_id == s.level_id && x.kind == s.kind), |x| x.id == s.id).into(),
                     level(&s.level_id).into(),
                     kind.into(),
                     round(area, 2).into(),

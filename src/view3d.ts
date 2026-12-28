@@ -10,6 +10,8 @@ import type { RayScene } from './raytrace';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { Assembly, pictureAt, type Piece } from './assembly';
+import { edgesOf, isClosed, type DrawnRun, type SceneItem } from './core';
 import { Selection, Store } from './model';
 import { sceneCategory, ViewSettings } from './visibility';
 
@@ -77,6 +79,8 @@ export class View3D {
   private caps = new THREE.Group();
   /** Counts the times the model was rebuilt, so that what is worked out from it can be kept until the next. */
   private built = 0;
+  private flatBoxesKey = '';
+  private flatBoxesKept = new Map<string, [number, number, number, number]>();
   private flatPointsKey = '';
   private flatPointsKept: [number, number][] = [];
 
@@ -94,11 +98,13 @@ export class View3D {
     if (!whileDrawing && ['3d', 'walk', 'top'].includes(this.viewName)) return out;
     this.ortho.updateMatrixWorld();
     const right = new THREE.Vector3().setFromMatrixColumn(this.ortho.matrixWorld, 0);
-    this.group.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      const id = (mesh.userData.sel as { id?: string } | undefined)?.id;
-      if (!mesh.isMesh || !mesh.visible || !id) return;
-      const p = mesh.geometry.getAttribute('position').array as Float32Array;
+    const key = `${this.built}|${right.x}|${right.z}`;
+    if (key === this.flatBoxesKey) return this.flatBoxesKept;
+    this.flatBoxesKey = key;
+    if (this.assembled) return (this.flatBoxesKept = this.assembly.boxes(right.x, right.z));
+    this.flatBoxesKept = out;
+    this.eachPiece(({ id, positions: p }) => {
+      if (!id) return;
       const box = out.get(id) ?? [Infinity, Infinity, -Infinity, -Infinity];
       for (let i = 0; i + 2 < p.length; i += 3) {
         const u = p[i] * right.x + p[i + 2] * right.z;
@@ -120,20 +126,18 @@ export class View3D {
     this.ortho.updateMatrixWorld();
     const right = new THREE.Vector3().setFromMatrixColumn(this.ortho.matrixWorld, 0);
     const plane = s ? this.cutPlane(s) : null;
-    const seen = new Set<string>();
+    const seen = new Set<number>();
     const out: [number, number][] = [];
     const add = (x: number, y: number, z: number) => {
-      const [u, v] = [Math.round((x * right.x + z * right.z) * 1000) / 1000, Math.round(y * 1000) / 1000];
-      const k = `${u},${v}`;
+      const [u, v] = [Math.round((x * right.x + z * right.z) * 1000), Math.round(y * 1000)];
+      // Both in one number: up to 67 km either way, to the millimetre.
+      const k = (u + 67108864) * 134217728 + (v + 67108864);
       if (!seen.has(k)) {
         seen.add(k);
-        out.push([u, v]);
+        out.push([u / 1000, v / 1000]);
       }
     };
-    this.group.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      const p = mesh.geometry.getAttribute('position').array as Float32Array;
+    this.eachPiece(({ positions: p }) => {
       const side = (i: number) => (plane ? plane.normal.x * p[i] + plane.normal.y * p[i + 1] + plane.normal.z * p[i + 2] + plane.constant : 1);
       for (let t = 0; t + 8 < p.length; t += 9) {
         for (let k = 0; k < 3; k++) {
@@ -147,7 +151,8 @@ export class View3D {
           }
         }
       }
-    });
+      // Of a very large model's furniture only the corners of the boxes round it are caught on.
+    }, this.assembled && this.assembly.triangles > 1.5e6);
     this.flatPointsKey = key;
     this.flatPointsKept = out;
     return out;
@@ -174,7 +179,22 @@ export class View3D {
       }
     }
     if (!plane) return;
+    if (this.assembled && this.assembly.closed > 600) {
+      for (const material of [this.stencilBack, this.stencilFront])
+        for (const solid of this.assembly.solids(material)) {
+          solid.renderOrder = 1;
+          this.caps.add(solid);
+        }
+    }
     const solids: THREE.Mesh[] = [];
+    if (this.assembled && this.assembly.closed <= 600) {
+      this.assembly.each(({ positions, material, closed }) => {
+        if (!closed) return;
+        const mesh = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(positions, 3)));
+        mesh.userData.colour = (material as THREE.MeshStandardMaterial).color?.getHex?.();
+        solids.push(mesh);
+      });
+    }
     this.group.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       // Only a closed solid has an inside to fill; an open surface, such as a pitched roof, has none.
@@ -182,7 +202,7 @@ export class View3D {
     });
     // Each solid is counted and filled by itself, in a darker shade of its own material, so that a wall, a
     // floor and a column read apart where they are cut. A very large model is filled in one shade instead.
-    const each = solids.length <= 600;
+    const each = solids.length <= 600 && !(this.assembled && this.assembly.closed > 600);
     const sheetOn = (order: number, colour: number) => {
       const material = this.capMaterial.clone();
       material.color.setHex(colour).multiplyScalar(0.55);
@@ -356,7 +376,23 @@ export class View3D {
     private view: ViewSettings,
   ) {
     view.subscribe(() => (this.dirty = true));
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true });
+    try {
+      this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true });
+    } catch (err) {
+      // Without 3D graphics the editor cannot start. Browsers switch them off for a few minutes after the graphics chip had trouble.
+      const note = document.createElement('div');
+      note.setAttribute('role', 'alert');
+      note.style.cssText = 'position:fixed;inset:0;z-index:99;display:grid;place-content:center;justify-items:center;gap:12px;padding:24px;text-align:center;background:var(--bg,#fff);color:var(--text,#1d2530);font:16px system-ui';
+      const words = document.createElement('p');
+      words.textContent = 'This browser has 3D graphics switched off right now, so the editor cannot open. Your projects are safe on the server. Wait two minutes and try again, or restart the browser.';
+      words.style.maxWidth = '48ch';
+      const again = document.createElement('button');
+      again.textContent = 'Try again';
+      again.addEventListener('click', () => location.reload());
+      note.append(words, again);
+      document.body.append(note);
+      throw err;
+    }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.scene.background = backdrop();
     onTheme(() => this.wearTheme());
@@ -376,7 +412,7 @@ export class View3D {
     this.ground.visible = false;
     this.scene.add(this.sun, this.sun.target, this.ground);
     this.grid.position.y = -0.001;
-    this.scene.add(this.grid, this.group, this.caps, this.modelText);
+    this.scene.add(this.grid, this.group, this.assembly.group, this.caps, this.modelText);
 
     let down: [number, number] | null = null;
     canvas.addEventListener('pointerdown', (e) => (down = [e.clientX, e.clientY]));
@@ -404,7 +440,7 @@ export class View3D {
       if (seat === this.seat && now > this.awake && now - this.drawn < 1000) return;
       this.seat = seat;
       this.drawn = now;
-      this.renderer.render(this.scene, this.active);
+      this.render();
       this.onFrame?.();
     };
     // Whatever is pressed, chosen or typed may change what is shown. Moving about the plan does not.
@@ -501,7 +537,144 @@ export class View3D {
   /** Draw the model again from the core's triangles. */
   /** What is slow to work out about each element's shape, kept for as long as the shape stays as it is. */
   private shapes = new Map<string, Shape>();
+  /** The model put together from the core's drawing; a file's own shapes and a glTF export go piece by piece instead. */
+  private assembly = new Assembly();
+  private get assembled(): boolean {
+    return !this.filed && !this.whole;
+  }
+  /** True while the model is built for a glTF file, which needs every piece by itself. */
+  private whole = false;
+
+  /** What an element is drawn in, apart from a file's own shapes. */
+  private materialFor(item: SceneItem, status: string | undefined, reinforced: Set<string>, lit: boolean): THREE.Material {
+    if (lit) return this.selectedMaterial;
+    if (status === 'demolished') return this.voidMaterial;
+    if (status === 'existing' || (item.role !== 'rebar' && reinforced.has(item.id))) return this.fadedMaterial;
+    const own = this.exporting ? undefined : this.view.colourOf(item.id);
+    if (own) return this.shade({ color: parseInt(own.slice(1), 16), transparency: 0 });
+    if (item.color !== undefined) return this.shade({ color: item.color, transparency: item.transparency ?? 0, roughness: item.roughness, metalness: item.metalness, texture: item.material });
+    return this.roles[item.role];
+  }
+
+  /** Whether an element with this lowest and highest point shows while one floor is looked at. */
+  private onFloor(floor: ReturnType<View3D['floors']>[number], walled: boolean, item: { role: string }, levelId: string, y0: number, y1: number): boolean {
+    const own = floor.ids.has(levelId);
+    if (own && (item.role === 'ceiling' || (item.role === 'roof' && walled))) return false;
+    // What is on another level shows only where it runs through this floor, such as a wall two storeys high.
+    return own || (levelId ? y1 - y0 >= 0.6 && Math.min(y1, floor.high) - Math.max(y0, floor.low) >= Math.min(floor.high - floor.low, y1 - y0) / 2 && (y0 < floor.low - 1.2 || y1 > floor.high + 1.2) : this.standsOn(floor, y0, y1));
+  }
+
+  /** Draw the model again: each different component once with all its copies, the rest joined by material. */
+  private rebuildAssembled(): void {
+    this.dirty = false;
+    this.group.traverse((obj) => !obj.userData.filed && (obj as THREE.Mesh).geometry?.dispose());
+    this.group.clear();
+    this.shapes.clear();
+    const drawing = this.store.drawing();
+    const floors = this.exporting || this.floor === null ? [] : this.floors();
+    const floor = floors.find((f) => f.key === this.floor) ?? null;
+    if (!floor && !this.exporting) this.floor = null;
+    const walled = !!floor && this.store.project.walls.some((w) => floor.ids.has(w.levelId));
+    const statuses = !this.exporting && this.view.phase ? this.view.shownStatuses(this.store.phaseStatuses(this.view.phase)) : {};
+    const reinforced = new Set(!this.exporting && this.view.rebar ? drawing.items.filter((i) => i.role === 'rebar').map((i) => i.id) : []);
+    let past = false;
+    /** An element's lowest and highest point: of an item by its place in the list, of a copy by its shape's middle. */
+    const heights = new Map<string, [number, number]>();
+    if (floor) {
+      drawing.items.forEach((run, n) => heights.set(run.key + run.id, [drawing.bounds[n * 6 + 1], drawing.bounds[n * 6 + 4]]));
+      drawing.copies.forEach(({ id, shape }, n) => {
+        const { full } = drawing.shapes[shape];
+        let [y0, y1] = [Infinity, -Infinity];
+        for (const run of full) for (let v = run.start; v < run.start + run.count; v++) [y0, y1] = [Math.min(y0, drawing.positions[v * 3 + 1]), Math.max(y1, drawing.positions[v * 3 + 1])];
+        heights.set(id, [y0 + drawing.places[n * 4 + 1], y1 + drawing.places[n * 4 + 1]]);
+      });
+    }
+    const { view3dHidden } = this.view;
+    const project = this.store.project;
+    const dress = (run: DrawnRun, id: string, levelId: string): THREE.Material | null => {
+      const status = statuses[id];
+      if (run.role === 'rebar' && (!this.view.rebar || this.exporting)) return null;
+      if (!this.exporting && (view3dHidden.has(sceneCategory(run)) || this.view.isHidden(id) || status === 'hidden' || this.view.inOtherOption(project, id))) return null;
+      if (floor) {
+        const [y0, y1] = heights.get(id) ?? heights.get(run.key + id)!;
+        if (!this.onFloor(floor, walled, run, levelId, y0, y1)) return null;
+        past ||= y0 < floor.low - 1.2 || y1 > floor.high + 1.2;
+      }
+      const lit = !this.exporting && this.store.isSelected(id);
+      return this.materialFor(run.id === id ? run : { ...run, id }, status, reinforced, lit);
+    };
+    const lined = this.style !== 'shaded' && this.style !== 'realistic' && this.style !== 'wireframe';
+    this.assembly.build(drawing, dress, {
+      edges: lined ? this.edgeMaterial : null,
+      litEdges: lined ? this.edgeLitMaterial : null,
+      lit: (material) => material === this.selectedMaterial,
+      // Panes joined into one shape are not sorted by distance, so none may hide the one behind it.
+      shown: (material) => {
+        if (material.transparent) material.depthWrite = false;
+        return this.style === 'wireframe' ? (material === this.selectedMaterial ? this.wireLitMaterial : this.wireMaterial) : this.style === 'hidden' && material !== this.selectedMaterial ? this.paperMaterial : material;
+      },
+    });
+    // A rule that dashes or thickens an element's lines draws its edges so in 3D too.
+    if (!this.exporting && this.view.filterLines.size) {
+      this.assembly.each(({ id, positions }) => {
+        const ruled = this.view.filterLines.get(id);
+        if (!ruled) return;
+        const edges = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(edgesOf(positions), 3)), ruled === 'dashed' ? this.ruleDashed : this.ruleHeavy);
+        if (ruled === 'dashed') edges.computeLineDistances();
+        edges.userData.rule = true;
+        this.group.add(edges);
+      });
+    }
+    this.band = floor && (past || this.reference) ? [floor.low - 0.4, floor.high - (this.reference ? 0.5 : 0.02)] : null;
+    this.built += 1;
+    this.seat = '';
+    if (!this.exporting) this.layModelText();
+    this.cut();
+  }
+
+  /** Goes through every visible piece of the model, however it is drawn. */
+  private eachPiece(visit: (piece: Piece) => void, boxed = false): void {
+    if (this.assembled) return this.assembly.each(visit, boxed);
+    this.group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.visible || mesh.userData.rule) return;
+      const { sel, levelId, closed } = mesh.userData as { sel?: { kind: string; id: string }; levelId?: string; closed?: boolean };
+      visit({ kind: sel?.kind ?? '', id: sel?.id ?? '', levelId: levelId ?? '', closed: !!closed, material: mesh.material as THREE.Material, positions: mesh.geometry.getAttribute('position').array as Float32Array });
+    });
+  }
+
+  /** Draws one picture. */
+  private render(): void {
+    if (this.assembled) {
+      this.active.updateMatrixWorld();
+      this.assembly.see(this.active, this.renderer.getDrawingBufferSize(new THREE.Vector2()).y, this.renderer.shadowMap.enabled);
+    }
+    this.renderer.render(this.scene, this.active);
+  }
+
+  /** What each kind of thing is shaded as when it has no material of its own. */
+  private get roles(): Record<string, THREE.Material> {
+    return {
+      wall: this.wallMaterial,
+      door: this.doorMaterial,
+      glass: this.glassMaterial,
+      floor: this.floorMaterial,
+      topo: this.topoMaterial,
+      road: this.roadMaterial,
+      rebar: this.rebarMaterial,
+      roof: this.roofMaterial,
+      ceiling: this.ceilingMaterial,
+      structure: this.structureMaterial,
+      mullion: this.mullionMaterial,
+      service: this.serviceMaterial,
+      void: this.voidMaterial,
+      mass: this.massMaterial,
+    };
+  }
+
   private rebuild(): void {
+    if (this.assembled) return this.rebuildAssembled();
+    this.assembly.clear();
     const had = this.shapes;
     this.shapes = new Map();
     const seen = new Map<string, number>();
@@ -528,23 +701,7 @@ export class View3D {
     // From above, a floor's own ceilings and the roof over its walls would hide its rooms.
     const walled = !!floor && this.store.project.walls.some((w) => floor.ids.has(w.levelId));
     let past = false;
-    /** What each kind of thing is shaded as when it has no material of its own. */
-    const roles: Record<string, THREE.Material> = {
-      wall: this.wallMaterial,
-      door: this.doorMaterial,
-      glass: this.glassMaterial,
-      floor: this.floorMaterial,
-      topo: this.topoMaterial,
-      road: this.roadMaterial,
-      rebar: this.rebarMaterial,
-      roof: this.roofMaterial,
-      ceiling: this.ceilingMaterial,
-      structure: this.structureMaterial,
-      mullion: this.mullionMaterial,
-      service: this.serviceMaterial,
-      void: this.voidMaterial,
-      mass: this.massMaterial,
-    };
+    const { roles } = this;
     // The view's categories, hidden elements and phase apply on screen, never to an export.
     const statuses = !this.exporting && this.view.phase ? this.view.shownStatuses(this.store.phaseStatuses(this.view.phase)) : {};
     const reinforced = new Set(!this.exporting && this.view.rebar ? items.filter((i) => i.role === 'rebar').map((i) => i.id) : []);
@@ -597,7 +754,7 @@ export class View3D {
             ? this.shade({ color: item.color, transparency: item.transparency ?? 0, roughness: item.roughness, metalness: item.metalness, texture: item.material })
             : roles[item.role];
       const filedAt = part?.geometry.getAttribute('position').array as Float32Array | undefined;
-      const run = part ? carried(filedAt!, at!) : positions.slice(item.start * 3, (item.start + item.count) * 3);
+      const run = part ? carried(filedAt!, at!) : positions.subarray(item.start * 3, (item.start + item.count) * 3);
       const still = run === filedAt;
       const shape = part ? null : shapeOf(`${item.kind} ${item.id}`, run);
       const geometry = still ? part!.geometry : new THREE.BufferGeometry();
@@ -611,15 +768,7 @@ export class View3D {
       }
       if ((material as THREE.MeshStandardMaterial).map) {
         // Where the picture falls on each face: by the metre, across whichever way the face looks.
-        const [at, normal] = [geometry.getAttribute('position'), geometry.getAttribute('normal')];
-        const uv = new Float32Array(at.count * 2);
-        for (let v = 0; v < at.count; v++) {
-          const [nx, ny, nz] = [Math.abs(normal.getX(v)), Math.abs(normal.getY(v)), Math.abs(normal.getZ(v))];
-          const [x, y, z] = [at.getX(v), at.getY(v), at.getZ(v)];
-          const [u, w] = ny >= nx && ny >= nz ? [x, z] : nx >= nz ? [z, y] : [x, y];
-          uv.set([u, w], v * 2);
-        }
-        geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+        geometry.setAttribute('uv', new THREE.BufferAttribute(pictureAt(geometry.getAttribute('position').array, geometry.getAttribute('normal').array), 2));
       }
       const mesh = new THREE.Mesh(geometry, material);
       mesh.castShadow = mesh.receiveShadow = true;
@@ -629,12 +778,12 @@ export class View3D {
       mesh.userData.piece = index;
       if (still && part) {
         mesh.userData.filed = true;
-        mesh.userData.edges = part.edges ??= new THREE.EdgesGeometry(part.geometry, 25);
+        mesh.userData.edges = part.edges ??= linesOf(part.geometry);
       }
       // A rule that dashes or thickens an element's lines draws its edges so in 3D too.
       const ruled = !this.exporting ? this.view.filterLines.get(item.id) : undefined;
       if (ruled) {
-        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 20), ruled === 'dashed' ? this.ruleDashed : this.ruleHeavy);
+        const edges = new THREE.LineSegments(linesOf(geometry), ruled === 'dashed' ? this.ruleDashed : this.ruleHeavy);
         if (ruled === 'dashed') edges.computeLineDistances();
         edges.userData.rule = true;
         mesh.add(edges);
@@ -654,6 +803,8 @@ export class View3D {
 
   /** Redraw the model in the visual style: edges over shading, white faces with edges, or wires. */
   private applyStyle(): void {
+    // An assembled model is built in its style already.
+    if (this.assembled) return;
     const meshes: THREE.Mesh[] = [];
     this.group.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) meshes.push(obj as THREE.Mesh);
@@ -667,10 +818,10 @@ export class View3D {
       const shape = mesh.userData.shape as Shape | null;
       let own = mesh.userData.edges as THREE.BufferGeometry | undefined;
       if (!own && shape) {
-        shape.edges ??= new THREE.EdgesGeometry(mesh.geometry, 20).getAttribute('position').array as Float32Array;
+        shape.edges ??= edgesOf(shape.run);
         own = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(shape.edges, 3));
       }
-      const lines = new THREE.LineSegments(own ?? new THREE.EdgesGeometry(mesh.geometry, 20), lit ? this.edgeLitMaterial : this.edgeMaterial);
+      const lines = new THREE.LineSegments(own ?? linesOf(mesh.geometry), lit ? this.edgeLitMaterial : this.edgeMaterial);
       lines.userData.filed = !!mesh.userData.edges;
       mesh.add(lines);
       if (this.style === 'hidden' && !lit) mesh.material = this.paperMaterial;
@@ -690,20 +841,11 @@ export class View3D {
     const parts: { positions: Float32Array; colour: number; alpha: number }[] = [];
     let total = 0;
     const box = new THREE.Box3();
-    this.group.traverse((node) => {
-      const mesh = node as THREE.Mesh;
-      if (!mesh.isMesh || !mesh.visible || mesh.userData.rule) return;
-      const material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
-      const geometry = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
-      const local = geometry.getAttribute('position');
-      if (!local || !material?.color) return;
-      const positions = new Float32Array(local.count * 3);
-      const p = new THREE.Vector3();
-      for (let i = 0; i < local.count; i++) {
-        p.fromBufferAttribute(local, i).applyMatrix4(mesh.matrixWorld);
-        positions.set([p.x, p.y, p.z], i * 3);
-        box.expandByPoint(p);
-      }
+    const p = new THREE.Vector3();
+    this.eachPiece(({ positions, material: worn }) => {
+      const material = worn as THREE.MeshStandardMaterial;
+      if (!material.color) return;
+      for (let i = 0; i < positions.length; i += 3) box.expandByPoint(p.fromArray(positions, i));
       parts.push({ positions, colour: material.color.getHex(), alpha: material.transparent ? Math.min(1, material.opacity) : 1 });
       total += positions.length;
     });
@@ -766,7 +908,7 @@ export class View3D {
       this.applyStyle();
       this.setView(name);
       this.controls.update();
-      this.renderer.render(this.scene, this.active);
+      this.render();
       const map = this.flatMap(wPx, hPx);
       if (!map || !this.overlay) return this.canvas.toDataURL('image/png');
       // The view's annotations go over its picture.
@@ -867,7 +1009,7 @@ export class View3D {
   /** The box that holds the model, for sizing a section box. Null while there is nothing to hold. */
   modelBounds(): THREE.Box3 | null {
     if (this.dirty) this.rebuild();
-    const box = new THREE.Box3().setFromObject(this.group);
+    const box = this.assembled ? this.assembly.bounds() : new THREE.Box3().setFromObject(this.group);
     box.union(this.referenceBox());
     return box.isEmpty() ? null : box;
   }
@@ -1095,9 +1237,14 @@ export class View3D {
     );
     const ray = new THREE.Raycaster();
     ray.setFromCamera(point, this.active);
+    const planes = this.renderer.clippingPlanes;
+    if (this.assembled) {
+      const hit = this.assembly.pick(ray.ray, (at) => planes.every((p) => p.distanceToPoint(at) > -1e-6));
+      if (hit?.levelId && hit.levelId !== this.store.activeLevelId) this.store.setActiveLevel(hit.levelId);
+      return this.store.select(hit && ({ kind: hit.kind, id: hit.id } as Selection), e.shiftKey);
+    }
     // Edge lines carry no ids: the first face under the pointer is what was clicked.
     const hits = ray.intersectObjects(this.group.children, true);
-    const planes = this.renderer.clippingPlanes;
     const data = hits.find((h) => (h.object as THREE.Mesh).isMesh && planes.every((p) => p.distanceToPoint(h.point) > -1e-6))?.object.userData ?? {};
     const sel = (data.sel as Selection) ?? null;
     // A second click on what is selected picks out the piece under the pointer.
@@ -1108,12 +1255,12 @@ export class View3D {
 
   /** The project's model as glTF binary (metres, +Y up). The reference model is not included. */
   async exportGlb(): Promise<ArrayBuffer> {
-    this.exporting = true;
+    this.exporting = this.whole = true;
     this.rebuild();
     try {
       return (await new GLTFExporter().parseAsync(this.group, { binary: true })) as ArrayBuffer;
     } finally {
-      this.exporting = false;
+      this.exporting = this.whole = false;
       this.dirty = true;
     }
   }
@@ -1210,7 +1357,7 @@ export class View3D {
   /** Frame everything drawn. */
   fit(): void {
     if (this.dirty) this.rebuild();
-    const box = new THREE.Box3().setFromObject(this.group);
+    const box = this.assembled ? this.assembly.bounds() : new THREE.Box3().setFromObject(this.group);
     box.union(this.referenceBox());
     if (box.isEmpty()) return;
     const sphere = box.getBoundingSphere(new THREE.Sphere());
@@ -1277,21 +1424,7 @@ interface Shape {
   closed: boolean | null;
 }
 
-/** Whether a triangle soup is a closed solid: every edge is shared by exactly two triangles, running opposite ways. */
-function isClosed(p: Float32Array): boolean {
-  if (p.length < 36) return false;
-  const key = (i: number) => `${Math.round(p[i] * 1e4)},${Math.round(p[i + 1] * 1e4)},${Math.round(p[i + 2] * 1e4)}`;
-  const edges = new Map<string, number>();
-  for (let t = 0; t + 8 < p.length; t += 9) {
-    const k = [key(t), key(t + 3), key(t + 6)];
-    if (k[0] === k[1] || k[1] === k[2] || k[0] === k[2]) continue; // a sliver with no area
-    for (let e = 0; e < 3; e++) {
-      const [a, b] = [k[e], k[(e + 1) % 3]];
-      // One way adds, the other way takes away: a closed solid comes out even on every edge.
-      if (a < b) edges.set(`${a}|${b}`, (edges.get(`${a}|${b}`) ?? 0) + 1);
-      else edges.set(`${b}|${a}`, (edges.get(`${b}|${a}`) ?? 0) - 1);
-    }
-  }
-  for (const n of edges.values()) if (n !== 0) return false;
-  return edges.size > 0;
+/** The lines along the edges of a shape, worked out by the core. */
+function linesOf(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  return new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(edgesOf(geometry.getAttribute('position').array as Float32Array), 3));
 }
