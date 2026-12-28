@@ -39,6 +39,8 @@ const isArea = (tool: Tool): tool is AreaTool =>
   tool === 'floor' || tool === 'roof' || tool === 'ceiling' || tool === 'pad' || tool === 'topo' || tool === 'dimangular' || tool === 'room' || tool === 'extrusion' || tool === 'shaft' || tool === 'beamsystem' || isDetail(tool);
 
 /** How near, in pixels, the pointer must be to a wall end or a handle to catch it. */
+/** The farthest the plan zooms out, in pixels to a metre: two kilometres across an ordinary screen. */
+const FAR = 0.5;
 const SNAP_PX = 10;
 /** The pointer's slack, in pixels, when picking thin things. */
 const PICK_PX = 6;
@@ -206,7 +208,7 @@ export class PlanView {
       this.cx = (b.minX + b.maxX) / 2;
       this.cy = (b.minY + b.maxY) / 2;
       const fit = Math.min(this.viewW / Math.max(b.maxX - b.minX, 1), this.viewH / Math.max(b.maxY - b.minY, 1));
-      this.scale = Math.min(400, Math.max(8, fit * 0.8));
+      this.scale = Math.min(400, Math.max(FAR, fit * 0.8));
     }
     this.onZoom(Math.round((this.scale / 60) * 100));
     this.draw();
@@ -297,7 +299,7 @@ export class PlanView {
 
   /** Show the plan at a paper scale on screen, 1 to `one`, taking a screen as 96 dots to the inch. */
   setPaperScale(one: number): void {
-    this.scale = Math.min(4000, Math.max(2, 96 / 0.0254 / one));
+    this.scale = Math.min(4000, Math.max(FAR, 96 / 0.0254 / one));
     this.onZoom?.(Math.round((this.scale / 60) * 100));
     this.draw();
   }
@@ -626,7 +628,7 @@ export class PlanView {
   private wheel(e: WheelEvent): void {
     e.preventDefault();
     const before = this.world(e);
-    this.scale = Math.min(400, Math.max(8, this.scale * Math.exp(-e.deltaY * 0.0015)));
+    this.scale = Math.min(400, Math.max(FAR, this.scale * Math.exp(-e.deltaY * 0.0015)));
     const after = this.world(e);
     this.cx += before.x - after.x;
     this.cy += before.y - after.y;
@@ -1027,7 +1029,7 @@ export class PlanView {
       case 'fitting': {
         // Where runs meet: a filled block, a little larger than the runs.
         const [x, y] = this.toScreen(item.x, item.y);
-        const r = Math.max(3, item.size * this.scale * 0.65);
+        const r = Math.max(this.least(3), item.size * this.scale * 0.65);
         ctx.fillStyle = css(lit ? '--accent' : '--service');
         ctx.setLineDash([]);
         if (item.role === 'pipe' || item.role === 'conduit') {
@@ -1066,7 +1068,7 @@ export class PlanView {
 
   private grid(w: number, h: number): void {
     const { ctx } = this;
-    const step = this.scale >= 40 ? 0.5 : this.scale >= 15 ? 1 : 5;
+    const step = this.scale >= 40 ? 0.5 : this.scale >= 15 ? 1 : this.scale >= 3 ? 5 : this.scale >= 0.6 ? 25 : 100;
     const left = -w / 2 / this.scale + this.cx;
     const top = -h / 2 / this.scale + this.cy;
     ctx.lineWidth = 1;
@@ -1186,7 +1188,7 @@ export class PlanView {
     const { ctx } = this;
     const [ax, ay] = this.toScreen(wall.ax, wall.ay);
     const [bx, by] = this.toScreen(wall.bx, wall.by);
-    const width = Math.max(2, wall.thickness * this.scale);
+    const width = Math.max(this.least(2), wall.thickness * this.scale);
     if (wall.arc?.length) {
       // A curved wall: its arc, as thick as the wall.
       ctx.strokeStyle = colour;
@@ -1676,6 +1678,9 @@ export class PlanView {
   /** A room's name and area at its middle. */
   private roomLabel(name: string, area: number, mx: number, my: number): void {
     const { ctx } = this;
+    // From far away a small room has no space for its name, and the names would lie on each other.
+    const side = Math.sqrt(area) * this.scale;
+    if (!this.paper && (side < 30 || name.length * 6.5 > side * 2.5)) return;
     const [x, y] = this.toScreen(mx, my);
     ctx.textAlign = 'center';
     ctx.fillStyle = css('--text');
@@ -1690,8 +1695,8 @@ export class PlanView {
   private columnTurned(c: { x: number; y: number; width: number; depth: number; rotation: number }, lit: boolean): void {
     const { ctx } = this;
     const [sx, sy] = this.toScreen(c.x, c.y);
-    const w = Math.max(4, c.width * this.scale);
-    const d = Math.max(4, c.depth * this.scale);
+    const w = Math.max(this.least(4), c.width * this.scale);
+    const d = Math.max(this.least(4), c.depth * this.scale);
     ctx.save();
     ctx.translate(sx, sy);
     ctx.rotate((c.rotation * Math.PI) / 180);
@@ -1700,11 +1705,16 @@ export class PlanView {
     ctx.restore();
   }
 
+  /** The least size something small is drawn at, so that it stays visible. Smaller from far away, where the pieces would run into each other. */
+  private least(px: number): number {
+    return this.paper || this.scale >= 8 ? px : Math.max(0.6, (px * this.scale) / 8);
+  }
+
   private column(x: number, y: number, width: number, depth: number, lit: boolean): void {
     const { ctx } = this;
     const [sx, sy] = this.toScreen(x, y);
-    const w = Math.max(4, width * this.scale);
-    const d = Math.max(4, depth * this.scale);
+    const w = Math.max(this.least(4), width * this.scale);
+    const d = Math.max(this.least(4), depth * this.scale);
     ctx.fillStyle = css(lit ? '--accent' : '--wall');
     ctx.fillRect(sx - w / 2, sy - d / 2, w, d);
   }
@@ -1715,7 +1725,7 @@ export class PlanView {
     const [ax, ay] = this.toScreen(m.ax, m.ay);
     const [bx, by] = this.toScreen(m.bx, m.by);
     const length = Math.hypot(bx - ax, by - ay);
-    const half = Math.max(1.5, (m.width * this.scale) / 2);
+    const half = Math.max(this.least(1.5), (m.width * this.scale) / 2);
     ctx.save();
     ctx.translate(ax, ay);
     ctx.rotate(Math.atan2(by - ay, bx - ax));
@@ -1723,7 +1733,7 @@ export class PlanView {
     ctx.lineCap = 'butt';
     ctx.beginPath();
     if (m.role === 'pipe' || m.role === 'conduit') {
-      ctx.lineWidth = Math.max(m.role === 'pipe' ? 2.5 : 1.5, half * 2);
+      ctx.lineWidth = Math.max(this.least(m.role === 'pipe' ? 2.5 : 1.5), half * 2);
       ctx.moveTo(0, 0);
       ctx.lineTo(length, 0);
     } else {
@@ -2152,7 +2162,7 @@ export class PlanView {
     const { ctx } = this;
     const [cx, cy] = this.toScreen(o.x, o.y);
     const w = o.width * this.scale;
-    const t = Math.max(2, o.thickness * this.scale);
+    const t = Math.max(this.least(2), o.thickness * this.scale);
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(o.angle);
