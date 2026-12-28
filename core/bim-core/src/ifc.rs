@@ -235,11 +235,15 @@ impl Writer {
         items
     }
 
+    /// Whether one that is just like this component has been written already.
+    fn knows(&self, project: &Project, c: &crate::model::Component) -> bool {
+        self.maps.contains_key(&alike(project, c))
+    }
+
     /// A component's shape in its own frame. Those that are alike share one: it is written the first time, and
     /// every other only says where it stands.
     fn shared(&mut self, project: &Project, c: &crate::model::Component, pieces: &[Detail], elevation: f64) -> String {
-        let params = project.data.get(&c.id).and_then(|d| d.get("params"));
-        let alike = format!("{:?}", (&c.family, [c.width, c.depth, c.height], [c.mount_height, c.hob_at, c.sink_at], &c.material_id, &c.second_material_id, params));
+        let alike = alike(project, c);
         let map = match self.maps.get(&alike) {
             Some(map) => map.clone(),
             None => {
@@ -389,6 +393,12 @@ impl Writer {
     }
 }
 
+/// What two components have to share to be written once.
+fn alike(project: &Project, c: &crate::model::Component) -> String {
+    let params = project.data.get(&c.id).and_then(|d| d.get("params"));
+    format!("{:?}", (&c.family, [c.width, c.depth, c.height], [c.mount_height, c.hob_at, c.sink_at], &c.material_id, &c.second_material_id, params))
+}
+
 /// The project as an IFC4 STEP file. `stamp` is the file's timestamp
 /// (`2026-01-31T12:00:00`); `seed` starts the stream of GlobalIds, so the same
 /// project, stamp and seed always give the same file.
@@ -400,6 +410,10 @@ pub fn to_ifc(project: &Project, stamp: &str, seed: u64) -> String {
 /// them. What the file had beside the project's elements is written too. Walls and floors stay simple solids, which
 /// other programs can change.
 pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<Detail>) -> String {
+    crate::quick::with(project, || written(project, stamp, seed, pieces))
+}
+
+fn written(project: &Project, stamp: &str, seed: u64, pieces: Vec<Detail>) -> String {
     let mut details: std::collections::BTreeMap<String, Vec<Detail>> = Default::default();
     for piece in pieces.into_iter().filter(|p| p.points.len() >= 9) {
         details.entry(piece.owner.clone()).or_default().push(piece);
@@ -407,8 +421,9 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
     let kept_shapes: std::collections::HashSet<String> = details.keys().cloned().collect();
     let loose = details.remove("").unwrap_or_default();
     // Doors, windows, stairs, railings and components are made of many pieces: they are written as the 3D view shows them.
-    let scene = crate::mesh::scene(project);
-    for item in scene.items.iter().filter(|i| matches!(i.kind, Kind::Opening | Kind::Stair | Kind::Railing | Kind::Component)) {
+    // Components are left out here: of all that are alike only the first is built, where it is written.
+    let scene = crate::mesh::without_components(project);
+    for item in scene.items.iter().filter(|i| matches!(i.kind, Kind::Opening | Kind::Stair | Kind::Railing)) {
         if !kept_shapes.contains(&item.id) {
             details.entry(item.id.clone()).or_default().push(Detail { color: item.color, clear: item.transparency.unwrap_or(0.0), points: scene.positions[item.start * 3..(item.start + item.count) * 3].to_vec(), ..Default::default() });
         }
@@ -536,7 +551,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 let wall_ref = contained[contained.len() - 1].clone();
                 w.colour_as(project, Kind::Wall, &wall.id, &wall_ref);
                 w.comments(project, &wall.id, &wall_ref);
-                for (i, o) in project.openings.iter().filter(|o| o.wall_id == wall.id).enumerate() {
+                for (i, o) in crate::quick::openings_of(project, &wall.id).into_iter().enumerate() {
                     if project.opening_type(&o.kind, o.type_id.as_deref()).is_some_and(|t| t.style == "void") {
                         continue;
                     }
@@ -751,7 +766,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                 let id = w.guid();
                 w.add(format!("IFCRELVOIDSELEMENT('{id}',$,$,$,{wall_ref},{void})"));
             }
-            let openings = project.openings.iter().filter(|o| o.wall_id == wall.id);
+            let openings = crate::quick::openings_of(project, &wall.id).into_iter();
             for (i, o) in openings.enumerate() {
                 let x0 = (o.offset - o.width / 2.0).max(0.0);
                 let width = (o.offset + o.width / 2.0).min(length) - x0;
@@ -1003,8 +1018,13 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
             let (component_placement, component_shape) = match w.details.get(&c.id).cloned() {
                 // One that keeps the shape of an imported file is like no other.
                 Some(pieces) if kept_shapes.contains(&c.id) => w.detailed(&pieces, &storey_placement, level.elevation),
-                Some(pieces) => (own_frame(&mut w), w.shared(project, c, &pieces, level.elevation)),
-                None => {
+                _ if w.knows(project, c) => (own_frame(&mut w), w.shared(project, c, &[], level.elevation)),
+                _ => {
+                    let made = crate::mesh::component_in_place(project, c);
+                    let pieces: Vec<Detail> = made.items.iter().map(|item| Detail { color: item.color, clear: item.transparency.unwrap_or(0.0), points: made.positions[item.start * 3..(item.start + item.count) * 3].to_vec(), ..Default::default() }).collect();
+                    if !pieces.is_empty() {
+                        (own_frame(&mut w), w.shared(project, c, &pieces, level.elevation))
+                    } else {
                     let mut boxes: Vec<String> = Vec::new();
                     for part in project.component_parts(c) {
                         let profile = w.rectangle(part.x, -part.z, part.sx, part.sz);
@@ -1012,6 +1032,7 @@ pub fn to_ifc_detailed(project: &Project, stamp: &str, seed: u64, pieces: Vec<De
                         boxes.push(w.extrude(&profile, part.sy, Some(&at)));
                     }
                     (own_frame(&mut w), w.shape(&boxes, "SweptSolid"))
+                    }
                 }
             };
             let id = w.guid();

@@ -134,6 +134,7 @@ fn refused(reason: String) -> JsError {
 #[wasm_bindgen]
 pub struct Editor {
     inner: bim_core::Editor,
+    drawer: bim_core::drawing::Drawer,
 }
 
 #[wasm_bindgen]
@@ -141,7 +142,7 @@ impl Editor {
     /// A new editor on an empty project. `session` makes its ids unlike any other session's.
     #[wasm_bindgen(constructor)]
     pub fn new(session: &str) -> Editor {
-        Editor { inner: bim_core::Editor::new(session) }
+        Editor { inner: bim_core::Editor::new(session), drawer: Default::default() }
     }
 
     /// The project as JSON, as the editor saves it.
@@ -605,12 +606,14 @@ impl Editor {
         let mut all: Vec<Sel> = levels.iter().flat_map(|l| p.everything(l.as_deref().unwrap_or(""))).collect();
         all.sort_by(|a, b| a.id.cmp(&b.id));
         all.dedup_by(|a, b| a.id == b.id);
-        for s in all {
-            let status = p.phase_status(&s, phase);
-            if status != "new" {
-                out.insert(s.id, serde_json::Value::String(status.into()));
+        bim_core::quick::with(p, || {
+            for s in all {
+                let status = p.phase_status(&s, phase);
+                if status != "new" {
+                    out.insert(s.id, serde_json::Value::String(status.into()));
+                }
             }
-        }
+        });
         serde_json::Value::Object(out).to_string()
     }
 
@@ -696,6 +699,20 @@ impl Editor {
     pub fn scene(&self) -> Scene {
         let built = bim_core::mesh::scene(&self.inner.project);
         Scene { items: serde_json::to_string(&built.items).unwrap_or_default(), positions: built.positions }
+    }
+
+    /// The whole model ready to be drawn: each different component once, with where its copies stand.
+    pub fn drawing(&mut self) -> Drawing {
+        let mut d = self.drawer.draw(&self.inner.project);
+        let facts = serde_json::json!({ "items": std::mem::take(&mut d.items), "shapes": std::mem::take(&mut d.shapes), "copies": std::mem::take(&mut d.copies) });
+        Drawing { facts: facts.to_string(), inner: d }
+    }
+
+    /// The elements of one group that run into those of another by more than `tolerance` millimetres, as JSON:
+    /// `{ found: [{ firstKind, first, secondKind, second, at }], first, second }`.
+    pub fn clashes(&mut self, first: &str, second: &str, tolerance: f64) -> String {
+        let d = self.drawer.draw(&self.inner.project);
+        serde_json::to_string(&bim_core::clash::check(&d, first, second, tolerance)).unwrap_or_default()
     }
 
     // The plan view's geometry.
@@ -801,6 +818,47 @@ impl Scene {
     pub fn items(&self) -> String {
         self.items.clone()
     }
+}
+
+/// See `bim_core::drawing`. Each list can be taken once.
+#[wasm_bindgen]
+pub struct Drawing {
+    facts: String,
+    inner: bim_core::drawing::Drawing,
+}
+
+#[wasm_bindgen]
+impl Drawing {
+    /// JSON: `{ items, shapes, copies }`.
+    pub fn facts(&mut self) -> String {
+        std::mem::take(&mut self.facts)
+    }
+    pub fn positions(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.inner.positions)
+    }
+    pub fn normals(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.inner.normals)
+    }
+    pub fn edges(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.inner.edges)
+    }
+    pub fn bounds(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.inner.bounds)
+    }
+    pub fn places(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.inner.places)
+    }
+}
+
+/// The lines along the edges of a run of triangles, six numbers each.
+#[wasm_bindgen(js_name = edgesOf)]
+pub fn edges_of(run: &[f32]) -> Vec<f32> {
+    bim_core::drawing::outline(run).edges
+}
+/// Whether a run of triangles is a closed solid.
+#[wasm_bindgen(js_name = isClosed)]
+pub fn is_closed(run: &[f32]) -> bool {
+    bim_core::drawing::outline(run).closed
 }
 
 /// A level's plan as a text DXF drawing, in millimetres.

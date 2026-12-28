@@ -6,6 +6,7 @@
 //! tests and for any future command-line or server use.
 
 pub mod clash;
+pub mod drawing;
 pub mod dxf;
 pub mod dxf_out;
 pub mod editor;
@@ -22,6 +23,7 @@ pub mod patch;
 pub mod plan;
 pub mod points;
 pub mod query;
+pub mod quick;
 pub mod rooms;
 pub mod schedule;
 pub mod solids;

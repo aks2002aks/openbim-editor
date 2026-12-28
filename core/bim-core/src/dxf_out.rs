@@ -38,6 +38,10 @@ impl Writer {
 
 /// A level's plan as a DXF drawing.
 pub fn plan_dxf(p: &Project, level: &str) -> String {
+    crate::quick::with(p, || drawn(p, level))
+}
+
+fn drawn(p: &Project, level: &str) -> String {
     let mut w = Writer { out: String::from("0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n") };
     let on = |id: &str| id == level;
     for slab in p.slabs.iter().filter(|s| on(&s.level_id)) {
@@ -52,7 +56,7 @@ pub fn plan_dxf(p: &Project, level: &str) -> String {
     for wall in p.walls.iter().filter(|x| on(&x.level_id)) {
         let half = wall.thickness / 2.0;
         // Where the wall is left open for its doors and windows, along its length.
-        let mut gaps: Vec<(f64, f64)> = p.openings.iter().filter(|o| o.wall_id == wall.id).map(|o| (o.offset - o.width / 2.0, o.offset + o.width / 2.0)).collect();
+        let mut gaps: Vec<(f64, f64)> = crate::quick::openings_of(p, &wall.id).into_iter().map(|o| (o.offset - o.width / 2.0, o.offset + o.width / 2.0)).collect();
         gaps.sort_by(|a, b| a.0.total_cmp(&b.0));
         if let Some(arc) = crate::geometry::wall_arc(wall) {
             // A curved wall: both faces, piece by piece round the arc.

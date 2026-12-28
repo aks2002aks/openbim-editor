@@ -908,13 +908,13 @@ impl Editor {
         if other.is_empty() {
             return 0;
         }
+        let nets: std::collections::BTreeMap<&str, crate::rooms::RoomNet> = other.iter().map(|level| (level.as_str(), self.project.room_net(level))).collect();
         let found: Vec<(usize, Vec<Point>)> = self
             .project
             .rooms
             .iter()
             .enumerate()
-            .filter(|(_, r)| other.contains(&r.level_id))
-            .filter_map(|(i, r)| Some((i, self.project.room_boundary_at(&r.level_id, r.seed?)?)))
+            .filter_map(|(i, r)| Some((i, nets.get(r.level_id.as_str())?.around(r.seed?)?)))
             .filter(|(i, points)| &self.project.rooms[*i].points != points)
             .collect();
         let changed = found.len();

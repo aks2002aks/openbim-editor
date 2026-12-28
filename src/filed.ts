@@ -29,7 +29,7 @@ export interface FiledPart {
   /** The number of its element in the file. */
   source: number;
   geometry: THREE.BufferGeometry;
-  edges?: THREE.EdgesGeometry;
+  edges?: THREE.BufferGeometry;
   closed?: boolean;
 }
 

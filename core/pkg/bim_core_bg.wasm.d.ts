@@ -1,11 +1,19 @@
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
+export const __wbg_drawing_free: (a: number, b: number) => void;
 export const __wbg_editor_free: (a: number, b: number) => void;
 export const __wbg_scene_free: (a: number, b: number) => void;
 export const buildSchedule: (a: number, b: number, c: number, d: number, e: number) => void;
 export const componentParts: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const coreVersion: (a: number) => void;
+export const drawing_bounds: (a: number, b: number) => void;
+export const drawing_edges: (a: number, b: number) => void;
+export const drawing_facts: (a: number, b: number) => void;
+export const drawing_normals: (a: number, b: number) => void;
+export const drawing_places: (a: number, b: number) => void;
+export const drawing_positions: (a: number, b: number) => void;
+export const edgesOf: (a: number, b: number, c: number) => void;
 export const editor_accept: (a: number, b: number, c: number, d: number, e: number) => void;
 export const editor_addBeamSystem: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
 export const editor_addColumn: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
@@ -45,6 +53,7 @@ export const editor_buildFromMass: (a: number, b: number, c: number, d: number, 
 export const editor_canRedo: (a: number) => number;
 export const editor_canUndo: (a: number) => number;
 export const editor_catchUp: (a: number, b: number, c: number, d: number) => void;
+export const editor_clashes: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
 export const editor_clearEqualSpacing: (a: number, b: number, c: number, d: number) => void;
 export const editor_clipboardExport: (a: number, b: number) => void;
 export const editor_clipboardImport: (a: number, b: number, c: number, d: number) => void;
@@ -59,6 +68,7 @@ export const editor_deleteType: (a: number, b: number, c: number, d: number) => 
 export const editor_dragBegin: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => void;
 export const editor_dragEnd: (a: number) => number;
 export const editor_dragTo: (a: number, b: number, c: number, d: number, e: number) => void;
+export const editor_drawing: (a: number) => number;
 export const editor_duplicate: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const editor_endBatch: (a: number) => void;
 export const editor_extendLine: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
@@ -136,6 +146,7 @@ export const editor_undo: (a: number) => number;
 export const editor_ungroup: (a: number, b: number, c: number, d: number) => void;
 export const editor_unshare: (a: number) => void;
 export const editor_wallAt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+export const isClosed: (a: number, b: number) => number;
 export const library: (a: number) => void;
 export const newProject: (a: number, b: number, c: number) => void;
 export const parseProject: (a: number, b: number, c: number) => void;

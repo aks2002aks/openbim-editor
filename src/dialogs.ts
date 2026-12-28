@@ -10,7 +10,7 @@ import {
   typeThickness,
   WALL_FUNCTIONS,
 } from './library';
-import { buildSchedule, solidsClash } from './core';
+import { buildSchedule } from './core';
 import { FamilyDef, Issue, newId, OpeningKind, OpeningType, Parameter, Phase, Project, Revision, SelectionKind, Sheet, SheetView, Store, System } from './model';
 import { CATEGORIES, CATEGORIES_3D, ViewSettings } from './visibility';
 import { readLink, writeLink } from './share';
@@ -611,16 +611,8 @@ export function openOpeningTypes(store: Store, say: Say, kind: OpeningKind = 'do
   render();
 }
 
-/** One element's box in the 3D scene. */
-interface Solid {
-  kind: SelectionKind;
-  id: string;
-  group: 'services' | 'structure' | 'walls' | 'floors' | 'other';
-  min: [number, number, number];
-  max: [number, number, number];
-  /** Its triangles, a run of corners for each part of it. */
-  parts: Float32Array[];
-}
+/** The groups an interference check is made between. */
+type ClashGroup = 'services' | 'structure' | 'walls' | 'floors' | 'other';
 
 /**
  * Interference check: the elements of two groups that run into each other.
@@ -629,8 +621,8 @@ interface Solid {
 export function openClashCheck(store: Store, say: Say): void {
   const { body, foot } = dialog('Interference check', true);
   body.classList.add('stack');
-  const GROUPS: [Solid['group'], string][] = [['services', 'Ducts and pipes'], ['structure', 'Beams, columns and footings'], ['walls', 'Walls'], ['floors', 'Floors, roofs and ceilings'], ['other', 'Stairs, ramps, components']];
-  const pick = (label: string, value: Solid['group']) => {
+  const GROUPS: [ClashGroup, string][] = [['services', 'Ducts and pipes'], ['structure', 'Beams, columns and footings'], ['walls', 'Walls'], ['floors', 'Floors, roofs and ceilings'], ['other', 'Stairs, ramps, components']];
+  const pick = (label: string, value: ClashGroup) => {
     const s = el('select');
     s.setAttribute('aria-label', label);
     s.append(...GROUPS.map(([v, t]) => new Option(t, v)));
@@ -657,81 +649,33 @@ export function openClashCheck(store: Store, say: Say): void {
     results,
   );
 
-  function solids(): Solid[] {
-    const { positions, items } = store.scene();
-    const byId = new Map<string, Solid>();
-    for (const item of items) {
-      if (item.kind === 'opening' || item.role === 'void') continue;
-      const group: Solid['group'] =
-        item.kind === 'member' ? (item.role === 'service' ? 'services' : 'structure')
-        : item.kind === 'column' || item.kind === 'footing' ? 'structure'
-        : item.kind === 'wall' ? 'walls'
-        : item.kind === 'slab' ? 'floors'
-        : 'other';
-      const solid = byId.get(item.id) ?? { kind: item.kind, id: item.id, group, min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity], parts: [] };
-      // Its own body only: joints, bolts and other fine parts are left out of the test.
-      if (item.role !== 'mullion' && item.role !== 'rebar') solid.parts.push(positions.subarray(item.start * 3, (item.start + item.count) * 3));
-      for (let v = item.start; v < item.start + item.count; v++) {
-        for (let a = 0; a < 3; a++) {
-          solid.min[a] = Math.min(solid.min[a], positions[v * 3 + a]);
-          solid.max[a] = Math.max(solid.max[a], positions[v * 3 + a]);
-        }
-      }
-      byId.set(item.id, solid);
-    }
-    return [...byId.values()];
-  }
-
   function run(): void {
-    const all = solids();
-    const [as, bs] = [all.filter((s) => s.group === first.value), all.filter((s) => s.group === second.value)];
-    // Touching does not count: they must overlap by more than a centimetre every way.
-    const overlap = (a: Solid, b: Solid) => [0, 1, 2].every((k) => Math.min(a.max[k], b.max[k]) - Math.max(a.min[k], b.min[k]) > Math.max(0.001, Number(tolerance.value) / 1000 || 0));
-    const clear = Math.max(0, Number(tolerance.value) || 0) / 1000;
-    const seen = new Set<string>();
-    const shapes = new Map<string, Float32Array>();
-    // An element's triangles, all its parts together.
-    const shape = (s: Solid): Float32Array => {
-      let made = shapes.get(s.id);
-      if (!made) {
-        made = new Float32Array(s.parts.reduce((n, p) => n + p.length, 0));
-        let at = 0;
-        for (const p of s.parts) {
-          made.set(p, at);
-          at += p.length;
-        }
-        shapes.set(s.id, made);
-      }
-      return made;
-    };
-    const clashes: [Solid, Solid][] = [];
-    for (const a of as) {
-      for (const b of bs) {
-        const key = [a.id, b.id].sort().join('|');
-        if (a.id === b.id || seen.has(key) || !overlap(a, b) || !solidsClash(shape(a), shape(b), clear)) continue;
-        seen.add(key);
-        clashes.push([a, b]);
-      }
-    }
+    // Found in the Rust core, on the real shapes, a part of the building at a time.
+    const checked = store.clashes(first.value, second.value, Number(tolerance.value) || 0);
+    const clashes = checked.found;
     const table = el('table');
     table.createTHead().append(el('tr', {}, ...['', 'First', 'Second', 'At height (mm)'].map((h) => el('th', { textContent: h }))));
     const rows = table.createTBody();
     found = [];
     report.disabled = !clashes.length;
-    clashes.forEach(([a, b], i) => {
-      const name = (s: Solid) => store.label({ kind: s.kind, id: s.id }) ?? s.kind;
-      found.push([i + 1, name(a), name(b), Math.round(Math.max(a.min[1], b.min[1]) * 1000)]);
-      const tr = el('tr', {}, el('td', { textContent: String(i + 1) }), el('td', { class: 'text', textContent: name(a) }), el('td', { class: 'text', textContent: name(b) }), el('td', { textContent: String(Math.round(Math.max(a.min[1], b.min[1]) * 1000)) }));
+    // A long list is shown from its start: all of it is in the report.
+    const SHOWN = 500;
+    clashes.forEach((c, i) => {
+      const [a, b] = [{ kind: c.firstKind, id: c.first }, { kind: c.secondKind, id: c.second }];
+      const name = (s: { kind: SelectionKind; id: string }) => store.label(s) ?? s.kind;
+      found.push([i + 1, name(a), name(b), c.at]);
+      if (i >= SHOWN) return;
+      const tr = el('tr', {}, el('td', { textContent: String(i + 1) }), el('td', { class: 'text', textContent: name(a) }), el('td', { class: 'text', textContent: name(b) }), el('td', { textContent: String(c.at) }));
       tr.style.cursor = 'pointer';
       tr.title = 'Select these two elements';
       tr.addEventListener('click', () => {
-        store.selectMany([{ kind: a.kind, id: a.id }, { kind: b.kind, id: b.id }]);
+        store.selectMany([a, b]);
         say(`Selected ${name(a)} and ${name(b)}.`);
       });
       rows.append(tr);
     });
     results.replaceChildren(clashes.length ? table : el('div', { class: 'empty', textContent: 'No interferences between these two groups.' }));
-    foot.textContent = `${clashes.length} interference${clashes.length === 1 ? '' : 's'} among ${as.length} and ${bs.length} elements.`;
+    foot.textContent = `${clashes.length} interference${clashes.length === 1 ? '' : 's'} among ${checked.first} and ${checked.second} elements.${clashes.length > SHOWN ? ` The first ${SHOWN} are listed; Save report has them all.` : ''}`;
   }
   run();
 }

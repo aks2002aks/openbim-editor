@@ -1545,7 +1545,7 @@ impl<T: Element> ElementList for Vec<T> {
         self.len() != before
     }
     fn json(&self, id: &str) -> Option<String> {
-        self.iter().find(|x| x.id() == id).and_then(|x| serde_json::to_string(x).ok())
+        crate::quick::find_by(self, id, |x| x.id()).and_then(|x| serde_json::to_string(x).ok())
     }
     fn put(&mut self, id: &str, json: &str) -> Result<(), String> {
         let slot = self.iter_mut().find(|x| x.id() == id).ok_or("That element is no longer in the project.")?;
@@ -1569,10 +1569,10 @@ impl<T: Element> ElementList for Vec<T> {
         }
     }
     fn anchor(&self, id: &str) -> Option<Point> {
-        self.iter().find(|x| x.id() == id).and_then(Element::anchor)
+        crate::quick::find_by(self, id, |x| x.id()).and_then(Element::anchor)
     }
     fn level(&self, id: &str) -> Option<String> {
-        self.iter().find(|x| x.id() == id).and_then(|x| x.level().map(str::to_string))
+        crate::quick::find_by(self, id, |x| x.id()).and_then(|x| x.level().map(str::to_string))
     }
     fn set_material(&mut self, id: &str, material: Option<String>) -> bool {
         self.iter_mut().find(|x| x.id() == id).is_some_and(|x| x.set_material(material))
@@ -1642,7 +1642,7 @@ impl Project {
     }
 
     pub fn wall(&self, id: &str) -> Option<&Wall> {
-        self.walls.iter().find(|w| w.id == id)
+        crate::quick::find(&self.walls, id)
     }
 
     pub fn material(&self, id: &str) -> Option<&Material> {
@@ -1726,10 +1726,10 @@ impl Project {
             if let Some(w) = self.wall(&r.id) {
                 return Some(pick(w.a(), w.b()));
             }
-            if let Some(c) = self.columns.iter().find(|c| c.id == r.id) {
+            if let Some(c) = crate::quick::find(&self.columns, &r.id) {
                 return Some(Point::new(c.x, c.y));
             }
-            if let Some(m) = self.members.iter().find(|m| m.id == r.id) {
+            if let Some(m) = crate::quick::find(&self.members, &r.id) {
                 return Some(pick(Point::new(m.ax, m.ay), Point::new(m.bx, m.by)));
             }
             self.grids.iter().find(|g| g.id == r.id).map(|g| pick(Point::new(g.ax, g.ay), Point::new(g.bx, g.by)))
@@ -1754,6 +1754,12 @@ impl Project {
             ends.push((Point::new(m.ax, m.ay), m.offset, dir, m));
             ends.push((Point::new(m.bx, m.by), m.offset + m.rise, (-dir.0, -dir.1), m));
         }
+        // The ends by the strip of the plan they lie in, so that each is held against its neighbours only.
+        let strip = |x: f64| (x / 0.05).floor() as i64;
+        let mut strips: std::collections::HashMap<i64, Vec<usize>> = std::collections::HashMap::new();
+        for (i, end) in ends.iter().enumerate() {
+            strips.entry(strip(end.0.x)).or_default().push(i);
+        }
         let mut used = vec![false; ends.len()];
         let mut out = vec![];
         for i in 0..ends.len() {
@@ -1761,12 +1767,16 @@ impl Project {
                 continue;
             }
             let (at, height, _, first) = ends[i];
-            let here: Vec<usize> = (i..ends.len())
-                .filter(|&j| !used[j] && ends[j].3.level_id == first.level_id && ends[j].3.role == first.role && ends[j].0.distance(at) < 0.02 && (ends[j].1 - height).abs() < 0.05)
+            let mut here: Vec<usize> = (strip(at.x - 0.02)..=strip(at.x + 0.02))
+                .filter_map(|n| strips.get(&n))
+                .flatten()
+                .copied()
+                .filter(|&j| j >= i && !used[j] && ends[j].0.distance(at) < 0.02 && (ends[j].1 - height).abs() < 0.05 && ends[j].3.level_id == first.level_id && ends[j].3.role == first.role)
                 .collect();
             if here.len() < 2 {
                 continue;
             }
+            here.sort_unstable();
             here.iter().for_each(|&j| used[j] = true);
             let straight = here.len() == 2 && (ends[here[0]].2 .0 * ends[here[1]].2 .0 + ends[here[0]].2 .1 * ends[here[1]].2 .1) < -0.999;
             out.push(Fitting {
@@ -1891,8 +1901,15 @@ impl Project {
         let (here, back) = if at_b { (Point::new(cbx, cby), Point::new(cax, cay)) } else { (Point::new(cax, cay), Point::new(cbx, cby)) };
         let l = here.distance(back);
         let (ux, uy) = ((here.x - back.x) / l, (here.y - back.y) / l);
-        self.walls
-            .iter()
+        crate::quick::walls_ending(self, here.x, here.y)
+            .unwrap_or_else(|| self.walls.iter().collect())
+            .into_iter()
+            // Nearly all walls end elsewhere, which numbers tell sooner than names.
+            .filter(|o| {
+                let reach = o.thickness + 0.01;
+                let near = |x: f64, y: f64| (x - here.x).abs() < reach && (y - here.y).abs() < reach;
+                near(o.ax, o.ay) || near(o.bx, o.by)
+            })
             .filter(|o| o.id != wall.id && o.level_id == wall.level_id && o.bulge.is_none() && o.curtain.is_none() && o.slant.is_none())
             .filter_map(|o| {
                 let (oax, oay, obx, oby) = crate::geometry::wall_centre(o);
@@ -2111,7 +2128,12 @@ impl Project {
             .filter(|x| x.void && x.points.len() >= 3)
             .filter_map(|x| self.level(&x.level_id).map(|l| (x.points.clone(), l.elevation + x.start.min(x.end), l.elevation + x.start.max(x.end))))
             .collect();
-        for c in self.columns.iter().filter(|c| self.data.get(&c.id).and_then(|d| d.get("join")).and_then(|v| v.as_bool()) == Some(true)) {
+        // A column can only cut the wall where it reaches it.
+        let near = |c: &&Column| {
+            let reach = c.width + c.depth;
+            c.x > cax.min(cbx) - reach && c.x < cax.max(cbx) + reach && c.y > cay.min(cby) - reach && c.y < cay.max(cby) + reach
+        };
+        for c in self.columns.iter().filter(near).filter(|c| self.data.get(&c.id).and_then(|d| d.get("join")).and_then(|v| v.as_bool()) == Some(true)) {
             let Some(base) = self.level(&c.level_id).map(|l| l.elevation) else { continue };
             let (sin, cos) = c.rotation.to_radians().sin_cos();
             let corner = |x: f64, y: f64| Point::new(c.x + x * cos - y * sin, c.y + x * sin + y * cos);
@@ -2154,6 +2176,9 @@ impl Project {
     /// its sill and its top. It does so when it stands at the very end of its wall and this wall ends there too.
     pub fn corner_returns(&self, wall: &Wall) -> Vec<(&Opening, f64, f64, f64, f64)> {
         let mut out = vec![];
+        if !self.opening_types.iter().any(|t| crate::openings::turns_corner(Some(t), &t.kind)) {
+            return out;
+        }
         for o in self.openings.iter().filter(|o| o.wall_id != wall.id && crate::openings::turns_corner(self.opening_type(&o.kind, o.type_id.as_deref()), &o.kind)) {
             let Some(host) = self.wall(&o.wall_id).filter(|h| h.level_id == wall.level_id) else { continue };
             let (length, own) = (host.length(), wall.length());

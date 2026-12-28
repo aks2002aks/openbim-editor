@@ -116,6 +116,10 @@ pub fn tag_size(label: &str) -> (f64, f64) {
 impl Project {
     /// Everything to paint for a level, in the order to paint it.
     pub fn plan(&self, level_id: &str) -> Vec<Draw> {
+        crate::quick::with(self, || self.painted(level_id))
+    }
+
+    fn painted(&self, level_id: &str) -> Vec<Draw> {
         let Some(level) = self.level(level_id) else { return vec![] };
         let here = |id: &String| id == level_id;
         let mut out = vec![];
@@ -377,9 +381,9 @@ impl Project {
     /// Whether a point is inside a floor, roof, ceiling or room.
     pub fn contains(&self, sel: &Sel, p: Point) -> bool {
         match sel.kind {
-            Kind::Slab => self.slabs.iter().find(|s| s.id == sel.id).is_some_and(|s| in_polygon(p, &s.points)),
-            Kind::Room => self.rooms.iter().find(|r| r.id == sel.id).is_some_and(|r| in_polygon(p, &r.points)),
-            Kind::Extrusion => self.extrusions.iter().find(|e| e.id == sel.id).is_some_and(|e| in_polygon(p, &e.points)),
+            Kind::Slab => crate::quick::find(&self.slabs, &sel.id).is_some_and(|s| in_polygon(p, &s.points)),
+            Kind::Room => crate::quick::find(&self.rooms, &sel.id).is_some_and(|r| in_polygon(p, &r.points)),
+            Kind::Extrusion => crate::quick::find(&self.extrusions, &sel.id).is_some_and(|e| in_polygon(p, &e.points)),
             Kind::Shaft => self.shafts.iter().find(|e| e.id == sel.id).is_some_and(|e| in_polygon(p, &e.points)),
             Kind::Topo => self.topos.iter().find(|e| e.id == sel.id).is_some_and(|e| on_topo(e, p)),
             Kind::Detail => self.details.iter().find(|e| e.id == sel.id).is_some_and(|e| !e.open() && in_polygon(p, &e.points)),
@@ -517,14 +521,16 @@ impl Project {
 
     /// Everything on a level whose middle is inside a box.
     pub fn inside(&self, level: &str, min: Point, max: Point) -> Vec<Sel> {
-        self.everything(level)
-            .into_iter()
-            .filter(|sel| self.anchor(sel).is_some_and(|a| a.x >= min.x && a.x <= max.x && a.y >= min.y && a.y <= max.y))
-            .collect()
+        let within = |sel: &Sel| self.anchor(sel).is_some_and(|a| a.x >= min.x && a.x <= max.x && a.y >= min.y && a.y <= max.y);
+        crate::quick::with(self, || self.everything(level).into_iter().filter(within).collect())
     }
 
     /// The plan extent of everything on a level, as (min, max). None when it is empty.
     pub fn bounds(&self, level: &str) -> Option<(Point, Point)> {
+        crate::quick::with(self, || self.extent(level))
+    }
+
+    fn extent(&self, level: &str) -> Option<(Point, Point)> {
         let mut points: Vec<Point> = vec![];
         for sel in self.everything(level) {
             if self.handles(&sel).is_empty() {

@@ -737,7 +737,7 @@ export class Store {
 
   /** Take a fresh snapshot from the core and drop any selection that no longer exists. */
   private refresh(): void {
-    this.drawn = null;
+    this.drawn = this.pictured = null;
     this.project = JSON.parse(this.editor.json()) as Project;
     if (!this.project.levels.some((l) => l.id === this.activeLevelId)) {
       this.activeLevelId = this.project.levels[0].id;
@@ -839,8 +839,13 @@ export class Store {
   }
   /** Take in a change the server has accepted: `own` when it was made here and so shows already. */
   accept(patch: unknown, own: boolean): void {
-    if (this.editor.accept(JSON.stringify(patch), own)) this.fromServer();
+    if (!this.editor.accept(JSON.stringify(patch), own)) return;
+    // On a large model showing a change takes a while. What others do in quick succession, an AI client above
+    // all, is shown together, so that the screen stays free to work on in between.
+    if (own || this.cost < 120) return this.fromServer();
+    this.shownLater ||= window.setTimeout(() => this.fromServer(), Math.min(2500, this.cost * 3));
   }
+  private shownLater = 0;
   /** Take in the server's whole copy after a pause in the connection, keeping what was done here since. */
   catchUp(project: unknown): void {
     this.editor.catchUp(JSON.stringify(project));
@@ -852,9 +857,13 @@ export class Store {
     this.fromServer();
   }
   private fromServer(): void {
+    window.clearTimeout(this.shownLater);
+    this.shownLater = 0;
+    const from = performance.now();
     this.refresh();
     this.acceptHeld();
     this.notify();
+    this.cost = performance.now() - from;
   }
 
   rename(name: string): void {
@@ -969,7 +978,24 @@ export class Store {
     return this.editor.typeUses(id);
   }
 
-  /** The whole model as triangles for the 3D view: one vertex buffer and the run of it each element owns. */
+  /** The model ready to be drawn in 3D. Kept until something changes, so that choosing something does not build it anew. */
+  drawing(): core.Drawing {
+    if (this.pictured) return this.pictured;
+    const made = this.editor.drawing();
+    try {
+      return (this.pictured = { ...JSON.parse(made.facts()), positions: made.positions(), normals: made.normals(), edges: made.edges(), bounds: made.bounds(), places: made.places() } as core.Drawing);
+    } finally {
+      made.free();
+    }
+  }
+  private pictured: core.Drawing | null = null;
+
+  /** The elements of one group that run into those of another by more than `tolerance` millimetres, and how many of each group there are. */
+  clashes(first: string, second: string, tolerance: number): { found: { firstKind: SelectionKind; first: string; secondKind: SelectionKind; second: string; at: number }[]; first: number; second: number } {
+    return JSON.parse(this.editor.clashes(first, second, tolerance));
+  }
+
+  /** The whole model as triangles: one vertex buffer and the run of it each element owns. */
   scene(): { positions: Float32Array; items: (core.SceneItem & { kind: SelectionKind })[] } {
     const built = this.editor.scene();
     try {
@@ -1758,7 +1784,7 @@ export class Store {
     this.editor.dragTo(to.x, to.y, free, reach);
     if (!this.behind && this.cost < 25) return this.changed();
     this.behind = true;
-    this.drawn = null;
+    this.drawn = this.pictured = null;
     this.onDragged();
   }
 

@@ -80,7 +80,9 @@ const marks: ViewMarks = new ViewMarks(
   store,
   (w, h) => {
     const map = view3d.flatMap(w, h);
-    return map ? { name: view3d.viewName, map, points: view3d.flatPoints(), boxes: view3d.flatBoxes() } : null;
+    // Worked out only where something asks for them, which a view without annotation never does.
+    const flat = { name: view3d.viewName, get points() { return view3d.flatPoints(); }, get boxes() { return view3d.flatBoxes(); } };
+    return map ? Object.assign(Object.create(flat) as typeof flat, { map }) : null;
   },
   (message, isError) => status(message, isError),
   () => markTools.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.classList.toggle('on', b.dataset.mark === marks.tool)),
@@ -930,10 +932,21 @@ const PAPER: Record<string, [number, number]> = { A4: [297, 210], A3: [420, 297]
 let currentSheetId = '';
 
 /** A project with no sheets gets one for each level's plan, numbered from A-101. */
+let makingSheets = false;
 function ensureSheets(): void {
   if (store.project.sheets.length) return;
   const levels = [...store.project.levels].sort((a, b) => a.elevation - b.elevation);
-  store.putSheets(levels.map((l, i) => ({ id: `sheet-${l.id}`, number: `A-${101 + i}`, name: `Floor Plan: ${l.name}`, size: 'A3', views: [{ kind: 'plan' as const, target: l.id }] })));
+  const sheets = levels.map((l, i) => ({ id: `sheet-${l.id}`, number: `A-${101 + i}`, name: `Floor Plan: ${l.name}`, size: 'A3', views: [{ kind: 'plan' as const, target: l.id }] }));
+  // Someone who may only look gets the sheets to look at; they are kept with the project only by one who may change it.
+  if (!store.readOnly && !makingSheets) {
+    makingSheets = true;
+    try {
+      store.putSheets(sheets);
+    } finally {
+      makingSheets = false;
+    }
+  }
+  if (!store.project.sheets.length) store.project.sheets = sheets;
 }
 
 function showSheet(id: string): void {

@@ -261,6 +261,11 @@ impl Web {
                 }
                 let refuse = |r: crate::room::Refused| Fail(409, r.0);
                 match *what {
+                    // The window is closing or loading afresh: its place and its turn to edit are free at once.
+                    "bye" => {
+                        hold(&room).leave(conn, now());
+                        done()
+                    }
                     "at" => {
                         let level: String = text(ask, "level").chars().take(200).collect();
                         let mut room = hold(&room);
