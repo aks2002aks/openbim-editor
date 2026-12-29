@@ -493,18 +493,30 @@ fn fit_climb(points: &[P3], least: f64) -> Option<((f64, f64), (f64, f64), f64, 
 /// `{"project": {...}, "made": {"walls": n, ...}, "left": {"IFCROOF": n, ...}}`.
 /// How a door or window stands in a wall, if it does: how far off its line, how far along it, and its direction.
 /// At least half its height has to be within the wall, so that a beam over a doorway is not taken for its wall.
-fn host_at(w: &WallFit, e: &Element) -> Option<(f64, f64, (f64, f64))> {
+fn host_at(w: &WallFit, stand: &Stand) -> Option<(f64, f64, (f64, f64))> {
     let len = (w.b.0 - w.a.0).hypot(w.b.1 - w.a.1);
-    let (z0, z1) = range(e.points.iter().map(|p| p[2]));
+    let (z0, z1) = stand.z;
     let shared = z1.min(w.base + w.height) - z0.max(w.base);
     if len < 0.05 || (w.glazed.is_some() && !w.whole) || shared < (z1 - z0) / 2.0 {
         return None;
     }
-    let (cx, cy, _) = centre(&e.points);
+    let (cx, cy) = stand.at;
     let d = ((w.b.0 - w.a.0) / len, (w.b.1 - w.a.1) / len);
     let along = (cx - w.a.0) * d.0 + (cy - w.a.1) * d.1;
     let across = (-(cx - w.a.0) * d.1 + (cy - w.a.1) * d.0).abs();
     (along > 0.0 && along < len && across < w.thickness / 2.0 + 0.25).then_some((across, along, d))
+}
+
+/// Where a door or window stands: its lowest and highest point, and its middle on plan. Measured once for each,
+/// because every wall of the building is asked whether it holds it.
+struct Stand {
+    z: (f64, f64),
+    at: (f64, f64),
+}
+
+fn stand_of(e: &Element) -> Stand {
+    let (x, y, _) = centre(&e.points);
+    Stand { z: range(e.points.iter().map(|p| p[2])), at: (x, y) }
 }
 
 fn centre(points: &[P3]) -> (f64, f64, f64) {
@@ -721,7 +733,8 @@ pub fn build(elements: &[Element], storeys: &[(String, f64)], project_name: &str
     let mut frames: Vec<(WallFit, &Element)> = vec![];
     for e in elements.iter().filter(|e| e.kind == "IFCDOOR") {
         let (x, y, z) = (range(e.points.iter().map(|p| p[0])), range(e.points.iter().map(|p| p[1])), range(e.points.iter().map(|p| p[2])));
-        if walls.iter().any(|w| host_at(w, e).is_some()) {
+        let stand = stand_of(e);
+        if walls.iter().any(|w| host_at(w, &stand).is_some()) {
             continue;
         }
         let along_x = x.1 - x.0 > y.1 - y.0;
@@ -890,8 +903,9 @@ pub fn build(elements: &[Element], storeys: &[(String, f64)], project_name: &str
         let size = if e.hole.is_empty() { &e.points } else { &e.hole };
         let (z0, z1) = range(size.iter().map(|p| p[2]));
         let mut host: Option<(f64, usize, f64, (f64, f64))> = None;
+        let stand = stand_of(e);
         for (i, w) in walls.iter().enumerate() {
-            if let Some((across, along, d)) = host_at(w, e).filter(|h| host.as_ref().is_none_or(|best| h.0 < best.0)) {
+            if let Some((across, along, d)) = host_at(w, &stand).filter(|h| host.as_ref().is_none_or(|best| h.0 < best.0)) {
                 host = Some((across, i, along, d));
             }
         }

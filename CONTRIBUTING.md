@@ -35,6 +35,10 @@ npm run typecheck
 ```
 
 ```bash
+npm test
+```
+
+```bash
 npm run build
 ```
 

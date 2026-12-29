@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --no-warnings --test \"tests/*.test.mjs\"",
     "build:core": "sh scripts/build-core.sh",
     "test:core": "sh scripts/build-core.sh --offline",
     "share": "sh scripts/share.sh",
